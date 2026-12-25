@@ -53,11 +53,11 @@ Missing documents: if the requirement asks for the artifact itself (inventory, r
 
 ## Phase 2: chapter checks
 
-The tables say where to look; they are not the requirement text. Before giving any status, read the section file `data/aisvs/C<x>.<y>.md`, apply its exact wording, and cite the requirement as `v1.01-Cx.y.z`. `data/aisvs/README.md` lists all sections with counts per level. L1, L2 and L3 after the IDs give their level. C10.2.6 was removed from the standard and has no status.
+The tables say where to look; they are not the requirement text. Before giving any status, read the section file `../data/aisvs/C<x>.<y>.md`, apply its exact wording, and cite the requirement as `v1.01-Cx.y.z`. `../data/aisvs/README.md` lists all sections with counts per level. L1, L2 and L3 after the IDs give their level. C10.2.6 was removed from the standard and has no status.
 
 ### C1 Training Data Integrity & Traceability
 
-Sections: `data/aisvs/C1.1.md`, `data/aisvs/C1.2.md`, `data/aisvs/C1.3.md`.
+Sections: `../data/aisvs/C1.1.md`, `../data/aisvs/C1.2.md`, `../data/aisvs/C1.3.md`.
 
 | Requirements | Inspect | Fail when | Evidence |
 |---|---|---|---|
@@ -71,7 +71,7 @@ Sections: `data/aisvs/C1.1.md`, `data/aisvs/C1.2.md`, `data/aisvs/C1.3.md`.
 
 ### C2 Input Validation
 
-Sections: `data/aisvs/C2.1.md`, `data/aisvs/C2.2.md`. Trace every channel that reaches the model: user text, files, retrieved text, tool results, stored memory.
+Sections: `../data/aisvs/C2.1.md`, `../data/aisvs/C2.2.md`. Trace every channel that reaches the model: user text, files, retrieved text, tool results, stored memory.
 
 | Requirements | Inspect | Fail when | Evidence |
 |---|---|---|---|
@@ -86,7 +86,7 @@ Sections: `data/aisvs/C2.1.md`, `data/aisvs/C2.2.md`. Trace every channel that r
 
 ### C3 Model Lifecycle Management & Change Control
 
-Sections: `data/aisvs/C3.1.md`, `data/aisvs/C3.2.md`, `data/aisvs/C3.3.md`, `data/aisvs/C3.4.md`, `data/aisvs/C3.5.md`.
+Sections: `../data/aisvs/C3.1.md`, `../data/aisvs/C3.2.md`, `../data/aisvs/C3.3.md`, `../data/aisvs/C3.4.md`, `../data/aisvs/C3.5.md`.
 
 | Requirements | Inspect | Fail when | Evidence |
 |---|---|---|---|
@@ -99,7 +99,7 @@ Sections: `data/aisvs/C3.1.md`, `data/aisvs/C3.2.md`, `data/aisvs/C3.3.md`, `dat
 
 ### C4 Infrastructure, Configuration & Deployment Security
 
-Sections: `data/aisvs/C4.1.md`, `data/aisvs/C4.2.md`, `data/aisvs/C4.3.md`.
+Sections: `../data/aisvs/C4.1.md`, `../data/aisvs/C4.2.md`, `../data/aisvs/C4.3.md`.
 
 | Requirements | Inspect | Fail when | Evidence |
 |---|---|---|---|
@@ -112,7 +112,7 @@ Sections: `data/aisvs/C4.1.md`, `data/aisvs/C4.2.md`, `data/aisvs/C4.3.md`.
 
 ### C5 Access Control & Identity for AI Components & Users
 
-Sections: `data/aisvs/C5.1.md`, `data/aisvs/C5.2.md`, `data/aisvs/C5.3.md`.
+Sections: `../data/aisvs/C5.1.md`, `../data/aisvs/C5.2.md`, `../data/aisvs/C5.3.md`.
 
 | Requirements | Inspect | Fail when | Evidence |
 |---|---|---|---|
@@ -125,7 +125,7 @@ Sections: `data/aisvs/C5.1.md`, `data/aisvs/C5.2.md`, `data/aisvs/C5.3.md`.
 
 ### C6 Supply Chain Security for Models
 
-Sections: `data/aisvs/C6.1.md`, `data/aisvs/C6.2.md`.
+Sections: `../data/aisvs/C6.1.md`, `../data/aisvs/C6.2.md`.
 
 | Requirements | Inspect | Fail when | Evidence |
 |---|---|---|---|
@@ -136,7 +136,7 @@ Sections: `data/aisvs/C6.1.md`, `data/aisvs/C6.2.md`.
 
 ### C7 Model Behavior, Output Control & Safety Assurance
 
-Sections: `data/aisvs/C7.1.md`, `data/aisvs/C7.2.md`, `data/aisvs/C7.3.md`, `data/aisvs/C7.4.md`. Follow model output from the API response to every consumer.
+Sections: `../data/aisvs/C7.1.md`, `../data/aisvs/C7.2.md`, `../data/aisvs/C7.3.md`, `../data/aisvs/C7.4.md`. Follow model output from the API response to every consumer.
 
 | Requirements | Inspect | Fail when | Evidence |
 |---|---|---|---|
@@ -151,7 +151,7 @@ Sections: `data/aisvs/C7.1.md`, `data/aisvs/C7.2.md`, `data/aisvs/C7.3.md`, `dat
 
 ### C8 Memory, Embeddings & Vector Database Security
 
-Sections: `data/aisvs/C8.1.md`, `data/aisvs/C8.2.md`, `data/aisvs/C8.3.md`.
+Sections: `../data/aisvs/C8.1.md`, `../data/aisvs/C8.2.md`, `../data/aisvs/C8.3.md`.
 
 | Requirements | Inspect | Fail when | Evidence |
 |---|---|---|---|
@@ -164,7 +164,7 @@ Sections: `data/aisvs/C8.1.md`, `data/aisvs/C8.2.md`, `data/aisvs/C8.3.md`.
 
 ### C9 Orchestration & Agentic Security
 
-Sections: `data/aisvs/C9.1.md`, `data/aisvs/C9.2.md`, `data/aisvs/C9.3.md`, `data/aisvs/C9.4.md`, `data/aisvs/C9.5.md`, `data/aisvs/C9.6.md`. List every tool with its side effects first.
+Sections: `../data/aisvs/C9.1.md`, `../data/aisvs/C9.2.md`, `../data/aisvs/C9.3.md`, `../data/aisvs/C9.4.md`, `../data/aisvs/C9.5.md`, `../data/aisvs/C9.6.md`. List every tool with its side effects first.
 
 | Requirements | Inspect | Fail when | Evidence |
 |---|---|---|---|
@@ -186,7 +186,7 @@ Sections: `data/aisvs/C9.1.md`, `data/aisvs/C9.2.md`, `data/aisvs/C9.3.md`, `dat
 
 ### C10 Model Context Protocol (MCP) Security
 
-Sections: `data/aisvs/C10.1.md`, `data/aisvs/C10.2.md`, `data/aisvs/C10.3.md`, `data/aisvs/C10.4.md`. Record whether the system is client, server, proxy or several.
+Sections: `../data/aisvs/C10.1.md`, `../data/aisvs/C10.2.md`, `../data/aisvs/C10.3.md`, `../data/aisvs/C10.4.md`. Record whether the system is client, server, proxy or several.
 
 | Requirements | Inspect | Fail when | Evidence |
 |---|---|---|---|
@@ -209,7 +209,7 @@ Sections: `data/aisvs/C10.1.md`, `data/aisvs/C10.2.md`, `data/aisvs/C10.3.md`, `
 
 ### C11 Adversarial Robustness
 
-Sections: `data/aisvs/C11.1.md`, `data/aisvs/C11.2.md`, `data/aisvs/C11.3.md`, `data/aisvs/C11.4.md`. Results must name the model version they were measured on.
+Sections: `../data/aisvs/C11.1.md`, `../data/aisvs/C11.2.md`, `../data/aisvs/C11.3.md`, `../data/aisvs/C11.4.md`. Results must name the model version they were measured on.
 
 | Requirements | Inspect | Fail when | Evidence |
 |---|---|---|---|
@@ -225,7 +225,7 @@ Sections: `data/aisvs/C11.1.md`, `data/aisvs/C11.2.md`, `data/aisvs/C11.3.md`, `
 
 ### C12 Monitoring, Logging & Anomaly Detection
 
-Sections: `data/aisvs/C12.1.md`, `data/aisvs/C12.2.md`, `data/aisvs/C12.3.md`, `data/aisvs/C12.4.md`, `data/aisvs/C12.5.md`. Ask for sample log entries, not only logging code.
+Sections: `../data/aisvs/C12.1.md`, `../data/aisvs/C12.2.md`, `../data/aisvs/C12.3.md`, `../data/aisvs/C12.4.md`, `../data/aisvs/C12.5.md`. Ask for sample log entries, not only logging code.
 
 | Requirements | Inspect | Fail when | Evidence |
 |---|---|---|---|
@@ -289,5 +289,5 @@ Write each `Fail` as a finding in the format of [templates/finding.md](../templa
 
 ## References
 
-- [OWASP AISVS](https://github.com/OWASP/AISVS), version 1.01; bundled section files and index in `data/aisvs/`
+- [OWASP AISVS](https://github.com/OWASP/AISVS), version 1.01; bundled section files and index in `../data/aisvs/`
 - [OWASP ASVS](https://owasp.org/projects/asvs), for the general application requirements AISVS assumes

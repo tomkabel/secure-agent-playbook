@@ -22,7 +22,7 @@ Read [plays/ai-security-verification.md](../../plays/ai-security-verification.md
 1. Fix the system, commit, environment and target level (1, 2 or 3).
 2. Decide which requirements are `N/A` for this architecture, with reasons.
 3. Verify each AISVS 1.01 chapter: C1 Training Data Integrity & Traceability; C2 Input Validation; C3 Model Lifecycle Management & Change Control; C4 Infrastructure, Configuration & Deployment Security; C5 Access Control & Identity for AI Components & Users; C6 Supply Chain Security for Models; C7 Model Behavior, Output Control & Safety Assurance; C8 Memory, Embeddings & Vector Database Security; C9 Orchestration & Agentic Security; C10 Model Context Protocol (MCP) Security; C11 Adversarial Robustness; C12 Monitoring, Logging & Anomaly Detection.
-4. For each requirement, read its section file in `data/aisvs/` before giving a status of `Pass`, `Fail`, `N/A` or `Not tested`.
+4. For each requirement, read its section file in `../../data/aisvs/` before giving a status of `Pass`, `Fail`, `N/A` or `Not tested`.
 5. Try to disprove each `Pass` and `Fail`, then write findings for the failures.
 
 ## Output
@@ -36,4 +36,4 @@ Read [plays/ai-security-verification.md](../../plays/ai-security-verification.md
 ## References
 
 - [OWASP AISVS](https://github.com/OWASP/AISVS), version 1.01
-- Bundled section files: `data/aisvs/`
+- Bundled section files: `../../data/aisvs/`
