@@ -1,6 +1,6 @@
 ---
 name: llm-risk-assess
-description: Comprehensive LLM security assessment against OWASP Top 10 for LLM Applications 2025. Use when reviewing LLM-integrated applications, RAG pipelines, chatbots, AI agents, or GenAI features. Covers prompt injection, data poisoning, supply chain, excessive agency, and more with real-world attack scenarios and testing methodologies.
+description: Assesses an application that calls a language model against the OWASP Top 10 for LLM Applications 2025, with a status for all ten risks. Use when asked to security-review a chatbot, assistant, RAG pipeline or other GenAI feature, or about risks such as leaked data or system prompts, poisoned content, unsafe output or runaway cost. For agent configurations use agent-security-audit; for autonomous agents use agentic-ai-risk-assess; to attack-test prompt injection use prompt-injection-test; for AISVS requirements use ai-security-verification.
 license: CC-BY-4.0
 ---
 

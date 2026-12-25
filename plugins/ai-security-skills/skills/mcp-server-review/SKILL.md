@@ -1,6 +1,6 @@
 ---
 name: mcp-server-review
-description: Security review of MCP (Model Context Protocol) server implementations and configurations. Use when auditing MCP server source code, evaluating third-party MCP servers before installation, or reviewing Claude Code MCP integrations for overpermissioning, injection risks, and data exposure.
+description: Reviews MCP (Model Context Protocol) server code and configuration for weak authentication, over-broad tools, poisoned tool descriptions, injection and data exposure. Use when asked to audit an MCP server you wrote, whether a third-party MCP server is safe to install or connect, or to check a project's MCP integrations and their launch commands and auto-approved tools. For an agent's own permissions and prompts use agent-security-audit.
 license: CC-BY-4.0
 ---
 

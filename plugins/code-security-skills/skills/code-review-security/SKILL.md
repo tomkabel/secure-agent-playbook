@@ -1,6 +1,6 @@
 ---
 name: code-review-security
-description: Security-focused code review mapped to OWASP Top 10 and ASVS. Use when reviewing pull requests, auditing files or modules for vulnerabilities, or performing pre-merge security gate checks. Covers injection, auth, authorization, cryptography, data exposure, misconfiguration, and deserialization. For a whole web application against the Top 10 use web-security-review; for API endpoints use api-security-review.
+description: Reviews a pull request, diff, file or module for vulnerabilities such as injection, broken authentication or authorization and weak cryptography, and reports findings mapped to OWASP Top 10 (2021) and ASVS 5.0. Use when asked to security-check a change before merge or release, to look over login, permission or query code, or whether some code can be exploited. For a whole web application use web-security-review; for a whole API use api-security-review; for native Android or iOS use mobile-code-review; for securability scores use securability-engineering-review.
 license: CC-BY-4.0
 ---
 

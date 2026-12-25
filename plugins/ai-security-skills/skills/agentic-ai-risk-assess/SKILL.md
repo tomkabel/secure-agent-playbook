@@ -1,6 +1,6 @@
 ---
 name: agentic-ai-risk-assess
-description: Assess agentic AI applications against the OWASP Top 10 for Agentic Applications 2026. Use when reviewing autonomous AI agents, multi-agent systems, or agentic workflows for security risks including goal hijacking, tool misuse, privilege abuse, and rogue agent behavior.
+description: Assesses an application where a model plans and calls tools against the OWASP Top 10 for Agentic Applications 2026, with a status for all ten risks. Use when asked what could go wrong if an autonomous agent or agent workflow is hijacked, misuses tools or privileges, has its memory poisoned or goes rogue, or before deploying one or widening its permissions. For layered threat modeling use multi-agentic-threat-model; for one agent's configuration use agent-security-audit; for chatbot or RAG apps use llm-risk-assess.
 license: CC-BY-4.0
 ---
 

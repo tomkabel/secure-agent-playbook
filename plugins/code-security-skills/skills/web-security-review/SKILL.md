@@ -1,6 +1,6 @@
 ---
 name: web-security-review
-description: Review web applications against the OWASP Top 10 for Web Applications (2021). Use when auditing web apps, reviewing server-side code, or assessing web frameworks for the classic OWASP Top 10 risks including injection, broken auth, and XSS. For a pull request, file or module use code-review-security; for API endpoints use api-security-review.
+description: Assesses a whole web application against the OWASP Top 10 (2021) and reports findings, a status for all ten categories and a fix order. Use when asked whether a website or web app is secure enough to launch, to audit a web app, framework or CMS deployment end to end, or for an OWASP Top 10 review covering risks such as injection, XSS, broken access control and misconfiguration. For a PR, file or module use code-review-security; for API-only targets use api-security-review.
 license: CC-BY-4.0
 ---
 

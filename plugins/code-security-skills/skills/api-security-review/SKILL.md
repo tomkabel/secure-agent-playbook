@@ -1,6 +1,6 @@
 ---
 name: api-security-review
-description: Comprehensive API security review against OWASP API Security Top 10 (2023). Use when reviewing OpenAPI/Swagger specs, auditing REST/GraphQL/gRPC implementations, testing authentication mechanisms, or checking API gateway configurations. Covers BOLA/IDOR, broken auth, mass assignment, rate limiting, SSRF, and more with real-world attack scenarios.
+description: Reviews a REST, GraphQL, gRPC or SOAP API and its gateway against the OWASP API Security Top 10 (2023) and reports findings, per-category status and untested endpoints. Use when asked whether an API is safe to expose, whether one caller can read or change another's data through it, to check an OpenAPI spec, schema or gateway config, or to audit API login, tokens and rate limits. For server-rendered web apps use web-security-review; for a PR or single module use code-review-security.
 license: CC-BY-4.0
 ---
 

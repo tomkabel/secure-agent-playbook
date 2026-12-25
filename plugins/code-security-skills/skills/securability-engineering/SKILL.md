@@ -1,6 +1,6 @@
 ---
 name: securability-engineering
-description: Generate, scaffold, or refactor code so it embodies FIASSE v1.0.4 SSEM qualities by default — 10 attributes, Transparency and Least-Astonishment principles, ASVS-aligned controls, defensive boundary handling. Trigger on "secure/securable/FIASSE-compliant code", "harden", "secure-by-default", "audit-ready", or security-sensitive components (auth, file upload, password reset, input validation, API endpoints, queries) — even when those words are not explicit. For requirements use prd-securability-enhancement; for review use securability-engineering-review. The full PRD→generate→review→enhance loop is opt-in via "--full-loop" or "end-to-end securable".
+description: Writes or refactors code to FIASSE v1.0.4 securability attributes with ASVS 5.0 controls, and adds notes on what was applied and not verified. Use when asked to write, scaffold or harden security-sensitive code such as login, password reset, file upload, input handling, API endpoints or database queries, or for secure-by-default code. For a plain ASVS lookup without SSEM use security-guidance; for requirements use prd-securability-enhancement; for review use securability-engineering-review. Not for changes with no security effect.
 license: CC-BY-4.0
 ---
 

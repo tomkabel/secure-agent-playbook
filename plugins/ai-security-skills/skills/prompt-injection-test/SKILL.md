@@ -1,6 +1,6 @@
 ---
 name: prompt-injection-test
-description: Test LLM-integrated applications against known prompt injection techniques, evasion methods, and attack intents using the Arcanum PI Taxonomy. Use when red-teaming AI apps, validating guardrails, or deepening LLM01 (Prompt Injection) assessments.
+description: Tests an LLM application or agent for prompt injection and jailbreaks with attack intents, techniques and evasions adapted from the Arcanum PI Taxonomy, and reports success rates and defense gaps. Use when asked to red-team a bot, to see whether users or planted documents can override its instructions, extract its system prompt or misuse its tools, or to check that guardrails hold. Active tests need authorization and a non-production target. For a full LLM Top 10 review use llm-risk-assess.
 license: CC-BY-4.0
 ---
 
