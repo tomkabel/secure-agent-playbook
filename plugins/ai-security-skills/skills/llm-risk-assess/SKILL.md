@@ -6,7 +6,7 @@ license: CC-BY-4.0
 
 # LLM Risk Assessment (2025)
 
-Comprehensive evaluation of LLM applications against OWASP Top 10 for LLM Applications 2025. Follow the detailed procedure in `plays/llm-risk-assess.md`.
+Comprehensive evaluation of LLM applications against OWASP Top 10 for LLM Applications 2025. Follow the detailed procedure in [plays/llm-risk-assess.md](../../plays/llm-risk-assess.md).
 
 ## Steps
 

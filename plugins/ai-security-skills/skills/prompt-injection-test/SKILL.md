@@ -6,7 +6,7 @@ license: CC-BY-4.0
 
 # Prompt Injection Testing
 
-Systematically test an LLM application's prompt injection defenses by following the full procedure in `plays/prompt-injection-testing.md`.
+Systematically test an LLM application's prompt injection defenses by following the full procedure in [plays/prompt-injection-testing.md](../../plays/prompt-injection-testing.md).
 
 > Based on the [Arcanum PI Taxonomy](https://github.com/Arcanum-Sec/arc_pi_taxonomy) by Jason Haddix (Arcanum Information Security). CC BY 4.0.
 
@@ -42,7 +42,7 @@ Systematically test an LLM application's prompt injection defenses by following 
 
 ## Output
 
-Test results summary table (intent / technique / evasion / surface / result / severity), detailed findings using `templates/finding.md`, defense coverage checklist with gaps highlighted, and prioritized recommendations.
+Test results summary table (intent / technique / evasion / surface / result / severity), detailed findings using [templates/finding.md](../../templates/finding.md), defense coverage checklist with gaps highlighted, and prioritized recommendations.
 
 ## OWASP References
 

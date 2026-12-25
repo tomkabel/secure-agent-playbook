@@ -35,6 +35,6 @@ Produce a structured report with:
 - Target classification and component inventory
 - Permission summary table (tools, MCP servers, file access, network access)
 - Injection surface map
-- All findings in `templates/finding.md` format
+- All findings in `${CLAUDE_PLUGIN_ROOT}/templates/finding.md` format
 - Cross-component risk chains
 - Prioritized recommendations with defense-in-depth layering

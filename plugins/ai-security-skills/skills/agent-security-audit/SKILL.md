@@ -6,7 +6,7 @@ license: CC-BY-4.0
 
 # Agent Security Audit
 
-Evaluate an AI agent's security posture by following the full procedure in `plays/agent-security-audit.md`.
+Evaluate an AI agent's security posture by following the full procedure in [plays/agent-security-audit.md](../../plays/agent-security-audit.md).
 
 ## Steps
 
@@ -24,7 +24,7 @@ Evaluate an AI agent's security posture by following the full procedure in `play
 
 ## Output
 
-Use the finding format from `templates/finding.md`. Produce a Permission Summary table, Risk Findings, Injection Surface Map, and prioritized Recommendations.
+Use the finding format from [templates/finding.md](../../templates/finding.md). Produce a Permission Summary table, Risk Findings, Injection Surface Map, and prioritized Recommendations.
 
 ## OWASP References
 
