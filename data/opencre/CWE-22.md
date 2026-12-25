@@ -24,7 +24,7 @@ summary: "Path traversal occurs when user-controlled input is used to construct 
 
 | CRE ID | CRE Name | Link |
 |--------|----------|------|
-| 675-168 | Sanitize filename metadata from untrusted origin | [opencre.org/cre/675-168](https://www.opencre.org/cre/675-168) |
+| 675-168 | Sanitize filename metadata from untrusted origin if processing is required | [opencre.org/cre/675-168](https://www.opencre.org/cre/675-168) |
 
 ## What to Look For
 
