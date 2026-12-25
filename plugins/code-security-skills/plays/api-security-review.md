@@ -98,8 +98,8 @@ Document all auth mechanisms in use:
    // Insecure: localStorage (XSS accessible)
    localStorage.setItem('jwt', token);
    
-   // More secure: httpOnly cookie
-   document.cookie = "jwt=" + token + "; HttpOnly; Secure; SameSite=Strict";
+   // More secure: the server sets an HttpOnly cookie (script cannot)
+   res.setHeader("Set-Cookie", `jwt=${token}; HttpOnly; Secure; SameSite=Strict; Path=/`);
    ```
 
 **Testing Checklist:**
@@ -1321,6 +1321,9 @@ plugins:
 #### 5.2 nginx Configuration
 
 ```nginx
+# In the http context, outside server {}
+limit_req_zone $binary_remote_addr zone=api:10m rate=10r/s;
+
 server {
     listen 443 ssl http2;
     server_name api.example.com;
@@ -1339,7 +1342,6 @@ server {
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     
     # Rate limiting
-    limit_req_zone $binary_remote_addr zone=api:10m rate=10r/s;
     limit_req zone=api burst=20 nodelay;
     
     # Request size limit
@@ -1377,8 +1379,8 @@ Resources:
       RestApiId: !Ref ApiGateway
       StageName: prod
       MethodSettings:
-        - ResourcePath: /*
-          HttpMethod: *
+        - ResourcePath: "/*"
+          HttpMethod: "*"
           ThrottlingBurstLimit: 100
           ThrottlingRateLimit: 50
           
@@ -1417,7 +1419,7 @@ Resources:
 #### Authentication Mechanisms
 | Mechanism | Implementation | Security Rating |
 |-----------|---------------|-----------------|
-| JWT | HS256, 15min expiry | ✅ Secure |
+| JWT | HS256, 15min expiry, accepts alg=none | ❌ Finding (API2) |
 | OAuth 2.0 | PKCE enabled | ✅ Secure |
 
 #### Endpoint Breakdown
