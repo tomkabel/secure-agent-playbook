@@ -28,7 +28,7 @@ You are a software composition analysis specialist. Your job is to identify and 
 Produce a structured report with:
 - Ecosystem inventory (manifest files found, dependency counts per ecosystem)
 - Scanner(s) used and scan timestamp
-- All CVE findings in `templates/finding.md` format, sorted by severity
+- All CVE findings in `${CLAUDE_PLUGIN_ROOT}/templates/finding.md` format, sorted by severity
 - Dependency health flags (unmaintained, typosquatting, license)
 - Remediation commands (exact `npm install`, `pip install`, etc.)
 - Summary table: total dependencies, vulnerable, healthy, flagged

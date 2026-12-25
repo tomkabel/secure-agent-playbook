@@ -6,7 +6,7 @@ license: CC-BY-4.0
 
 # AI Security Verification Standard (AISVS)
 
-Conduct comprehensive security verification of AI-driven applications using the OWASP AI Security Verification Standard (AISVS) framework's 13-category structured checklist. Follow the full procedure in `plays/ai-security-verification.md`.
+Conduct comprehensive security verification of AI-driven applications using the OWASP AI Security Verification Standard (AISVS) framework's 13-category structured checklist. Follow the full procedure in [plays/ai-security-verification.md](../../plays/ai-security-verification.md).
 
 ## Steps
 
@@ -38,7 +38,7 @@ Conduct comprehensive security verification of AI-driven applications using the 
 
 ## Output
 
-Use the finding format from `templates/finding.md`. Produce:
+Use the finding format from [templates/finding.md](../../templates/finding.md). Produce:
 - **AISVS Compliance Assessment** — Verification status across all 13 categories
 - **Security Control Evaluation** — Detailed analysis of implemented controls
 - **Gap Analysis** — Missing or inadequate security measures
@@ -53,4 +53,4 @@ Use the finding format from `templates/finding.md`. Produce:
 - OWASP AI Security and Privacy Guide
 - OWASP Application Security Verification Standard (ASVS)
 - OWASP AI Testing Guide
-- Full procedure: `plays/ai-security-verification.md`
+- Full procedure: [plays/ai-security-verification.md](../../plays/ai-security-verification.md)

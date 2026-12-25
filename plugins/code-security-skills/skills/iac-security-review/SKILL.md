@@ -6,7 +6,9 @@ license: CC-BY-4.0
 
 # IaC Security Review
 
-Review infrastructure-as-code for security risks by following the full procedure in `plays/iac-security-review.md`.
+Paths that start with `data/` are relative to the plugin root, two directories above this file (`../../data/`). In a single-skill zip they sit beside this file.
+
+Review infrastructure-as-code for security risks by following the full procedure in [plays/iac-security-review.md](../../plays/iac-security-review.md).
 
 ## Steps
 
@@ -36,7 +38,7 @@ Review infrastructure-as-code for security risks by following the full procedure
 
 ## Output
 
-Findings sorted by severity using `templates/finding.md` format, summary with severity counts, and secure configuration improvements section.
+Findings sorted by severity using [templates/finding.md](../../templates/finding.md) format, summary with severity counts, and secure configuration improvements section.
 
 ## References
 

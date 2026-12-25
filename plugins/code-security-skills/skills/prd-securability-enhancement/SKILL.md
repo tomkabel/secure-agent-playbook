@@ -6,6 +6,8 @@ license: CC-BY-4.0
 
 # PRD Securability Enhancement (FIASSE/SSEM + ASVS)
 
+Paths that start with `data/` are relative to the plugin root, two directories above this file (`../../data/`). In a single-skill zip they sit beside this file.
+
 Enhance PRD content so each feature has explicit, testable securability requirements aligned to OWASP ASVS and shaped by FIASSE v1.0.4 / SSEM. The goal is to upgrade the requirements artifact *before* implementation, so delivery teams build securable capabilities by design rather than retrofitting controls later.
 
 This skill is requirements-centric. It does not review or write code. If the user wants code review, redirect to `securability-engineering-review`. If they want code generation, redirect to `securability-engineering`.

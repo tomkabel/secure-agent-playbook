@@ -36,7 +36,7 @@ Conduct comprehensive threat modeling for multi-agent systems using the Cloud Se
 
 ## Output
 
-Use the finding format from `templates/finding.md`. Produce:
+Use the finding format from [templates/finding.md](../../templates/finding.md). Produce:
 - **MAESTRO 7-Layer Architecture Map** — System decomposition across all layers
 - **Layer-Specific Threat Assessment** — Detailed analysis for each MAESTRO layer
 - **Cross-Layer Attack Chain Analysis** — Multi-layer threat scenarios

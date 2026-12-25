@@ -6,7 +6,7 @@ license: CC-BY-4.0
 
 # Secrets Scan
 
-Detect hardcoded secrets by following the full procedure in `plays/secrets-scan.md`.
+Detect hardcoded secrets by following the full procedure in [plays/secrets-scan.md](../../plays/secrets-scan.md).
 
 ## Steps
 
@@ -31,7 +31,7 @@ Detect hardcoded secrets by following the full procedure in `plays/secrets-scan.
 
 ## Output
 
-Scan summary, findings using `templates/finding.md`, preventive controls checklist, and immediate rotation actions if needed.
+Scan summary, findings using [templates/finding.md](../../templates/finding.md), preventive controls checklist, and immediate rotation actions if needed.
 
 ## OWASP References
 

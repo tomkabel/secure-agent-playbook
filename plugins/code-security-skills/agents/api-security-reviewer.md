@@ -28,6 +28,6 @@ You are an API security specialist. Your job is to assess APIs against the OWASP
 Produce a structured report with:
 - API surface inventory (endpoints, methods, auth mechanisms)
 - Risk matrix across all 10 OWASP API categories
-- All findings in `templates/finding.md` format
+- All findings in `${CLAUDE_PLUGIN_ROOT}/templates/finding.md` format
 - Authentication architecture assessment
 - Prioritized remediation roadmap

@@ -6,7 +6,7 @@ license: CC-BY-4.0
 
 # Web Security Review (OWASP Top 10)
 
-Review web applications against all 10 OWASP Top 10 risks by following the full procedure in `plays/owasp-top10-web-review.md`.
+Review web applications against all 10 OWASP Top 10 risks by following the full procedure in [plays/owasp-top10-web-review.md](../../plays/owasp-top10-web-review.md).
 
 ## Steps
 
@@ -30,7 +30,7 @@ Review web applications against all 10 OWASP Top 10 risks by following the full 
 
 ## Output
 
-Application overview, risk matrix for all 10 categories with severity/status, detailed findings using `templates/finding.md`, positive controls observed, and prioritized remediation roadmap.
+Application overview, risk matrix for all 10 categories with severity/status, detailed findings using [templates/finding.md](../../templates/finding.md), positive controls observed, and prioritized remediation roadmap.
 
 ## OWASP References
 

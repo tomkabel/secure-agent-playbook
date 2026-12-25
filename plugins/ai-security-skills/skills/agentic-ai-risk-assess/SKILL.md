@@ -6,7 +6,7 @@ license: CC-BY-4.0
 
 # Agentic AI Risk Assessment
 
-Evaluate agentic AI applications against all 10 risk categories by following the full procedure in `plays/agentic-ai-risk-assess.md`.
+Evaluate agentic AI applications against all 10 risk categories by following the full procedure in [plays/agentic-ai-risk-assess.md](../../plays/agentic-ai-risk-assess.md).
 
 ## Steps
 
@@ -28,7 +28,7 @@ Evaluate agentic AI applications against all 10 risk categories by following the
 
 ## Output
 
-Architecture overview, risk matrix (all 10 categories with status), detailed findings using `templates/finding.md`, positive controls observed, and prioritized recommendations.
+Architecture overview, risk matrix (all 10 categories with status), detailed findings using [templates/finding.md](../../templates/finding.md), positive controls observed, and prioritized recommendations.
 
 ## OWASP References
 
