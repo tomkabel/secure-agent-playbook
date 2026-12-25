@@ -4,4 +4,6 @@
 # through the standard PR review — require explicit owner
 # review for these paths.
 .github/workflows/** @cmaenner
+# Run by the release job.
+scripts/package_skills.sh @cmaenner
 .github/CODEOWNERS    @cmaenner
