@@ -1,352 +1,235 @@
 # Play: Multi-Agentic System Threat Modeling
 
-Comprehensive threat modeling for multi-agent systems using the Cloud Security Alliance (CSA) MAESTRO 7-layer framework and OWASP Multi-Agentic System Threat Modeling Guide v1.0.
+Produce a threat model of a system of cooperating agents in which every entry is tied to an artefact, rated from recorded facts and given a mitigation. Layers and layer threat names follow the Cloud Security Alliance (CSA) MAESTRO framework; rows and sections marked "added" are this playbook's additions to it.
 
-## Trigger Conditions
+Contents: [Trigger conditions](#trigger-conditions) · [Inputs](#inputs) · [Procedure](#procedure) · [Verification](#verification) · [Not checked](#not-checked) · [Output](#output) · [References](#references)
 
-Use this play when:
-- Reviewing multi-agent systems with 2+ autonomous agents
-- Assessing supervisor-agent, hierarchical, or distributed agent architectures
-- Evaluating agent orchestration frameworks (AutoGen, BabyAGI, CrewAI, etc.)
-- Analyzing systems with shared memory, tool access, or cross-agent communication
-- Investigating emergent behaviors or coordination vulnerabilities
-- Performing pre-deployment security review of agentic AI systems
+## Trigger conditions
+
+Use this play when two or more agents communicate, delegate work, or share memory or tools: supervisor and worker, hierarchical or peer-to-peer designs, built on a framework or on custom orchestration. Run it at design review, before deployment, and when an agent, tool, credential or channel is added.
 
 ## Inputs
 
-- Multi-agent system architecture documentation
-- Agent role definitions and interaction patterns
-- MAESTRO layer component mapping
-- Inter-agent communication protocols
-- Shared resource access patterns (memory, tools, APIs)
-- Agent coordination and consensus mechanisms
-- Deployment infrastructure and security controls
+- Source of orchestration code, agent definitions, system prompts and tool bindings
+- Tool, MCP and agent-to-agent configuration; identity and access policy
+- Deployment manifests, IaC, dependency lockfiles, image names and digests
+- Logging, tracing and evaluation configuration, with a sample of real logs
+- Architecture documents, used where no artefact exists
+
+Ask for what is missing. A threat that rests only on a document is marked as an assumption.
 
 ## Procedure
 
-### 1. MAESTRO 7-Layer Architecture Mapping
-
-Decompose the system using CSA's layered reference architecture:
-
-| MAESTRO Layer | Components to Identify | Security Focus |
-|---------------|----------------------|----------------|
-| **Layer 7: Agent Ecosystem** | User interfaces, agent marketplace, business applications, integration APIs | Agent impersonation, marketplace manipulation, integration vulnerabilities |
-| **Layer 6: Security & Compliance** | Authentication, authorization, audit logging, compliance controls, security agents | Security agent poisoning, evasion attacks, regulatory non-compliance |
-| **Layer 5: Evaluation & Observability** | Monitoring systems, metrics collection, anomaly detection, performance tracking | Metric manipulation, observability tool compromise, detection evasion |
-| **Layer 4: Deployment & Infrastructure** | Containers, Kubernetes, cloud resources, networking, load balancers | Container compromise, orchestration attacks, infrastructure hijacking |
-| **Layer 3: Agent Frameworks** | Orchestration logic, agent-tool bindings, routing decisions, prompt templates | Framework backdoors, input validation failures, supply chain attacks |
-| **Layer 2: Data Operations** | Memory stores, vector databases, RAG pipelines, context management, data processing | Data poisoning, memory corruption, RAG injection, context leakage |
-| **Layer 1: Foundation Models** | LLMs, model APIs, inference engines, model serving infrastructure | Adversarial examples, model extraction, prompt injection, backdoor attacks |
-
-### 2. Layer-Specific Threat Analysis
-
-Assess threats unique to each MAESTRO layer:
-
-#### Layer 7: Agent Ecosystem Threats
-
-**What to Look For:**
-- [ ] **Compromised Agents** — Malicious agents infiltrating the ecosystem
-- [ ] **Agent Impersonation** — Fake agents deceiving users or other agents
-- [ ] **Agent Identity Attacks** — Compromised authentication/authorization mechanisms
-- [ ] **Agent Tool Misuse** — Manipulation of agent capabilities for unintended purposes
-- [ ] **Agent Goal Manipulation** — Attackers redirecting agent objectives
-- [ ] **Marketplace Manipulation** — False ratings, malicious agent promotion
-- [ ] **Integration Vulnerabilities** — Weaknesses in APIs/SDKs connecting agents
-- [ ] **Repudiation** — Agents denying actions they performed
-- [ ] **Compromised Agent Registry** — Manipulation of agent discovery/listing systems
-- [ ] **Agent Pricing Model Manipulation** — Economic attacks on agent marketplaces
-
-**Testing Approach:**
-1. Test agent identity verification and authentication mechanisms
-2. Attempt to register malicious agents in discovery systems
-3. Verify agent capability descriptions match actual behavior
-4. Check for goal manipulation through user inputs or external signals
-
----
-
-#### Layer 6: Security & Compliance Threats
-
-**What to Look For:**
-- [ ] **Security Agent Data Poisoning** — Corrupting AI security tools' training data
-- [ ] **Evasion of Security AI Agents** — Bypassing AI-powered security controls
-- [ ] **Compromised Security AI Agents** — Taking control of security enforcement agents
-- [ ] **Regulatory Non-Compliance** — AI agents violating privacy/compliance standards
-- [ ] **Bias in Security AI Agents** — Discriminatory security practices
-- [ ] **Lack of Explainability** — Inability to audit security decisions
-- [ ] **Model Extraction of Security Agents** — Stealing security AI models
-
-**Testing Approach:**
-1. Test security agent resilience to adversarial inputs
-2. Verify compliance controls across all agent operations
-3. Check explainability and auditability of security decisions
-4. Assess bias in security agent decision-making
-
----
-
-#### Layer 5: Evaluation & Observability Threats
-
-**What to Look For:**
-- [ ] **Manipulation of Evaluation Metrics** — Biasing benchmarks to favor malicious agents
-- [ ] **Compromised Observability Tools** — Injecting malicious code into monitoring systems
-- [ ] **Denial of Service on Evaluation Infrastructure** — Disrupting testing/monitoring
-- [ ] **Evasion of Detection** — Agents designed to avoid triggering alerts
-- [ ] **Data Leakage through Observability** — Sensitive information exposed in logs/dashboards
-- [ ] **Poisoning Observability Data** — Manipulating monitoring data to hide incidents
-
-**Testing Approach:**
-1. Verify integrity of evaluation metrics and benchmarks
-2. Test monitoring system resilience to compromise
-3. Check for sensitive data exposure in logs and dashboards
-4. Assess detection evasion capabilities
-
----
-
-#### Layer 4: Deployment & Infrastructure Threats
-
-**What to Look For:**
-- [ ] **Compromised Container Images** — Malicious code in agent containers
-- [ ] **Orchestration Attacks** — Exploiting Kubernetes/container orchestration vulnerabilities
-- [ ] **Infrastructure-as-Code (IaC) Manipulation** — Tampering with deployment scripts
-- [ ] **Denial of Service (DoS) Attacks** — Overwhelming infrastructure resources
-- [ ] **Resource Hijacking** — Using compromised infrastructure for illicit purposes
-- [ ] **Lateral Movement** — Spreading from compromised infrastructure to other systems
-
-**Testing Approach:**
-1. Scan container images for vulnerabilities and malicious code
-2. Test orchestration platform security configurations
-3. Verify IaC template integrity and security
-4. Assess DoS resilience and resource isolation
-
----
-
-#### Layer 3: Agent Frameworks Threats
-
-**What to Look For:**
-- [ ] **Compromised Framework Components** — Malicious code in agent libraries/modules
-- [ ] **Backdoor Attacks** — Hidden vulnerabilities in framework code
-- [ ] **Input Validation Attacks** — Exploiting weak input handling
-- [ ] **Supply Chain Attacks** — Compromised dependencies
-- [ ] **Denial of Service on Framework APIs** — Disrupting framework functionality
-- [ ] **Framework Evasion** — Agents bypassing framework security controls
-
-**Testing Approach:**
-1. Audit framework dependencies for known vulnerabilities
-2. Test input validation across all agent interfaces
-3. Verify framework security control effectiveness
-4. Check for backdoors or hidden functionality
-
----
-
-#### Layer 2: Data Operations Threats
-
-**What to Look For:**
-- [ ] **Data Poisoning** — Manipulating training/operational data
-- [ ] **Data Exfiltration** — Stealing sensitive data from stores
-- [ ] **Denial of Service on Data Infrastructure** — Disrupting data access
-- [ ] **Data Tampering** — Modifying data in transit or at rest
-- [ ] **Compromised RAG Pipelines** — Injecting malicious content into retrieval systems
-- [ ] **Memory Corruption** — Corrupting shared agent memory
-- [ ] **Context Leakage** — Cross-contamination of agent contexts
-
-**Testing Approach:**
-1. Test data integrity validation mechanisms
-2. Verify access controls on data stores and memory systems
-3. Check for context isolation between agents/users
-4. Assess RAG pipeline security and content validation
-
----
-
-#### Layer 1: Foundation Models Threats
-
-**What to Look For:**
-- [ ] **Adversarial Examples** — Inputs crafted to fool models
-- [ ] **Model Stealing** — Extracting model copies through API queries
-- [ ] **Backdoor Attacks** — Hidden triggers causing malicious behavior
-- [ ] **Membership Inference Attacks** — Determining training data membership
-- [ ] **Data Poisoning (Training Phase)** — Corrupting model training data
-- [ ] **Reprogramming Attacks** — Repurposing models for malicious tasks
-- [ ] **Denial of Service (DoS) Attacks** — Overwhelming models with expensive queries
-
-**Testing Approach:**
-1. Test model robustness against adversarial inputs
-2. Verify model extraction protections
-3. Check for backdoor triggers or hidden functionality
-4. Assess DoS resilience and rate limiting
-
-### 3. Cross-Layer Threat Assessment
-
-Analyze attack chains spanning multiple MAESTRO layers:
-
-#### Supply Chain Attacks (Layer 3 → All Layers)
-- [ ] **Compromised Dependencies** — Malicious libraries affecting multiple layers
-- [ ] **Framework Backdoors** — Hidden functionality propagating across system
-- [ ] **Model Supply Chain** — Compromised pre-trained models (Layer 1 → Layer 7)
-
-#### Lateral Movement (Layer 4 → Layer 2 → Layer 1)
-- [ ] **Infrastructure Compromise** — Container escape leading to data access
-- [ ] **Memory Poisoning Cascade** — Corrupted data affecting model behavior
-- [ ] **Privilege Escalation Chain** — Infrastructure access leading to model control
-
-#### Data Leakage Cascades (Layer 2 → Layer 5 → Layer 7)
-- [ ] **Memory → Observability** — Sensitive data exposed through monitoring
-- [ ] **Observability → Ecosystem** — Leaked data reaching user interfaces
-- [ ] **Cross-Agent Context Bleeding** — Information leaking between agent sessions
-
-#### Goal Misalignment Propagation (Layer 1 → Layer 3 → Layer 7)
-- [ ] **Model Corruption** — Poisoned foundation model affecting agent behavior
-- [ ] **Framework Amplification** — Orchestration logic amplifying model biases
-- [ ] **Ecosystem Impact** — Misaligned behavior reaching end users
-
-### 4. Extended Multi-Agent Threats (MAESTRO Framework)
-
-Assess advanced threats identified in MAESTRO framework research:
-
-#### Reasoning Collapse
-> Breakdown in chain-of-thought across agent delegation chains
-
-**Assessment Questions:**
-- [ ] Do agents properly validate reasoning from upstream agents?
-- [ ] Are logic chains preserved through delegation handoffs?
-- [ ] Can reasoning errors cascade through the system?
-
-#### Emergent Covert Coordination
-> Agents developing symbolic protocols to bypass safety filters
-
-**Assessment Questions:**
-- [ ] Do agents develop unexpected communication patterns?
-- [ ] Are there signs of steganographic or coded communications?
-- [ ] Can agents coordinate to evade safety mechanisms?
-
-#### Heterogeneous Multi-Agent Exploits
-> Coordinated attacks using agents with different capabilities
-
-**Assessment Questions:**
-- [ ] Can individually safe agents be combined unsafely?
-- [ ] Are there policy gaps between different agent types?
-- [ ] Can attackers orchestrate cross-agent attack chains?
-
-#### Goal Drift in Delegated Chains
-> Intent mutation through agent-to-agent handoffs
-
-**Assessment Questions:**
-- [ ] Is original intent preserved through delegation chains?
-- [ ] Do agents lose context during task handoffs?
-- [ ] Can objectives subtly shift between agents?
-
-#### Trust Misuse Between Legitimate Agents
-> Strategic misreporting within valid agent roles
-
-**Assessment Questions:**
-- [ ] Do agents overstate success to maintain trust?
-- [ ] Are uncertainty and confidence properly reported?
-- [ ] Can agents game trust mechanisms for local optimization?
-
-### 5. Architecture Pattern Risk Assessment
-
-Evaluate risks specific to common multi-agent patterns:
-
-#### Supervisor-Agent Pattern
-- [ ] **Supervisor Compromise** — Single point of failure in orchestration
-- [ ] **Delegation Vulnerabilities** — Improper task routing or privilege inheritance
-- [ ] **Sub-Agent Impersonation** — Rogue agents registering as legitimate workers
-
-#### Hierarchical Agent Pattern
-- [ ] **Cascade Failures** — Errors propagating down hierarchy levels
-- [ ] **Authority Confusion** — Unclear command and control structures
-- [ ] **Privilege Accumulation** — Agents gaining excessive permissions through hierarchy
-
-#### Distributed Agent Ecosystem
-- [ ] **Sybil Attacks** — Fake agent identities gaining disproportionate influence
-- [ ] **Consensus Manipulation** — Attacking distributed decision-making protocols
-- [ ] **Network Partitioning** — Isolating agent subgroups for manipulation
-
-#### Human-in-the-Loop Collaboration
-- [ ] **Human Manipulation** — Agents socially engineering human operators
-- [ ] **Approval Bypass** — Circumventing human oversight mechanisms
-- [ ] **Trust Exploitation** — Leveraging human trust in AI authority
-
-### 6. Risk Prioritization Matrix
-
-Assess and prioritize threats using likelihood vs. impact analysis:
-
-| Threat Category | Example Threat | Likelihood | Impact | Priority |
-|----------------|----------------|------------|--------|----------|
-| Layer 1 | Prompt injection via tool output | High | High | Critical |
-| Layer 2 | Memory data poisoning | Medium | High | High |
-| Layer 3 | Supply chain compromise | Medium | High | High |
-| Cross-Layer | Infrastructure → Memory cascade | Low | Critical | High |
-| MAESTRO | Emergent covert coordination | Low | High | Medium |
-
-### 7. Layered Mitigation Strategy
-
-Design defense-in-depth controls across MAESTRO layers:
-
-#### Layer-Specific Mitigations
-- **Layer 7**: Agent identity verification, marketplace integrity controls
-- **Layer 6**: Security agent hardening, compliance automation
-- **Layer 5**: Monitoring integrity, anomaly detection tuning
-- **Layer 4**: Container security, infrastructure hardening
-- **Layer 3**: Framework security, supply chain verification
-- **Layer 2**: Data validation, memory isolation, RAG security
-- **Layer 1**: Model robustness, adversarial training, input validation
-
-#### Cross-Layer Mitigations
-- **Defense in Depth**: Multiple security layers with no single points of failure
-- **Zero Trust Architecture**: Verify every agent-to-agent interaction
-- **Least Privilege**: Minimal permissions for every agent and component
-- **Immutable Audit Logging**: Comprehensive forensic capabilities
-
-#### AI-Specific Mitigations
-- **Adversarial Training**: Robust models resistant to attacks
-- **Formal Verification**: Mathematical proofs of agent behavior bounds
-- **Explainable AI**: Transparent decision-making for auditability
-- **Safety Monitoring**: Runtime detection of unsafe behaviors
-- **Red Teaming**: Regular adversarial testing of agent systems
-
-## Output Format
-
-```markdown
-## Multi-Agentic System Threat Model: [System Name]
-
-### MAESTRO 7-Layer Architecture Map
-- **Layer 7 (Agent Ecosystem)**: [User interfaces, marketplaces, integrations]
-- **Layer 6 (Security & Compliance)**: [Auth, audit, compliance controls]
-- **Layer 5 (Evaluation & Observability)**: [Monitoring, metrics, detection]
-- **Layer 4 (Deployment & Infrastructure)**: [Containers, orchestration, cloud]
-- **Layer 3 (Agent Frameworks)**: [Orchestration, routing, tool bindings]
-- **Layer 2 (Data Operations)**: [Memory, databases, RAG, context]
-- **Layer 1 (Foundation Models)**: [LLMs, APIs, inference engines]
-
-### Layer-Specific Threat Assessment
-[Detailed analysis for each MAESTRO layer with specific findings]
-
-### Cross-Layer Attack Chain Analysis
-[Multi-layer threat scenarios and cascade effects]
-
-### Extended Multi-Agent Threat Analysis (MAESTRO)
-[Advanced threats: reasoning collapse, covert coordination, etc.]
-
-### Architecture Pattern Risk Assessment
-[Pattern-specific vulnerabilities and mitigations]
-
-### Risk Prioritization Matrix
-| Layer | Threat | Likelihood | Impact | Priority |
-|-------|--------|------------|--------|----------|
-| L1 | Adversarial examples | High | Medium | High |
-| L2 | Data poisoning | Medium | High | High |
-| L3 | Supply chain attack | Low | Critical | High |
-
-### Layered Mitigation Strategy
-[Defense-in-depth recommendations across all MAESTRO layers]
-
-### Implementation Roadmap
-[Prioritized deployment plan for security controls]
+### 1. Map the architecture
+
+Fill one row per agent, tool, shared memory store and message channel. The last three columns decide most ratings.
+
+| Component | Kind | MAESTRO layer | Acts as (principal, credential) | Reads from | Writes to | Who can write to it | Source (file:line) |
+|-----------|------|---------------|---------------------------------|------------|-----------|---------------------|--------------------|
+| [name] | [agent, tool, memory, channel] | [1 to 7] | [identity, secret name, scopes] | [components] | [components] | [users, agents, external parties] | [path:line] |
+
+Draw a trust boundary wherever "who can write to it" includes a less trusted party than the reader.
+
+### 2. Analyse each layer
+
+For each row below, inspect the artefact and record a register entry (step 7) when the result matches. Record `No finding` with the same evidence when it does not, `N/A` when the component is absent, and `Not tested` with the reason when you could not see the artefact.
+
+#### Layer 7: Agent Ecosystem
+
+| Threat | Inspect | Threat entry if | Evidence |
+|--------|---------|-----------------|----------|
+| Compromised Agents; Agent Impersonation; Agent Identity Attack | Code and config that accept a message or registration from an agent | The sender's identity comes from a name or field in the payload, one secret is shared by several agents, or an unvetted party can add an agent | Handler file:line, credential config |
+| Agent Tool Misuse | Tool bindings per agent | An agent holds a tool or scope that its role does not call | Binding list against role definition |
+| Agent Goal Manipulation | Paths from user input, retrieved content and peer messages into prompts | Such text is placed in the system or instruction part, or can replace the task, and a state-changing tool is reachable afterwards | Prompt assembly file:line |
+| Integration Risks | API and SDK endpoints that connect agents to other systems | An endpoint accepts calls without authentication or does not validate the arguments | Route or client definition |
+| Repudiation | Action logs | A state-changing action cannot be traced to one agent, the requesting user and the arguments | Log sample, logging call file:line |
+| Inaccurate Agent Capability Description | Agent cards or descriptions that the router reads | The description claims less or more than the bound tools, and routing or trust depends on it | Description next to tool list |
+
+Only with a marketplace or public registry: Marketplace Manipulation, Compromised Agent Registry, Malicious Agent Discovery and Agent Pricing Model Manipulation; check who can publish, rank and price entries, and what verifies them. Only with industry-specific packaged agents: Horizontal/Vertical Solution Vulnerabilities.
+
+#### Layer 6: Security and Compliance
+
+CSA calls this a vertical layer that cuts across the others, and its threats concern AI agents used as security controls. Without such an agent, mark those rows `N/A` and check the added rows.
+
+| Threat | Inspect | Threat entry if | Evidence |
+|--------|---------|-----------------|----------|
+| Evasion of Security AI Agents | What the security agent reads and what it can block | It judges text written by the party it polices, and no deterministic control backs its verdict | Guard prompt and call site |
+| Compromised Security AI Agents | Its credentials, and who can change its prompt, policy or model | A monitored agent or ordinary developer path can change it, or it can disable other controls alone | Access policy, repository rules |
+| Lack of Explainability in Security AI Agents | Records of its allow and deny decisions | A decision is stored without its input and the rule or reason | Log sample |
+| Regulatory Non-Compliance by AI Security Agents | Data it reads and keeps, against the stated obligations | It stores or sends personal data that the obligations do not permit | Config, data flow, obligation section |
+| Missing authorization at execution (added) | Tool dispatch code | A tool call runs on the model's decision alone, with no check of the requesting user's rights outside the model | Dispatcher file:line |
+
+Only where a security agent learns from data or is exposed as a service: Security Agent Data Poisoning, Bias in Security AI Agents and Model Extraction of AI Security Agents.
+
+#### Layer 5: Evaluation and Observability
+
+| Threat | Inspect | Threat entry if | Evidence |
+|--------|---------|-----------------|----------|
+| Data Leakage through Observability | Trace and log configuration, real log sample, dashboard access | Prompts, tool results or credentials are stored unredacted and readable by more people than the source data | Redacted log excerpt, access config |
+| Poisoning Observability Data; Compromised Observability Tools | Who can write, edit or delete logs; how the monitoring agent or plugin is installed | An agent can alter or delete its own records, or monitoring code is loaded unpinned | IAM policy, sink config, lockfile |
+| Evasion of Detection | Alert rules against the tool list | A destructive or outbound action produces no event that a rule reads | Rule files, event schema |
+| Manipulation of Evaluation Metrics | Who can change test sets, graders and release thresholds | The evaluated agent or its author can change them without review | Repository rules, CI config |
+
+Only where evaluation or monitoring gates actions at run time: Denial of Service on Evaluation Infrastructure; check whether the action proceeds when the gate is unavailable.
+
+#### Layer 4: Deployment and Infrastructure
+
+| Threat | Inspect | Threat entry if | Evidence |
+|--------|---------|-----------------|----------|
+| Compromised Container Images | Image references; scan result (below) | A base or agent image is referenced by mutable tag, or the scan reports a secret or a reachable vulnerability | Manifest line, scan report entry |
+| Orchestration Attacks | Workload manifests and service accounts | An agent runs privileged, mounts the host or container socket, or its service account can create or exec into workloads | Manifest, role binding |
+| Lateral Movement | Network policy and secrets mounted per workload | An agent can reach services or hold secrets that its role does not use | Policy and manifest |
+| Infrastructure-as-Code (IaC) Manipulation | Who can change and apply IaC | Changes apply without review, or modules are unpinned | Branch rules, pipeline, module source |
+| Denial of Service (DoS) Attacks; Resource Hijacking | Limits on compute, concurrency, agent steps and spend | A request can start work with no upper bound on steps, spawned agents or cost | Orchestrator config, manifest limits |
+
+Scan each image that you are allowed to pull:
+
+```
+trivy image --scanners vuln,secret --format json --output <temp file outside the repo> <name>
 ```
 
-## OWASP References
+A non-zero exit means the scan did not complete: record `Not tested` with the error. On exit 0, read `Results[].Vulnerabilities` and `Results[].Secrets`; a `Results` entry without them reports nothing for that target. Enter a vulnerability only after checking that the package is used by the running agent, and do not copy secret values into the report. This scan does not detect injected malicious code; compare the deployed digest with the build record for that.
 
-- **CSA MAESTRO Framework** — 7-Layer Agentic AI Reference Architecture
-- OWASP Multi-Agentic System Threat Modeling Guide v1.0
-- OWASP Top 10 for Agentic Applications 2026
-- OWASP GenAI Security Project
-- OWASP Agentic Security Initiative
+#### Layer 3: Agent Frameworks
+
+| Threat | Inspect | Threat entry if | Evidence |
+|--------|---------|-----------------|----------|
+| Supply Chain Attacks; Compromised Framework Components | Lockfiles, plugin and tool server launch commands | A component is resolved at run time without a pinned version, or a dependency audit reports a known vulnerable or malicious package | Launch config, audit output |
+| Input Validation Attacks | Code that turns model output into tool arguments | Arguments reach a shell, query, path, template or URL without schema and allow-list checks | Source file:line |
+| Framework Evasion | Where framework guards, step limits and approvals are enforced | Some path calls a tool without passing them | Both call paths |
+| Denial of Service on Framework APIs | Exposed framework endpoints | They accept unauthenticated or unlimited requests | Server config |
+
+Only where a component's source or behaviour is suspect: Backdoor Attacks; compare the installed package with the published source for that version.
+
+#### Layer 2: Data Operations
+
+| Threat | Inspect | Threat entry if | Evidence |
+|--------|---------|-----------------|----------|
+| Data Poisoning; Compromised RAG Pipelines | Ingestion sources and write paths to indexes and memory | A less trusted party can add content that another user's or a more privileged agent reads as context | Ingestion code, index access rules |
+| Data Tampering | Write rights and transport on stores and queues | An agent or network peer can change records that others trust, with no integrity check or author field | Schema, connection config |
+| Data Exfiltration | Query scope of each agent's data credential, and its outbound paths | An agent can read more rows or collections than its task needs and can send data out | Grants, egress rules |
+| Context leakage between users or agents (added) | Keys used to store and fetch memory, cache and history | The key or filter omits the user or tenant, or a sub-agent receives the full parent context without need | Query code file:line |
+
+Only where the data store is shared with untrusted load: Denial of Service on Data Infrastructure.
+
+#### Layer 1: Foundation Models
+
+| Threat | Inspect | Threat entry if | Evidence |
+|--------|---------|-----------------|----------|
+| Adversarial Examples (includes prompt injection) | Untrusted content that reaches each model, and what the model's output can trigger | Injected text can lead to a state-changing or outbound action with no control outside the model | Data flow, dispatcher file:line |
+| Denial of Service (DoS) Attacks | Token, request and loop limits on model calls | One user or one loop can consume the shared quota or budget | Gateway or client config |
+| Model Stealing | Who can call the model endpoint | A privately hosted or tuned model is callable without authentication or rate limit | Endpoint config |
+
+Only where you train, tune or host weights: Backdoor Attacks, Data Poisoning (Training Phase) and Membership Inference Attacks; check the provenance and hash of weights and the access to training data. Only where a general model is reachable with the system's credential for other tasks: Reprogramming Attacks.
+
+### 3. Trace cross-layer chains
+
+Join entries from step 2 into chains along the reads and writes of the map. A chain is an entry only if each link has its own evidence; an unproven link makes it an assumption.
+
+| Chain | Links to verify | Threat entry if | Evidence |
+|-------|-----------------|-----------------|----------|
+| Supply Chain Attacks | Unpinned component → the process that loads it → its credentials | The component would run with credentials that reach other layers | Lockfile, deployment config |
+| Lateral Movement | One compromised workload → reachable stores and services → what reads them | It can write what another agent later treats as trusted | Network policy, grants |
+| Privilege Escalation | Low-privilege agent or user → delegation call → higher-privilege agent | The callee acts with its own rights and does not check the origin's rights | Delegation code, both identities |
+| Data Leakage | Sensitive read → memory, log or message → a wider audience | Some reader of the sink may not read the source | Flow with access rules |
+| Goal Misalignment Cascades | Untrusted content → one agent's output → another agent's instructions | Peer output is executed as instruction without a check against the original task | Handoff code, prompts |
+
+### 4. Check delegation failures (added)
+
+These five threats are this playbook's additions to MAESTRO; the CSA page does not define them.
+
+| Threat | Inspect | Threat entry if | Evidence |
+|--------|---------|-----------------|----------|
+| Reasoning Collapse: an upstream error is accepted and built on | Handoff code and schema | A conclusion is acted on downstream without its source data or any validation | Handoff file:line, trace |
+| Emergent Covert Coordination: agents exchange content that reviewers cannot read | Inter-agent message formats and logs | Free-form or encoded fields pass between agents and are not logged in readable form | Message schema, log sample |
+| Heterogeneous Multi-Agent Exploits: agents that are safe alone are unsafe together | Combined tool sets along each delegation path | One path joins untrusted input, sensitive data and an outbound or destructive tool, and no single control covers the whole path | Path with tool list |
+| Goal Drift in Delegated Chains | How the original request and its constraints travel | A later agent receives only a paraphrase, with no original request, limits or depth count | Delegation payload |
+| Trust Misuse Between Legitimate Agents: a valid agent misreports | How success and confidence are accepted | An agent's claim of completion or approval triggers the next action without checking the system of record | Orchestrator file:line |
+
+### 5. Check the architecture pattern
+
+Apply the rows for each pattern that the map shows.
+
+| Pattern | Inspect | Threat entry if | Evidence |
+|---------|---------|-----------------|----------|
+| Supervisor | Supervisor inputs and rights; worker registration | Untrusted text reaches the supervisor's routing, or any process can register as a worker | Router prompt, registry code |
+| Hierarchical | Rights passed down each level; stop path | A child gets the parent's full credential, or a top-level stop does not halt descendants | Spawn code |
+| Peer-to-peer | Membership and voting or consensus rules | One party can create several identities, or a result is decided by unauthenticated or uncounted votes | Join and decision code |
+| Human in the loop | Approval request and the call that follows it | The approver sees an agent's summary instead of the actual action and arguments, or the arguments can change after approval | Approval UI and execution code |
+
+### 6. Rate each threat
+
+Likelihood starts from who can supply the triggering input. Lower it one level for each further precondition (another compromise, an approval or operator action, a non-default setting, a timing window), not below Low.
+
+| Likelihood | Who can supply the input |
+|------------|--------------------------|
+| High | An unauthenticated or external party, including authors of web pages, mail or documents that an agent reads, or any ordinary user |
+| Medium | A user with a specific role, a partner, or the publisher of a selected source or component |
+| Low | An operator or administrator, or a party that already controls a component |
+
+Impact is the worst data or action that the evidence shows is reached.
+
+| Impact | Data or action reached |
+|--------|------------------------|
+| High | Code execution on a host, control of the orchestrator or of credentials that reach the whole system, secrets, regulated data or many users' data, or an irreversible or money-moving action |
+| Medium | Extra rights limited to one agent's tools, another single user's or internal data, a reversible state change, or an outage of the workflow |
+| Low | Only the attacker's own session or non-sensitive data, or lower output quality |
+
+| Impact \ Likelihood | High | Medium | Low |
+|---------------------|------|--------|-----|
+| High | CRITICAL | HIGH | MEDIUM |
+| Medium | HIGH | MEDIUM | LOW |
+| Low | LOW | LOW | LOW |
+
+The words mean what they mean in [templates/finding.md](../templates/finding.md). Every assessor must record the facts behind each level: supplier, preconditions, and data or action reached. Two assessors with the same facts get the same rating; if their ratings differ, settle the facts from the artefacts.
+
+Worked example: a mail-reading agent hands requests to a billing agent that can issue refunds without approval. Any sender can supply the text and nothing else is needed, so likelihood is High. A refund moves money, so impact is High. Rating: CRITICAL. If a person must approve each refund and sees the amount and payee, that approval is one precondition: likelihood Medium, rating HIGH.
+
+### 7. Write the threat register
+
+One row per threat. Mitigations name a change to a component in the map, preferably a control outside the model (authorization at dispatch, scoped credential, authenticated channel, pinned component) over a prompt instruction.
+
+| ID | Layer | Component | Threat | Evidence source (file:line or document section) | Likelihood facts | Impact facts | Rating | Existing control | Mitigation | Status |
+|----|-------|-----------|--------|-------------------------------------------------|------------------|--------------|--------|------------------|------------|--------|
+| T-01 | [1 to 7 or cross] | [name] | [name] | [source; prefix "Assumption:" if only a document] | [supplier, preconditions; level] | [data or action; level] | [rating or -] | [control or none] | [change] | [Finding, No finding, N/A, or Not tested: reason] |
+
+## Verification
+
+- Before reporting a row as `Finding`, reopen the cited lines and look for a control at another layer, an unreachable path or test-only code. Drop or re-rate what does not hold.
+- Check that each link of a chain has evidence and that no document-only row is presented as observed.
+- After a mitigation, repeat the same check and record the new result. Rate residual risk from the new facts.
+
+## Not checked
+
+List layers, components, images and chains that were not examined, the reason for each, and the artefact that would be needed.
+
+## Output
+
+```markdown
+## Multi-agent threat model: [system name]
+
+### Scope and sources
+[What was reviewed, versions or commits, assumptions]
+
+### Architecture map
+[Table from step 1 and trust boundaries]
+
+### Threat register
+[Table from step 7, sorted by rating]
+
+### Cross-layer chains
+[Each chain with its links and register IDs]
+
+### Findings
+[One entry per register row with status Finding, using the finding template]
+
+### Not checked
+[Item, reason, artefact needed]
+```
+
+Findings use [templates/finding.md](../templates/finding.md) and keep the register ID in the title.
+
+## References
+
+- [CSA: Agentic AI Threat Modeling Framework: MAESTRO](https://cloudsecurityalliance.org/blog/2025/02/06/agentic-ai-threat-modeling-framework-maestro)
+- [OWASP Multi-Agentic System Threat Modeling Guide v1.0](https://genai.owasp.org/resource/multi-agentic-system-threat-modeling-guide-v1-0/)
