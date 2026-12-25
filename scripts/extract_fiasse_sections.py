@@ -1313,7 +1313,7 @@ def main() -> None:
             Download the v1.0.4 framework:
               curl -o /tmp/securable_framework.md \\
                 https://raw.githubusercontent.com/OWASP/FIASSE/refs/tags/v1.0.4/docs/securable_framework.md
-              python scripts/extract_fiasse_sections.py /tmp/securable_framework.md data/fiasse/
+              python scripts/extract_fiasse_sections.py /tmp/securable_framework.md plugins/code-security-skills/data/fiasse/
             """),
             file=sys.stdout,
         )
@@ -1323,7 +1323,7 @@ def main() -> None:
     dest = (
         Path(sys.argv[2]).resolve()
         if len(sys.argv) > 2
-        else Path("data/fiasse").resolve()
+        else Path(__file__).resolve().parents[1] / "plugins/code-security-skills/data/fiasse"
     )
 
     try:
