@@ -78,9 +78,10 @@ For manual triage of individual packages, use the [OSV.dev vulnerability databas
 
 For each vulnerability found:
 
-1. **Determine reachability**: Is the vulnerable code path actually used by this project?
-   - Check import statements and usage patterns
-   - A vulnerability in an unused function of a dependency is lower priority
+1. **Determine reachability** and record one state with its evidence:
+   - `reachable`: a call path from this project to the affected function (cite file:line)
+   - `not reachable`: the affected function is known and no call to it exists (cite the search)
+   - `unknown`: anything else, including an import with no function data. Do not lower the severity
 2. **Check exploitability context**: Is the vulnerability exploitable in this deployment?
    - A client-side library vuln in a server-only project may not apply
    - A DoS vulnerability may be less critical for internal tools
@@ -122,7 +123,7 @@ Beyond CVEs, flag:
 
 ### Medium & Low Findings
 [Condensed table format]
-| Package | Version | CVE | Severity | Fixed In | Reachable? |
+| Package | Version | CVE | Severity | Fixed In | Reachability (reachable / not reachable / unknown) |
 |---------|---------|-----|----------|----------|------------|
 
 ### Dependency Health

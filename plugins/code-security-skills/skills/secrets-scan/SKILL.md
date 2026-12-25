@@ -18,9 +18,9 @@ Detect hardcoded secrets by following the full procedure in [plays/secrets-scan.
 ## Steps
 
 1. **Run Automated Scanner** — Use available tools in preference order:
-   - `trufflehog filesystem --directory=<path> --json` (recommended)
-   - `trufflehog git file://<repo> --json` (includes git history)
-   - `gitleaks detect --source=<path> --report-format=json`
+   - `trufflehog filesystem "<path>" --no-verification --json` (recommended)
+   - `trufflehog git "file://<repo>" --no-verification --json` (includes git history)
+   - `gitleaks git "<path>" --redact --report-format=json --report-path="$(mktemp)"`
    - `detect-secrets scan <path> --all-files`
    - If no scanner available, proceed with manual pattern analysis.
 
@@ -34,7 +34,7 @@ Detect hardcoded secrets by following the full procedure in [plays/secrets-scan.
 
 4. **Check Preventive Controls** — Verify: `.gitignore` covers sensitive files, pre-commit hooks for secret scanning, CI pipeline scanning, secrets management documentation.
 
-**Important**: Never include actual secret values in findings. Show redacted versions only (e.g., `AKIA****EXAMPLE`). Active production secrets require immediate rotation.
+**Important**: Never include actual secret values in findings. Show redacted versions only (e.g., `AKIA****EXAMPLE`). Active production secrets require immediate rotation. Scanner output contains the secrets themselves: do not paste it into the conversation or a report. Without `--no-verification`, trufflehog sends each candidate credential to its provider to test it; do that only with the owner's agreement.
 
 ## Output
 

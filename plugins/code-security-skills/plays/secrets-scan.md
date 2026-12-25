@@ -24,19 +24,21 @@ Use available tools in order of preference:
 
 1. **trufflehog** (recommended — scans current files + git history):
    ```bash
-   trufflehog filesystem --directory=<path> --json
-   trufflehog git file://<repo_path> --json  # includes git history
+   trufflehog filesystem "<path>" --no-verification --json
+   trufflehog git "file://<repo_path>" --no-verification --json  # includes git history
    ```
 
 2. **gitleaks** (git-aware scanning):
    ```bash
-   gitleaks detect --source=<path> --report-format=json --report-path=results.json
+   gitleaks git "<path>" --redact --report-format=json --report-path="$(mktemp)"
    ```
 
 3. **detect-secrets** (Yelp's baseline-aware scanner):
    ```bash
    detect-secrets scan <path> --all-files
    ```
+
+Scanner output contains the secrets themselves: do not paste it into the conversation or a report. Without `--no-verification`, trufflehog sends each candidate credential to its provider to test it; do that only with the owner's agreement.
 
 If no scanner is installed, proceed with manual analysis.
 
