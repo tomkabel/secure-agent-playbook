@@ -40,14 +40,14 @@ Level indicates ASVS assurance level (1 = baseline, 2 = standard, 3 = advanced).
 When a finding maps to an ASVS section, reference the specific requirement:
 
 ```markdown
-- **OWASP Ref**: ASVS V6.2.1
+- **OWASP Ref**: ASVS v5.0.0-6.2.1
 ```
 
 ### Task-Based Lookup
 
 Use the `when_to_use` frontmatter to match tasks to relevant ASVS sections. For example, if reviewing code that handles file uploads, check:
 - `V5.1` — File Handling Documentation
-- `V5.2` — File Validation
+- `V5.2` — File Upload and Content
 - `V5.3` — File Storage
 
 ## Chapter Index
@@ -74,9 +74,11 @@ Use the `when_to_use` frontmatter to match tasks to relevant ASVS sections. For 
 
 ## Updating
 
-To refresh from upstream:
+To refresh from upstream, from the repository root (the last command rebuilds the security-guidance index):
 
 ```bash
-cd /tmp && git clone --depth 1 https://github.com/eoftedal/owasp-agent-skills-project.git
-cp /tmp/owasp-agent-skills-project/references/ASVS/*.md data/asvs/
+upstream=$(mktemp -d)
+git clone --depth 1 https://github.com/eoftedal/owasp-agent-skills-project.git "$upstream"
+cp "$upstream"/references/ASVS/*.md plugins/code-security-skills/data/asvs/
+python3 scripts/build_asvs_index.py
 ```
