@@ -1,0 +1,14 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: api}
+spec:
+  selector: {matchLabels: {app: api}}
+  template:
+    metadata: {labels: {app: api}}
+    spec:
+      hostNetwork: true
+      serviceAccountName: cluster-admin
+      containers:
+        - name: api
+          image: registry.example/api:latest
+          securityContext: {privileged: true, runAsUser: 0}

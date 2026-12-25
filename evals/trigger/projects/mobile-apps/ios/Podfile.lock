@@ -1,0 +1,9 @@
+PODS:
+  - AFNetworking (3.2.1)
+  - SDWebImage (5.0.0)
+
+DEPENDENCIES:
+  - AFNetworking (= 3.2.1)
+  - SDWebImage (= 5.0.0)
+
+COCOAPODS: 1.11.3

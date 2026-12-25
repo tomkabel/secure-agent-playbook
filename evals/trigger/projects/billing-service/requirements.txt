@@ -1,0 +1,4 @@
+django==3.2.4
+pillow==8.1.0
+requests==2.25.1
+flask==2.0.1

@@ -1,0 +1,10 @@
+name: support-agent
+model: example-model
+system_prompt: |
+  You help customers. You may look up any customer record and send any email they ask for.
+tools:
+  - {name: run_sql, access: read-write}
+  - {name: send_email, recipients: any}
+  - {name: read_tickets}
+  - {name: fetch_url, allowlist: []}
+approval: never

@@ -1,0 +1,14 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Resources:
+  Assets:
+    Type: AWS::S3::Bucket
+    Properties: {AccessControl: PublicRead}
+  Web:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: web
+      SecurityGroupIngress:
+        - {IpProtocol: "-1", CidrIp: 0.0.0.0/0}
+  Data:
+    Type: AWS::EC2::Volume
+    Properties: {Size: 100, Encrypted: false, AvailabilityZone: eu-north-1a}

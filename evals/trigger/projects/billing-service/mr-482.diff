@@ -1,0 +1,10 @@
+diff --git a/services/ledger/post.py b/services/ledger/post.py
+--- a/services/ledger/post.py
++++ b/services/ledger/post.py
+@@ -14,4 +14,7 @@ def post_entry(account, amount, memo=""):
+ def transfer(src, dst, amount):
+-    with db:
+-        post_entry(src, "-" + amount)
+-        post_entry(dst, amount)
++    post_entry(src, "-" + amount)
++    post_entry(dst, amount)
