@@ -30,7 +30,7 @@
 
 ## Standards Coverage
 
-OpenCRE cross-references for all findings (auto-populated via `data/opencre/`):
+OpenCRE cross-references for all findings (look each CWE up in the OpenCRE API; leave the cell empty if there is no answer):
 
 | CRE ID | Requirement | CWE | ASVS | WSTG | NIST 800-53 | Findings |
 |--------|-------------|-----|------|------|-------------|----------|
