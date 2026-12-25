@@ -1,6 +1,6 @@
 ---
 name: multi-agentic-threat-model
-description: Builds a threat model of cooperating AI agents using the CSA MAESTRO seven layers and the OWASP Multi-Agentic System Threat Modeling Guide v1.0, giving a rated threat register with mitigations. Use when asked to threat model a system where agents message each other, delegate work or share memory or tools, what happens if one agent is compromised, or at design review before adding an agent or channel. For a Top 10 risk status use agentic-ai-risk-assess; for one agent's configuration use agent-security-audit.
+description: Load before opening files or answering when a design has several AI agents that message each other, hand off work or share memory or tools, and someone asks to threat model it, what happens if one is compromised or lies to the others, where the trust boundaries are, or whether it is safe to add an agent, even without the word security. Builds a rated threat register using CSA MAESTRO and OWASP multi-agent guidance. For a Top 10 risk status use agentic-ai-risk-assess; for one agent's configuration use agent-security-audit.
 license: CC-BY-4.0
 ---
 
