@@ -323,16 +323,16 @@ For each identified risk:
 ### Risk Matrix
 | OWASP Ref | Risk | Severity | Status |
 |-----------|------|----------|--------|
-| ASI01 | Agent Goal Hijack | HIGH | Finding |
-| ASI02 | Tool Misuse | MEDIUM | Finding |
-| ASI03 | Identity & Privilege Abuse | HIGH | Finding |
-| ASI04 | Agentic Supply Chain | MEDIUM | Finding |
-| ASI05 | Unexpected Code Execution | CRITICAL | Finding |
-| ASI06 | Memory & Context Poisoning | HIGH | Finding |
-| ASI07 | Insecure Inter-Agent Communication | MEDIUM | Finding |
-| ASI08 | Cascading Failures | LOW | Finding |
-| ASI09 | Human-Agent Trust Exploitation | MEDIUM | Finding |
-| ASI10 | Rogue Agents | HIGH | Finding |
+| ASI01 | Agent Goal Hijack | [severity or -] | [Finding / No issue found / Not checked] |
+| ASI02 | Tool Misuse | [severity or -] | [Finding / No issue found / Not checked] |
+| ASI03 | Identity & Privilege Abuse | [severity or -] | [Finding / No issue found / Not checked] |
+| ASI04 | Agentic Supply Chain | [severity or -] | [Finding / No issue found / Not checked] |
+| ASI05 | Unexpected Code Execution | [severity or -] | [Finding / No issue found / Not checked] |
+| ASI06 | Memory & Context Poisoning | [severity or -] | [Finding / No issue found / Not checked] |
+| ASI07 | Insecure Inter-Agent Communication | [severity or -] | [Finding / No issue found / Not checked] |
+| ASI08 | Cascading Failures | [severity or -] | [Finding / No issue found / Not checked] |
+| ASI09 | Human-Agent Trust Exploitation | [severity or -] | [Finding / No issue found / Not checked] |
+| ASI10 | Rogue Agents | [severity or -] | [Finding / No issue found / Not checked] |
 
 ### Findings
 [Standard finding template for each identified risk]
