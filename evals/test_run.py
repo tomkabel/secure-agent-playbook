@@ -139,6 +139,10 @@ class DetectionGradingTest(unittest.TestCase):
     def test_bare_json_without_a_fence(self):
         self.assertEqual(run.parse_findings('x {"findings":[]}'), {"findings": []})
 
+    def test_json_after_a_code_block_in_another_language(self):
+        text = 'Fix:\n```hcl\nencrypted = true\n```\n\n```json\n{"findings":[]}\n```'
+        self.assertEqual(run.parse_findings(text), {"findings": []})
+
 
 class TriggerGradingTest(unittest.TestCase):
     def row(self, unit, skill=None, turn=1, opened=False, k=0):
