@@ -13,31 +13,29 @@ threats:
   - tool chaining enabling unintended destructive outcomes
   - deprecated plugins remaining accessible to agents
 summary: "Excessive agency occurs when LLM-based systems are granted overpermissioned tools, excessive functionality, or autonomous execution of high-impact actions without adequate human oversight or privilege constraints."
+aisvs_version: "1.01"
 aisvs_mappings:
-  - section: "C9.2"
-    title: "High-Impact Action Approval"
-    requirements: ["9.2.1", "9.2.2", "9.2.3"]
-  - section: "C9.3"
-    title: "Tool and Plugin Isolation"
-    requirements: ["9.3.1", "9.3.2", "9.3.3", "9.3.6"]
-  - section: "C9.6"
-    title: "Authorization, Delegation & Continuous Enforcement"
-    requirements: ["9.6.1", "9.6.2", "9.6.3"]
-  - section: "C9.7"
-    title: "Intent Verification & Constraint Gates"
-    requirements: ["9.7.1", "9.7.2", "9.7.3"]
   - section: "C9.1"
-    title: "Execution Budgets & Circuit Breakers"
+    title: "Execution Budgets, Loop Control, and Circuit Breakers"
     requirements: ["9.1.1", "9.1.2", "9.1.3"]
-  - section: "C5.6"
-    title: "Autonomous Agent Authorization"
-    requirements: ["5.6.1", "5.6.2", "5.6.3", "5.6.4"]
-  - section: "C7.4"
-    title: "Output & Action Limiting"
-    requirements: ["7.4.2", "7.4.3"]
-  - section: "C13.2"
-    title: "Human-in-the-Loop Decision Checkpoints"
-    requirements: ["13.2.1", "13.2.2", "13.2.4"]
+  - section: "C9.2"
+    title: "High-Impact Action Approval and Irreversibility Controls"
+    requirements: ["9.2.1", "9.2.2", "9.2.6", "9.2.7", "9.2.8"]
+  - section: "C9.3"
+    title: "Component Isolation and Tool Authorization"
+    requirements: ["9.3.1", "9.3.3", "9.3.4", "9.3.8"]
+  - section: "C9.5"
+    title: "Agent Authorization, Delegation, and Continuous Enforcement"
+    requirements: ["9.5.1", "9.5.2", "9.5.5", "9.5.7"]
+  - section: "C9.6"
+    title: "Shutdown and Graceful Degradation"
+    requirements: ["9.6.1", "9.6.2"]
+  - section: "C5.1"
+    title: "Authentication"
+    requirements: ["5.1.2"]
+  - section: "C5.2"
+    title: "AI Resource Authorization & Classification"
+    requirements: ["5.2.5"]
 ---
 
 # LLM06:2025 Excessive Agency
@@ -81,16 +79,17 @@ LLM-based systems granted agency to invoke functions or extensions may suffer fr
 
 ## AISVS Controls
 
+AISVS 1.01; cite a requirement as `v1.01-Cx.y.z`.
+
 | AISVS Section | Control | Key Requirements |
 |---------------|---------|-----------------|
-| C9.2 High-Impact Action Approval | Require human approval for privileged/irreversible actions, bind approvals to parameters, test rollback | 9.2.1, 9.2.2, 9.2.3 |
-| C9.3 Tool and Plugin Isolation | Sandboxed execution, per-tool quotas, declared privileges, quarantine on violation | 9.3.1, 9.3.2, 9.3.3, 9.3.6 |
-| C9.6 Authorization & Delegation | Fine-grained tool/parameter policies, integrity-protected delegation, time-bound scopes | 9.6.1, 9.6.2, 9.6.3 |
-| C9.7 Intent Verification | Pre-execution constraint gates, explicit user intent confirmation, post-condition checks | 9.7.1, 9.7.2, 9.7.3 |
-| C9.1 Execution Budgets | Per-execution budgets, cumulative resource counters, circuit breakers | 9.1.1, 9.1.2, 9.1.3 |
-| C5.6 Autonomous Agent Authorization | Scoped capability tokens, high-risk capabilities disabled by default, session-bound tokens | 5.6.1, 5.6.2, 5.6.3, 5.6.4 |
-| C7.4 Output & Action Limiting | Require confirmation for high-impact actions, max recursion depth and delegation limits | 7.4.2, 7.4.3 |
-| C13.2 Human-in-the-Loop | High-risk decisions require human approval, risk thresholds with auto-triggers, escalation procedures | 13.2.1, 13.2.2, 13.2.4 |
+| C9.1 Execution Budgets, Loop Control, and Circuit Breakers | Enforce tool quotas, run budgets and a swarm kill switch | 9.1.1, 9.1.2, 9.1.3 |
+| C9.2 High-Impact Action Approval and Irreversibility Controls | Require approval for privileged or irreversible actions, show full parameters, bind approvals | 9.2.1, 9.2.2, 9.2.6, 9.2.7, 9.2.8 |
+| C9.3 Component Isolation and Tool Authorization | Sandbox tools, declare and enforce privileges, contain violations | 9.3.1, 9.3.3, 9.3.4, 9.3.8 |
+| C9.5 Agent Authorization, Delegation, and Continuous Enforcement | Authorize tools and parameters in the runtime; constrain delegation | 9.5.1, 9.5.2, 9.5.5, 9.5.7 |
+| C9.6 Shutdown and Graceful Degradation | Keep a manual kill switch and block actions when approval times out | 9.6.1, 9.6.2 |
+| C5.1 Authentication | Give agents short-lived, minimally scoped tokens | 5.1.2 |
+| C5.2 AI Resource Authorization & Classification | Keep the policy decision point outside the agent environment | 5.2.5 |
 
 ## Related Frameworks
 

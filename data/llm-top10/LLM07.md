@@ -12,22 +12,23 @@ threats:
   - content filtering bypass through revealed filter criteria
   - privilege escalation via disclosed role configurations
 summary: "System prompt leakage exposes instructions, credentials, business logic, or filtering criteria that were intended to guide LLM behavior — revealing attack surface to adversaries."
+aisvs_version: "1.01"
 aisvs_mappings:
   - section: "C2.1"
-    title: "Prompt Injection Defense"
-    requirements: ["2.1.2"]
-  - section: "C5.4"
-    title: "Output Filtering & Data Loss Prevention"
-    requirements: ["5.4.1", "5.4.2", "5.4.3"]
-  - section: "C4.4"
-    title: "Secrets & Cryptographic Key Management"
-    requirements: ["4.4.3"]
-  - section: "C7.5"
-    title: "Explainability & Transparency"
-    requirements: ["7.5.2"]
+    title: "Prompt Injection Defenses"
+    requirements: ["2.1.6"]
+  - section: "C7.3"
+    title: "Output Safety"
+    requirements: ["7.3.2"]
+  - section: "C9.5"
+    title: "Agent Authorization, Delegation, and Continuous Enforcement"
+    requirements: ["9.5.3", "9.5.4"]
   - section: "C5.2"
-    title: "Authorization & Policy"
-    requirements: ["5.2.1", "5.2.5"]
+    title: "AI Resource Authorization & Classification"
+    requirements: ["5.2.1"]
+  - section: "C12.2"
+    title: "Detection and Alerting"
+    requirements: ["12.2.3"]
 ---
 
 # LLM07:2025 System Prompt Leakage
@@ -59,13 +60,15 @@ System prompt leakage occurs when instructions designed to guide LLM behavior in
 
 ## AISVS Controls
 
+AISVS 1.01; cite a requirement as `v1.01-Cx.y.z`.
+
 | AISVS Section | Control | Key Requirements |
 |---------------|---------|-----------------|
-| C2.1 Prompt Injection Defense | Enforce instruction hierarchy where system/developer messages override user instructions | 2.1.2 |
-| C5.4 Output Filtering & DLP | Post-inference filtering redacts PII and classified data, validate citations, output format restrictions | 5.4.1, 5.4.2, 5.4.3 |
-| C4.4 Secrets Management | Deploy secrets at runtime; never embed in code, configs, or prompts | 4.4.3 |
-| C7.5 Explainability & Transparency | Sanitize explanations to remove system prompts and backend data | 7.5.2 |
-| C5.2 Authorization & Policy | Access controls with default-deny, real-time alerts for unauthorized access | 5.2.1, 5.2.5 |
+| C2.1 Prompt Injection Defenses | Keep system and developer instructions above untrusted input | 2.1.6 |
+| C7.3 Output Safety | Detect and block system prompt disclosure | 7.3.2 |
+| C9.5 Agent Authorization, Delegation, and Continuous Enforcement | Keep access decisions and credentials out of the model and its context | 9.5.3, 9.5.4 |
+| C5.2 AI Resource Authorization & Classification | Default-deny access to AI resources | 5.2.1 |
+| C12.2 Detection and Alerting | Detect system prompt extraction attempts | 12.2.3 |
 
 ## Related Frameworks
 

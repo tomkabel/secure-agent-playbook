@@ -14,22 +14,20 @@ threats:
   - path traversal via LLM-constructed file paths
   - remote code execution via dynamic evaluation of LLM output
 summary: "Improper output handling occurs when LLM-generated content is passed to downstream systems without validation or sanitization, enabling XSS, SQL injection, command injection, and remote code execution."
+aisvs_version: "1.01"
 aisvs_mappings:
+  - section: "C2.1"
+    title: "Prompt Injection Defenses"
+    requirements: ["2.1.4"]
   - section: "C7.1"
     title: "Output Format Enforcement"
-    requirements: ["7.1.1", "7.1.2", "7.1.3", "7.1.4"]
+    requirements: ["7.1.1", "7.1.2", "7.1.3"]
   - section: "C7.3"
-    title: "Output Safety & Privacy Filtering"
-    requirements: ["7.3.1", "7.3.2", "7.3.3"]
-  - section: "C7.4"
-    title: "Output & Action Limiting"
-    requirements: ["7.4.1", "7.4.2", "7.4.3"]
+    title: "Output Safety"
+    requirements: ["7.3.1", "7.3.2", "7.3.3", "7.3.4"]
   - section: "C9.3"
-    title: "Tool and Plugin Isolation"
-    requirements: ["9.3.4"]
-  - section: "C2.4"
-    title: "Schema, Type & Length Validation"
-    requirements: ["2.4.1", "2.4.2", "2.4.3"]
+    title: "Component Isolation and Tool Authorization"
+    requirements: ["9.3.2", "9.3.7"]
 ---
 
 # LLM05:2025 Improper Output Handling
@@ -68,13 +66,14 @@ This vulnerability involves inadequate validation, sanitization, and handling of
 
 ## AISVS Controls
 
+AISVS 1.01; cite a requirement as `v1.01-Cx.y.z`.
+
 | AISVS Section | Control | Key Requirements |
 |---------------|---------|-----------------|
-| C7.1 Output Format Enforcement | Validate outputs against strict schema, use stop sequences/token limits, treat output as untrusted | 7.1.1, 7.1.2, 7.1.3, 7.1.4 |
-| C7.3 Output Safety & Privacy Filtering | Block harmful content, scan and redact PII, block confidential data | 7.3.1, 7.3.2, 7.3.3 |
-| C7.4 Output & Action Limiting | Per-user token limits, require confirmation for high-impact actions, max recursion depth | 7.4.1, 7.4.2, 7.4.3 |
-| C9.3 Tool and Plugin Isolation | Validate tool outputs against strict schemas before downstream use | 9.3.4 |
-| C2.4 Schema, Type & Length Validation | Define explicit input schemas, reject oversized inputs, enforce type checks | 2.4.1, 2.4.2, 2.4.3 |
+| C2.1 Prompt Injection Defenses | Reject input that exceeds token limits | 2.1.4 |
+| C7.1 Output Format Enforcement | Validate output against a schema, bound its length, take no action on refusal or parse failure | 7.1.1, 7.1.2, 7.1.3 |
+| C7.3 Output Safety | Block harmful or disclosing output, outbound requests and hidden content | 7.3.1, 7.3.2, 7.3.3, 7.3.4 |
+| C9.3 Component Isolation and Tool Authorization | Validate tool output and allow-list resources named by the model | 9.3.2, 9.3.7 |
 
 ## Related Frameworks
 

@@ -13,22 +13,29 @@ threats:
   - context window overflow causing excessive computation
   - side-channel attacks extracting model architecture details
 summary: "Unbounded consumption occurs when LLM applications permit excessive inferences without rate limiting, cost controls, or resource management — enabling denial of service, denial of wallet, and model extraction attacks."
+aisvs_version: "1.01"
 aisvs_mappings:
-  - section: "C2.6"
-    title: "Input Rate Limiting & Abuse Prevention"
-    requirements: ["2.6.1", "2.6.2", "2.6.3", "2.6.4"]
-  - section: "C4.6"
-    title: "AI Infrastructure Resource Management"
-    requirements: ["4.6.1", "4.6.2"]
+  - section: "C2.1"
+    title: "Prompt Injection Defenses"
+    requirements: ["2.1.4"]
+  - section: "C7.1"
+    title: "Output Format Enforcement"
+    requirements: ["7.1.2"]
   - section: "C9.1"
-    title: "Execution Budgets & Circuit Breakers"
+    title: "Execution Budgets, Loop Control, and Circuit Breakers"
     requirements: ["9.1.1", "9.1.2", "9.1.3"]
-  - section: "C10.5"
+  - section: "C9.6"
+    title: "Shutdown and Graceful Degradation"
+    requirements: ["9.6.1"]
+  - section: "C11.2"
+    title: "Membership-Inference and Model-Inversion Mitigation"
+    requirements: ["11.2.2"]
+  - section: "C11.3"
     title: "Model-Extraction Defense"
-    requirements: ["10.5.1", "10.5.2", "10.5.3", "10.5.5"]
-  - section: "C13.1"
-    title: "Kill-Switch & Override Mechanisms"
-    requirements: ["13.1.1", "13.1.2", "13.1.3"]
+    requirements: ["11.3.1", "11.3.3", "11.3.4", "11.3.5"]
+  - section: "C12.2"
+    title: "Detection and Alerting"
+    requirements: ["12.2.4", "12.2.5"]
 ---
 
 # LLM10:2025 Unbounded Consumption
@@ -72,13 +79,17 @@ This vulnerability describes how LLM applications permit excessive, uncontrolled
 
 ## AISVS Controls
 
+AISVS 1.01; cite a requirement as `v1.01-Cx.y.z`.
+
 | AISVS Section | Control | Key Requirements |
 |---------------|---------|-----------------|
-| C2.6 Rate Limiting & Abuse Prevention | Per-user/IP/API-key rate limits, burst/sustained tuning, anomalous pattern blocking | 2.6.1, 2.6.2, 2.6.3, 2.6.4 |
-| C4.6 Resource Management | Workload resource quotas, automated protections on threshold breach | 4.6.1, 4.6.2 |
-| C9.1 Execution Budgets | Per-execution budgets, cumulative counters, circuit breakers on violations | 9.1.1, 9.1.2, 9.1.3 |
-| C10.5 Model-Extraction Defense | Rate limits, query-entropy detection, watermarks, extraction alerts with incident response | 10.5.1, 10.5.2, 10.5.3, 10.5.5 |
-| C13.1 Kill-Switch & Override | Manual kill-switch, authorized override controls, rollback procedures | 13.1.1, 13.1.2, 13.1.3 |
+| C2.1 Prompt Injection Defenses | Reject input that exceeds token limits | 2.1.4 |
+| C7.1 Output Format Enforcement | Bound output length and termination | 7.1.2 |
+| C9.1 Execution Budgets, Loop Control, and Circuit Breakers | Enforce tool quotas, run budgets and a swarm kill switch | 9.1.1, 9.1.2, 9.1.3 |
+| C9.6 Shutdown and Graceful Degradation | Keep a manual kill switch for inference | 9.6.1 |
+| C11.2 Membership-Inference and Model-Inversion Mitigation | Rate limit per principal and globally | 11.2.2 |
+| C11.3 Model-Extraction Defense | Detect and respond to extraction, fingerprint models, bound sampling parameters | 11.3.1, 11.3.3, 11.3.4, 11.3.5 |
+| C12.2 Detection and Alerting | Alert with query metadata and attribute token usage | 12.2.4, 12.2.5 |
 
 ## Related Frameworks
 
