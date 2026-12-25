@@ -41,6 +41,8 @@ Scanner reports and diagnostics can contain credentials. The recipe prints only 
 
   scan() {
     local area=$1 mode=$2 target=$3 report status=0
+    local map_path='def location:
+      if $area == "files" and startswith("files/") then $root + "/" + ltrimstr("files/") else . end;'
     shift 3
     report="$area.json"
     case "$scanner" in
@@ -54,7 +56,8 @@ Scanner reports and diagnostics can contain credentials. The recipe prints only 
               (.StartLine | type == "number")) and
             (($status == 0 and length == 0 and $log == "") or
              ($status == 10 and length > 0 and (length as $count | $log | test("^[^\\n]* WRN leaks found: \($count)\\n?$")))))' "$report" >/dev/null 2>&1 &&
-        jq -r '.[] | [.RuleID, .File, .StartLine, (.Commit // "-"), (.Date // "-")] | @tsv' "$report"
+        jq -r --arg area "$area" --arg root "${path%/}" "$map_path"'
+          .[] | [.RuleID, (.File | location), .StartLine, (.Commit // "-"), (.Date // "-")] | @tsv' "$report"
         ;;
       trufflehog)
         # Omit --no-update here if your package wrapper already passes it.
@@ -69,8 +72,9 @@ Scanner reports and diagnostics can contain credentials. The recipe prints only 
             all($hits[]; (.DetectorName | type == "string") and
               ((.SourceMetadata.Data.Git // .SourceMetadata.Data.Filesystem).file | type == "string") and
               (.Verified | type == "boolean"))' "$area.log" >/dev/null 2>&1 &&
-          jq -r '(.SourceMetadata.Data.Git // .SourceMetadata.Data.Filesystem) as $m
-            | [.DetectorName, $m.file, $m.line, ($m.commit // "-"), ($m.timestamp // "-"), .Verified] | @tsv' "$report"
+          jq -r --arg area "$area" --arg root "${path%/}" "$map_path"'
+            (.SourceMetadata.Data.Git // .SourceMetadata.Data.Filesystem) as $m
+            | [.DetectorName, ($m.file | location), $m.line, ($m.commit // "-"), ($m.timestamp // "-"), .Verified] | @tsv' "$report"
         ;;
       *) return 1 ;;
     esac
@@ -81,6 +85,9 @@ Scanner reports and diagnostics can contain credentials. The recipe prints only 
   if [ -z "$repo" ] && [ -z "$path" ]; then
     printf 'No secrets scan scope requested.\n' >&2
     exit 1
+  fi
+  if [ "$scanner" = gitleaks ]; then
+    printf 'Gitleaks excludes .gitleaks.toml; record those files under Not Scanned unless checked separately.\n' >&2
   fi
   if [ -n "$repo" ]; then
     if (git -C "$repo" for-each-ref --format="%(objectname) %(refname)" > source.refs &&
@@ -129,24 +136,30 @@ Scanner reports and diagnostics can contain credentials. The recipe prints only 
 
 A run can complete with findings. Gitleaks uses exit 10 for findings and must emit one JSON array consistent with its exit status. TruffleHog uses exit 0 with or without findings in this invocation. Its empty JSON stream is valid only with a successful exit and a diagnostic summary reporting zero detections. Warnings, errors and invalid reports leave the affected scope incomplete.
 
-The Git comparison checks ref names and object IDs, including remote-tracking refs and tags, and checks `HEAD` separately. Use a stable checkout for both scans. Record the verified ref scope and any omissions in **Not Scanned**. This scan does not recover reflog-only or dangling commits, history absent from the local repo, or submodule histories. Reconcile the working-tree scope with scanner exclusions such as symlinks, binary files and archives. The copy excludes Git metadata and Gitleaks ignore files, and the scanner flags disable inline ignore tags.
+The Git comparison checks ref names and object IDs, including remote-tracking refs and tags, and checks `HEAD` separately. Use a stable checkout for both scans. Record the verified ref scope and any omissions in **Not Scanned**. This scan does not recover reflog-only or dangling commits, history absent from the local repo, or submodule histories. Reconcile the working-tree scope with scanner exclusions such as symlinks, binary files and archives. The copy excludes Git metadata and Gitleaks ignore files, and the scanner flags disable inline ignore tags. The default Gitleaks rules also exclude `.gitleaks.toml`. List those files in the working tree and any scanned history under **Not Scanned**, unless a separate check covered them.
 
 TruffleHog's `--no-verification` keeps candidate credentials from being sent to their providers. Turn verification on only with the owner's agreement. With it off, `Verified` is always `false` and says nothing about whether the credential works.
 
 ### 2. Fallback: pattern search when no scanner is installed
 
-Skip this step when a scanner ran. Print locations only; put one expression from the table between the `EOF` lines (there, write `|` without the backslash):
+Use this for unscanned scope. Print locations only; put one expression from the table between the `EOF` lines (there, write `|` without the backslash):
 
 ```bash
 re=$(cat <<'EOF'
 <regex>
 EOF
 )
-grep -rnIE -e "$re" "<path>" | cut -d: -f1,2                      # files
+(
+  set -o pipefail
+  (grep -rHnIZE -e "$re" -- "<path>" || [ "$?" -eq 1 ]) |
+    while IFS= read -r -d '' file && IFS= read -r hit; do
+      printf '%q\t%s\n' "$file" "${hit%%:*}"
+    done
+)
 git -C "<repo>" log --all -E -G"$re" --format='%h' --name-only     # history
 ```
 
-Add `-i` to both commands for the last two rows.
+The file command uses Bash and grep with `-Z` for NUL-delimited filenames. Add `-i` to both commands for the last two rows.
 
 | Secret | Regex |
 |--------|-------|
@@ -167,10 +180,10 @@ The list is partial: report a fallback result as partial coverage, not as a clea
 
 ### 3. Set status and severity
 
-Drop placeholders (`CHANGE_ME`, `<token>`) and format-only matches such as encoded data. For every other hit, record what the credential reaches, what it may do, how long it has been exposed (from the commit date), and one status. To see the context of a hit, do not open it with a file-read tool; print the name only (for history, pipe `git show <commit>:<file>` into the same `sed`):
+Drop placeholders (`CHANGE_ME`, `<token>`) and format-only matches such as encoded data. For every other hit, record what the credential reaches, what it may do, how long it has been exposed (from the commit date), and one status. To confirm that a reported line exists, print only a fixed marker (for history, pipe `git show <commit>:<file>` into the same `sed`). Derive the credential type from scanner metadata or a trusted fixture, since the assignment name can contain sensitive data too.
 
 ```bash
-sed -nE '<line>{s/^([[:space:]]*(export[[:space:]]+)?["'\'']?[A-Za-z_][A-Za-z0-9_.-]{0,39}["'\'']?[[:space:]]*[:=]).*/\1 <redacted>/;t p;s/.*/<redacted line>/;:p;p;}' "<file>"
+sed -n '<line>s/.*/<redacted line>/p' "<file>"
 ```
 
 | Status | Evidence | Severity |
