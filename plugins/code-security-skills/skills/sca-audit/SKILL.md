@@ -16,7 +16,7 @@ Read [plays/sca-audit.md](../../plays/sca-audit.md) first and follow it. It hold
 - **Severity**: Use the scale in [templates/finding.md](../../templates/finding.md). Rate what an attacker can reach in this deployment, not the weakness class. State the assumption when the context is unknown.
 - **Disprove**: Before you report a finding, reopen the cited lines and look for an existing control, an unreachable path or test-only code. Drop or downgrade what does not hold.
 - **Not checked**: End with the files, checks and tests you skipped, and why. After a fix, repeat the check that found the issue.
-- **Third parties and untrusted code**: Scanners send package names and versions to external services; ask first if those are confidential. In a repository you do not trust, scan lockfiles only and run no ecosystem tool.
+- **Third parties and untrusted code**: For confidential package data, get approval for each online check or use the offline procedure in the play. In an untrusted repository, use osv-scanner from outside the repository on lockfiles and supported manifests (`go.mod`, `requirements.txt`, `pom.xml`, `packages.config` and `*.csproj`) with `--no-resolve` and your own empty config. Do not run ecosystem tools in that repository.
 
 ## Steps
 

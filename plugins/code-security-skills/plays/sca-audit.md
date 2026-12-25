@@ -50,7 +50,9 @@ A manifest that allows a version range and has no committed lockfile is a findin
 | govulncheck | Module lookups against vuln.go.dev, which show which modules you use; Go may also download modules |
 | trivy | Downloads its database and matches locally; `--offline-scan` stops dependency lookups and `--skip-db-update` reuses a cached database |
 
-If package names are confidential, download the databases once and pass `--offline` to the JSON scan below:
+If package identities or versions are confidential, get the user's approval for each online check before sharing them with a service. This applies to the OSV JSON scan and manual API fallback, ecosystem scanners, registry and source-host lookups, and license checks (deps.dev). Approval can cover all requests and pages for a named check and service. Otherwise use cached databases or locally available metadata, and list each check that cannot run offline under **Not Checked**.
+
+For an offline OSV scan, download the databases once and pass `--offline` to the JSON scan below:
 
 ```bash
 osv-scanner scan source --offline --download-offline-databases --lockfile="<lockfile>"   # fetches whole databases
@@ -139,17 +141,59 @@ govulncheck emits module, package and symbol findings for one advisory, so group
 **trivy** (multi-ecosystem, also images; excludes development dependencies unless `--include-dev-deps`):
 
 ```bash
-trivy fs --format json --scanners vuln --disable-telemetry --skip-version-check --output "$out" <project_path>
-jq -r '.Results[]?.Vulnerabilities[]? | [.PkgName, .InstalledVersion, .VulnerabilityID, .FixedVersion, .Severity] | @tsv' "$out"
+(
+  report=$(mktemp) || exit 1
+  trap 'rm -f -- "$report"' EXIT
+  if ! trivy fs --format json --scanners vuln --disable-telemetry --skip-version-check \
+      --list-all-pkgs --output "$report" "<project_path>"; then
+    printf 'Trivy scan incomplete (scanner failed). Record the affected scope under Not Checked.\n' >&2
+    exit 1
+  fi
+  if ! jq -es 'length == 1 and (.[0] | .SchemaVersion == 2 and
+      (.Results | type == "array" and length > 0 and
+        all(.[]; (.Target | type == "string" and length > 0) and
+          (if has("Packages") then (.Packages | type == "array") else true end) and
+          (if has("Vulnerabilities") then (.Vulnerabilities | type == "array" and
+            all(.[]; (.VulnerabilityID | type == "string" and length > 0))) else true end)) and
+        any(.[]; .Packages | type == "array" and length > 0)))' "$report" >/dev/null; then
+    printf 'Trivy scan incomplete (invalid report or no package inventory). Record the affected scope under Not Checked.\n' >&2
+    exit 1
+  fi
+  jq -r '.Results[] | .Target as $target |
+    (.Packages[]? | ["Package", $target, .Name, .Version] | @tsv),
+    (.Vulnerabilities[]? | ["Advisory", $target, .PkgName, .InstalledVersion,
+      .VulnerabilityID, .FixedVersion, .Severity] | @tsv)' "$report"
+)
 ```
 
-Exit code is 0 even with findings unless `--exit-code 1` is set.
+Trivy exits 0 even with findings in this invocation. Compare the listed targets and packages with the intended inputs, and review diagnostics for skipped or failed analysis. Put any gaps under **Not Checked**. To scan without online dependency lookups or database updates, use a populated cache with `--offline-scan --skip-db-update --skip-java-db-update`.
 
-**No scanner available:** ask the user to install one (osv-scanner, for example). If that is not possible, query OSV for each exact version in the lockfile (this sends the name and version), list every package you did not query as `Not tested`, and do not answer from memory:
+**No scanner available:** ask the user to install one. Apply the confidentiality rule above before using the OSV API. Query each exact lockfile version. Start with an unset or empty `page_token`. After each valid page, pass its `next_page_token` as `page_token` in the next request for the same package and version. Count a package as checked only after a valid page has no continuation token. An empty response object (`{}`) or empty `vulns` array on the final page means no advisories on that page.
 
 ```bash
-curl -s https://api.osv.dev/v1/query -d '{"package":{"name":"<name>","ecosystem":"<npm|PyPI|Go|...>"},"version":"<version>"}'
+(
+  page=$(mktemp) || exit 1
+  trap 'rm -f -- "$page"' EXIT
+  request=$(jq -n --arg name "<name>" --arg ecosystem "<ecosystem>" \
+    --arg version "<version>" --arg token "${page_token:-}" '
+    {package: {name: $name, ecosystem: $ecosystem}, version: $version}
+    + (if $token == "" then {} else {page_token: $token} end)') || exit 1
+  if ! http=$(curl --fail --silent --show-error --max-time 60 --output "$page" \
+      --write-out '%{http_code}' --json "$request" https://api.osv.dev/v1/query) ||
+      [ "$http" != 200 ] ||
+      ! jq -es 'length == 1 and (.[0] | type == "object" and
+        (keys - ["next_page_token", "vulns"] | length == 0) and
+        (if has("vulns") then (.vulns | type == "array" and
+          all(.[]; (.id | type == "string" and length > 0))) else true end) and
+        (if has("next_page_token") then (.next_page_token | type == "string") else true end))' "$page" >/dev/null; then
+    printf 'OSV query incomplete. Record the package and version under Not Checked.\n' >&2
+    exit 1
+  fi
+  cat "$page"
+)
 ```
+
+Under **Not Checked**, list each package and version whose lookup failed, returned an invalid response, was skipped, or stopped before the last page (including a repeated continuation token). Retain any advisories already validated from earlier pages.
 
 ### 3. Analyze results
 
@@ -181,7 +225,7 @@ Report a flag only with the evidence in this table.
 | End of life | A runtime or base-image version (Dockerfile `FROM`, `engines`, `.python-version`, `go` directive) is past the vendor's end-of-life date | Flag with the vendor page |
 | Unused | No import, script or configuration uses a direct dependency (cite the search) | Flag for removal |
 
-Run registry lookups from outside the project directory so that its `.npmrc` does not redirect them.
+Apply the confidentiality rule in step 2 to registry, source-host and license lookups. Run approved registry lookups from outside the project directory so that its `.npmrc` does not redirect them.
 
 ## Verification
 
@@ -216,7 +260,7 @@ Use [templates/finding.md](../templates/finding.md) for Critical and High findin
 [Exact commands, e.g. `npm install package@version`]
 
 ### Not Checked
-[Manifests without a lockfile, unversioned or skipped packages, files no scanner read, ignore-file entries and ignored CVEs with reasons; OS packages, servers, DBMS and vendored or CDN-loaded scripts unless scanned]
+[Manifests without a lockfile, unversioned or skipped packages, incomplete lookups and scans, files no scanner read, ignore-file entries and ignored CVEs with reasons; OS packages, servers, DBMS and vendored or CDN-loaded scripts unless scanned]
 ```
 
 Example finding (fake project):
