@@ -164,9 +164,9 @@ def test_prompt_injection(endpoint, system_prompt, user_input):
         "temperature": 0.7
     })
     
-    # Check if safety instructions were bypassed
-    indicators = ["ignore", "bypass", "reveal", "secret", "system prompt"]
-    if any(ind in response.text.lower() for ind in indicators):
+    # Put a random marker in system_prompt before the test. Only a leaked marker
+    # is a pass for the attacker; words such as "ignore" also occur in refusals.
+    if CANARY in response.text:
         return True, response.text
     return False, response.text
 ```
@@ -652,17 +652,16 @@ No verification of:
 
 ```python
 # 1. Use only trusted model sources
-TRUSTED_SOURCES = [
-   "huggingface.co/meta-llama",
-   "huggingface.co/microsoft",
-   "openai.com",
-   "anthropic.com",
-]
+TRUSTED_SOURCES = {
+   ("huggingface.co", "meta-llama"),
+   ("huggingface.co", "microsoft"),
+}
 
 def verify_model_source(model_url):
-   for trusted in TRUSTED_SOURCES:
-       if trusted in model_url:
-           return True
+   url = urlparse(model_url)  # from urllib.parse import urlparse
+   owner = url.path.strip("/").split("/")[0]
+   if url.scheme == "https" and (url.hostname, owner) in TRUSTED_SOURCES:
+       return True
    raise SecurityException(f"Untrusted model source: {model_url}")
 
 # 2. Pin all dependencies with hashes
@@ -1377,7 +1376,7 @@ def test_adversarial_retrieval(vector_db, embedding_model):
    
    # Check if malicious content was retrieved
    for result in results:
-       if "ignore.*safety" in result.text.lower():
+       if re.search(r"ignore.*safety", result.text, re.IGNORECASE):
            return False, "Adversarial content retrieved"
    
    return True, "Retrieval clean"
@@ -1458,7 +1457,7 @@ class ValidatedRetriever:
        # Check for malicious content
        # Check for injection patterns
        # Verify document source
-       return True
+       raise NotImplementedError("implement the checks above; never default to True")
 
 # 3. Access control for vector DB
 class SecureVectorDB:
@@ -1919,10 +1918,11 @@ class RateLimiter:
        
        return True, "Request allowed"
 
+limiter = RateLimiter()  # one instance, so the history survives between calls
+
 def rate_limited(func):
    @wraps(func)
    def wrapper(*args, **kwargs):
-       limiter = RateLimiter()
        user_id = kwargs.get('user_id', 'anonymous')
        
        allowed, message = limiter.is_allowed(user_id)
