@@ -53,6 +53,8 @@ Perform comprehensive API security assessment following [plays/api-security-revi
 
 ## Output
 
+Write each finding in the format of [templates/finding.md](../../templates/finding.md) and assemble them with [templates/report.md](../../templates/report.md).
+
 Comprehensive API security report including:
 - API surface inventory with authentication mechanisms
 - Risk matrix with severity ratings for all 10 categories
