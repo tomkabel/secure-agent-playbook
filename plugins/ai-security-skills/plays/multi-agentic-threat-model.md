@@ -30,7 +30,7 @@ Fill one row per agent, tool, shared memory store and message channel. The last 
 
 Draw a trust boundary wherever "who can write to it" includes a less trusted party than the reader.
 
-### 2. Analyse each layer
+### 2. Analyze each layer
 
 For each row below, inspect the artifact and record a register entry (step 7) when the result matches. Record `No finding` with the same evidence when it does not, `N/A` when the component is absent, and `Not tested` with the reason when neither an artifact nor a document lets you judge it.
 

@@ -73,9 +73,9 @@ AISVS 1.01; cite a requirement as `v1.01-Cx.y.z`.
 
 | AISVS Section | Control | Key Requirements |
 |---------------|---------|-----------------|
-| C6.1 Model Artifact Integrity | Scan, verify and acceptance-test third-party model artefacts from approved sources | 6.1.1, 6.1.2, 6.1.3, 6.1.4 |
+| C6.1 Model Artifact Integrity | Scan, verify and acceptance-test third-party model artifacts from approved sources | 6.1.1, 6.1.2, 6.1.3, 6.1.4 |
 | C6.2 AI BOM & Supply Chain Monitoring | Publish a signed, complete AI BOM | 6.2.1, 6.2.2, 6.2.3 |
-| C3.1 Model Authorization & Integrity | Keep a model registry; sign artefacts and verify signatures | 3.1.1, 3.1.2, 3.1.3 |
+| C3.1 Model Authorization & Integrity | Keep a model registry; sign artifacts and verify signatures | 3.1.1, 3.1.2, 3.1.3 |
 
 ## Related Frameworks
 
