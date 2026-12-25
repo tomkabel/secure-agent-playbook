@@ -6,7 +6,7 @@ license: CC-BY-4.0
 
 # Software Composition Analysis Audit
 
-Scan dependencies for known CVEs by following the full procedure in [plays/sca-audit.md](../../plays/sca-audit.md).
+Scan dependencies for known CVEs by following the full procedure in [plays/sca-audit.md](../../plays/sca-audit.md). The scanners send package names and versions to their advisory services; ask first if those are confidential.
 
 ## Ground rules
 
