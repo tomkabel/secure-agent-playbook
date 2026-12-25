@@ -70,18 +70,19 @@ Default to Level 2 unless evidence pushes lower or higher. Document:
 
 For every feature, use `data/asvs/README.md` (chapter index) and the `when_to_use` frontmatter in `data/asvs/V*.md` to identify applicable chapters. Common mappings:
 
-- Auth flows → V2 (Authentication), V3 (Session Management)
-- Authorization, ownership, multi-tenant scoping → V4 (Access Control)
+- Auth flows → V6 (Authentication), V7 (Session Management), V9 (Self-contained Tokens), V10 (OAuth and OIDC)
+- Authorization, ownership, multi-tenant scoping → V8 (Authorization)
 - File upload/download → V5 (File Handling)
-- Crypto, password storage, tokens → V6 (Cryptography)
-- Logging, error handling, observability → V7 (Error/Logging)
-- PII, data at rest/in transit → V8 (Data Protection), V14 (Secure Communication)
-- Public APIs → V9 (API/Web Services)
-- Config, secrets, deployment → V10 (Configuration)
-- Workflow rules, anti-automation → V11 (Business Logic)
-- Any user/external input → V12 (Input Validation)
-- Anything rendered or returned to a client → V13 (Output Encoding)
-- Sensitive data lifecycle → V16 (Sensitive Data)
+- Password storage → V6 (Authentication), V11 (Cryptography); other crypto → V11
+- Logging, error handling, observability → V16 (Security Logging and Error Handling)
+- PII, data at rest, sensitive data lifecycle → V14 (Data Protection)
+- Data in transit → V12 (Secure Communication)
+- Public APIs → V4 (API and Web Service)
+- Config, secrets, deployment → V13 (Configuration)
+- Workflow rules, anti-automation, any user/external input → V2 (Validation and Business Logic)
+- Output encoding, injection, deserialization → V1 (Encoding and Sanitization)
+- Anything rendered in a browser → V3 (Web Frontend Security)
+- Mass assignment, dependencies, concurrency → V15 (Secure Coding and Architecture)
 
 Filter requirements by the chosen ASVS level. For each requirement, classify coverage:
 
@@ -127,22 +128,22 @@ These are the gaps PRDs reliably miss. When you see one of the trigger phrasings
 
 | PRD trigger phrasing (what the feature *says*) | Almost-always-missing requirements | ASVS section | Tag |
 |---|---|---|---|
-| "User logs in with email and password" | Account-enumeration parity (same response/timing for valid vs invalid email); password-screen against breached-password list; auth-event audit log; per-account brute-force rate limit | V6.3.8, V2.1, V2.4, V16.3 | "Auth surface gaps" |
-| "User resets/forgets password" | Account-enumeration parity on the request endpoint; single-use token; short expiry (≤15 min); token-hash-at-rest; rate-limit per email and per IP; audit log of issuance/redemption | V6.3.8, V6.2, V2.4, V16.3 | "Reset flow gaps" |
-| "User uploads a file" | Type allow-list (not deny-list); content-sniffing vs declared type; max size; antivirus/safe-storage path; filename canonicalization; storage outside web root; URL non-guessability | V5.1, V5.2, V12.1 | "Upload gaps" |
-| "User can edit their profile" / "update settings" | Allow-listed mutable fields (no `email`/`role`/`is_admin` from request body); ownership check on the resource; audit log of changes; old-vs-new value capture | V4.1, V4.2, V16.2, V16.3 | "Mass-assignment gaps" |
-| "Admin can do X" / "role-based access" | Authorization decision logged with grant/deny; centralized authz module (not scattered checks); deny-by-default at boundary; ownership scoping on every record fetch | V4.1, V4.2, V16.2, V16.3 | "Authz gap" |
-| "Public API endpoint" / "third-party integration" | Per-key/per-client rate limits; auth for every call (not first-call only); request-id propagation; response field allow-list (no leaking internal fields); contract validation | V2.4, V9.1, V13.1, V16.2 | "API gaps" |
-| "Send email/SMS to user" | Templated payload with no user-controlled subject/body injection; rate-limit per recipient and per actor; bounce/abuse-loop handling; opt-out and audit log | V2.4, V12.1, V13.1, V16.3 | "Outbound-message gaps" |
-| "Search / filter / list with user-supplied parameters" | Parameter allow-list; ordering/pagination caps; query timeout; result count cap; tenant/owner scoping enforced server-side | V4.1, V12.1, V13.1 | "Query-surface gaps" |
-| "Webhook receiver" / "callback URL" | Source verification (signature, mTLS, IP allow-list); replay protection (timestamp + nonce); idempotency key; rate-limit; audit log of received events | V2.4, V2.5, V9.1, V16.3 | "Webhook gaps" |
-| "Save user file/document/note" | Owner identifier never client-supplied; size and content caps; rich-text/HTML sanitization on read or write; audit log of writes | V4.1, V5.1, V12.1, V16.3 | "Server-owned state gaps (Derived Integrity)" |
-| "Export data" / "download report" | Authorization re-checked on export (not just on UI route); rate-limit; audit log including row count; PII-scrub policy if applicable | V4.1, V7.1.1, V8.1 | "Export gaps" |
-| "Background job processes user-submitted data" | Same boundary discipline as the synchronous path (validation, surface minimization, owner scoping); job-level audit log; poison-message handling and DLQ | V11.1, V12.1, V7.1.1 | "Async-path boundary gaps" |
-| "Configuration / feature flag / admin setting" | Change requires authenticated actor and audit record; cannot be set via product API without admin role; secret values never echoed back; defaults are safe | V7.1.1, V10.1, V14.2 | "Config-surface gaps" |
-| "PII/PHI/financial data" mentioned anywhere | Field-level classification; encryption at rest and in transit; retention/disposal policy; access-log requirement; export/erasure (right-to-be-forgotten) flows | V8.1, V14.1 | "Sensitive-data lifecycle gaps" |
-| "Real-time" / "websocket" / "streaming" feature | Per-connection auth (not just first message); per-connection resource caps; back-pressure / max-queue; idle timeout; audit of connection lifecycle | V3.1, V9.1, V11.1.4 | "Streaming gaps" |
-| "AI/LLM-backed feature" | Prompt-injection handling at trust boundary; output validation before downstream side effects; per-actor rate limit and cost cap; audit log of prompts and tool calls; PII redaction policy | V11.1, V12.1, V8.1 | "LLM boundary gaps" |
+| "User logs in with email and password" | Account-enumeration parity (same response/timing for valid vs invalid email); password-screen against breached-password list; auth-event audit log; per-account brute-force rate limit | V6.3.8, V6.2.4, V6.3.1, V16.3.1 | "Auth surface gaps" |
+| "User resets/forgets password" | Account-enumeration parity on the request endpoint; single-use token; short expiry (≤15 min); token-hash-at-rest; rate-limit per email and per IP; audit log of issuance/redemption | V6.3.8, V6.4.3, V6.5.5, V2.4.1, V16.3 | "Reset flow gaps" |
+| "User uploads a file" | Type allow-list (not deny-list); content-sniffing vs declared type; max size; antivirus/safe-storage path; filename canonicalization; storage outside web root; URL non-guessability | V5.1, V5.2, V5.3 | "Upload gaps" |
+| "User can edit their profile" / "update settings" | Allow-listed mutable fields (no `email`/`role`/`is_admin` from request body); ownership check on the resource; audit log of changes; old-vs-new value capture | V15.3.3, V8.2.2, V8.2.3, V16.2, V16.3 | "Mass-assignment gaps" |
+| "Admin can do X" / "role-based access" | Authorization decision logged with grant/deny; centralized authz module (not scattered checks); deny-by-default at boundary; ownership scoping on every record fetch | V8.2, V8.3, V16.2, V16.3.2 | "Authz gap" |
+| "Public API endpoint" / "third-party integration" | Per-key/per-client rate limits; auth for every call (not first-call only); request-id propagation; response field allow-list (no leaking internal fields); contract validation | V2.4.1, V4.1, V15.3.1, V16.2 | "API gaps" |
+| "Send email/SMS to user" | Templated payload with no user-controlled subject/body injection; rate-limit per recipient and per actor; bounce/abuse-loop handling; opt-out and audit log | V2.4.1, V1.3, V16.3 | "Outbound-message gaps" |
+| "Search / filter / list with user-supplied parameters" | Parameter allow-list; ordering/pagination caps; query timeout; result count cap; tenant/owner scoping enforced server-side | V8.2.2, V2.2, V2.4.1 | "Query-surface gaps" |
+| "Webhook receiver" / "callback URL" | Source verification (signature, mTLS, IP allow-list); replay protection (timestamp + nonce); idempotency key; rate-limit; audit log of received events | V4.1, V9.1, V2.4.1, V16.3 | "Webhook gaps" |
+| "Save user file/document/note" | Owner identifier never client-supplied; size and content caps; rich-text/HTML sanitization on read or write; audit log of writes | V8.2.2, V5.2, V1.3, V16.3 | "Server-owned state gaps (Derived Integrity)" |
+| "Export data" / "download report" | Authorization re-checked on export (not just on UI route); rate-limit; audit log including row count; PII-scrub policy if applicable | V8.2, V8.3, V14.2, V16.3 | "Export gaps" |
+| "Background job processes user-submitted data" | Same boundary discipline as the synchronous path (validation, surface minimization, owner scoping); job-level audit log; poison-message handling and DLQ | V2.2, V8.3, V16.2, V16.5 | "Async-path boundary gaps" |
+| "Configuration / feature flag / admin setting" | Change requires authenticated actor and audit record; cannot be set via product API without admin role; secret values never echoed back; defaults are safe | V8.2.1, V13.1, V13.3, V16.3 | "Config-surface gaps" |
+| "PII/PHI/financial data" mentioned anywhere | Field-level classification; encryption at rest and in transit; retention/disposal policy; access-log requirement; export/erasure (right-to-be-forgotten) flows | V14.1, V14.2, V11.3, V12.2, V16.3 | "Sensitive-data lifecycle gaps" |
+| "Real-time" / "websocket" / "streaming" feature | Per-connection auth (not just first message); per-connection resource caps; back-pressure / max-queue; idle timeout; audit of connection lifecycle | V4.4, V2.4.1, V7.3, V16.3 | "Streaming gaps" |
+| "AI/LLM-backed feature" | Prompt-injection handling at trust boundary; output validation before downstream side effects; per-actor rate limit and cost cap; audit log of prompts and tool calls; PII redaction policy | V2.2, V1.3, V2.4.1, V14.2, V16.3 | "LLM boundary gaps" |
 
 When a feature triggers one of these patterns, prefill the corresponding requirements as **Missing** in the coverage matrix unless the PRD explicitly addresses them — most of the time it doesn't.
 
@@ -167,9 +168,9 @@ When a feature triggers one of these patterns, prefill the corresponding require
 
 | Feature | ASVS Section | Requirement ID | Level | Coverage | PRD Change Needed |
 |---------|--------------|----------------|-------|----------|-------------------|
-| F-01    | V2.2         | 2.2.1          | 2     | Missing  | Add MFA requirement for high-risk actions |
-| F-01    | V7.1         | 7.1.1          | 2     | Partial  | Specify which auth events are logged |
-| F-02    | V12.1        | 12.1.1         | 2     | Covered  | — |
+| F-01    | V6.3         | 6.3.3          | 2     | Missing  | Add MFA requirement for high-risk actions |
+| F-01    | V16.3        | 16.3.1         | 2     | Partial  | Specify which auth events are logged |
+| F-02    | V2.2         | 2.2.1          | 1     | Covered  | — |
 ```
 
 Aim for completeness over brevity here — every feature × every applicable requirement gets a row. Where the gap pattern table applies, include the named requirements it surfaces.
@@ -185,7 +186,7 @@ For each feature, emit exactly this shape:
 **Data**: [data classes touched]
 **Trust Boundaries**: [boundaries crossed]
 
-**ASVS Mapping**: V2.2.1, V7.1.1, ...
+**ASVS Mapping**: V6.3.3, V16.3.1, ...
 
 **Updated Requirements**:
 - [Original requirement, kept or rewritten]
@@ -224,16 +225,16 @@ This trips the "Reset flow gaps" pattern in the gap table — so the missing req
 **Data**: Email address (PII), password (credential), reset token
 **Trust Boundaries**: browser → public API; API → email provider; API → credential store
 
-**ASVS Mapping**: V2.2.2, V6.2.1, V6.2.2, V7.1.1, V11.1.4, V12.1.1
+**ASVS Mapping**: V6.3.8, V6.4.3, V6.5.1, V6.5.5, V6.2.4, V16.3.1, V2.4.1, V2.2.1
 
 **Updated Requirements**:
 - User can request a password reset by entering an account email at `/reset`.
-- The system always returns the same success response whether or not the email matches an account (prevents account enumeration, V2.2.2).
-- Reset tokens are single-use, expire within 15 minutes, and are stored only as a salted hash (V6.2).
-- New passwords are validated against a minimum policy and screened against a known-breached-password list (V6.2.1).
-- All reset requests, token issuances, token redemptions, and password changes are logged with user ID, source IP, user agent, and outcome (V7.1.1).
-- Reset requests are rate-limited per email and per source IP (V11.1.4).
-- The email input is canonicalized and validated against a strict format (V12.1.1).
+- The system always returns the same success response whether or not the email matches an account (prevents account enumeration, V6.3.8).
+- Reset tokens are single-use, expire within 15 minutes, and are stored only as a hash (V6.5.1, V6.5.5).
+- New passwords are validated against a minimum policy and screened against a known-breached-password list (V6.2.4).
+- All reset requests, token issuances, token redemptions, and password changes are logged with user ID, source IP, user agent, and outcome (V16.3.1).
+- Reset requests are rate-limited per email and per source IP (V2.4.1).
+- The email input is canonicalized and validated against a strict format (V2.2.1).
 
 **Acceptance Criteria**:
 - Submitting a non-existent email returns the same response body, status code, and timing characteristics as a valid email (within tolerance).
