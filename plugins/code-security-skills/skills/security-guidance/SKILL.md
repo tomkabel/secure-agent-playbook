@@ -30,7 +30,7 @@ Paths that start with `data/` are relative to the plugin root (`../../data/` fro
 
 | Chapter | Name | Open when |
 |---|---|---|
-| V1 | Encoding and Sanitization | untrusted data reaches an interpreter, parser or deserializer, or output is encoded |
+| V1 | Encoding and Sanitization | untrusted data reaches an interpreter, parser or deserializer, output is encoded, or code handles C/FFI raw-buffer copying, unmanaged code or memory |
 | V2 | Validation and Business Logic | accepting any input, or changing business flows, limits or anti-automation |
 | V3 | Web Frontend Security | code runs in or serves a browser: cookies, headers, CORS, CSRF, third-party scripts |
 | V4 | API and Web Service | building or calling HTTP APIs, GraphQL or WebSocket endpoints |

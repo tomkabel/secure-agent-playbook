@@ -33,11 +33,13 @@ function claimsVulnerable(token) {
 }
 
 function claimsFixed(token, publicKey) {
-  return jwt.verify(token, publicKey, {
+  const claims = jwt.verify(token, publicKey, {
     algorithms: ["RS256"],
     issuer: "https://id.example.test",
     audience: "orders-api",
   });
+  if (typeof claims.exp !== "number") throw new Error("expiry required");
+  return claims;
 }
 
 function loginVulnerable(res, sessionId) {
@@ -275,8 +277,7 @@ def handle_fixed(secret, body, timestamp, signature, seen_ids):
     if abs(time.time() - int(timestamp)) > 300:
         raise ValueError("stale event")
     event = json.loads(body)
-    if event["id"] in seen_ids:
+    if not seen_ids.insert_if_absent(event["id"]):
         raise ValueError("replayed event")
-    seen_ids.add(event["id"])
     return event
 ```

@@ -55,7 +55,7 @@ CWE-639, CWE-862 · ASVS v5.0.0-8.2.2, v5.0.0-8.4.1 · [Example](../references/a
 |-------|--------------|----------|
 | Every operation that takes an object ID (path, query, body, header, GraphQL argument) | Object is loaded or changed without an owner, tenant or permission condition | Handler and data access lines; no policy in middleware or database |
 | Batch, export, search, file download and nested resources | Some IDs in the list, or the child object, are not checked against the caller | The query and the missing condition |
-| Source of the tenant or user ID | Taken from the request instead of the verified identity | Line that reads it and line that uses it |
+| Source of the tenant or user ID | A request-supplied ID is used without checking that the verified identity is authorized for that tenant or user | Lines that read and use the ID, plus the missing or ineffective authorization check |
 
 **Common false positive**: the check sits in a scoped repository, ORM default scope, policy layer or database row-level security. Follow the call to the query before reporting. Public objects need no owner check.
 
@@ -113,7 +113,7 @@ CWE-770 · ASVS v5.0.0-2.4.1, v5.0.0-4.3.1, v5.0.0-5.2.1, v5.0.0-15.2.2 · [Exam
 
 **Common false positive**: the limit is enforced by a CDN, WAF or gateway outside the repository. Ask for that configuration; report `Not tested` if you cannot see it.
 
-**Safe active check**: one request with a page size just above the documented maximum; the response must reject or clamp it. One request that shows rate-limit headers supports a `No finding`; missing headers prove nothing.
+**Safe active check**: one request with a page size just above the documented maximum; the response must reject or clamp it. Rate-limit headers alone never support a `No finding`. Confirm enforcement in application or gateway configuration. Keep this separate from the oversized-page-size check. Missing headers prove nothing.
 
 #### API5:2023 Broken function level authorization
 
@@ -248,7 +248,7 @@ First confirm that clients cannot reach the service without passing the gateway.
 
 Scanner output is a lead. Confirm each result in code, or with one benign request under the preconditions, before reporting it. Record the tool version, command and scope. If a tool is not installed or cannot run, record the scan as `Not tested` with the reason.
 
-**OWASP ZAP API scan** (only under the preconditions). The scan sends at least one request for every operation in the definition, including `POST`, `PUT` and `DELETE`, even with `-S`. Scan a copy of the definition with the state-changing operations you have not agreed to removed, and check that the operation count fits the request limit.
+**OWASP ZAP API scan** (only under the preconditions). The scan sends at least one request for every operation in the definition, including `POST`, `PUT` and `DELETE`, even with `-S`. Scan a copy of the definition with the state-changing operations you have not agreed to removed. Do not use operation count as a bound for outgoing requests or hosts. OpenAPI import can follow redirects, including to another host, even with `-S`. Enforce the request limit and host restriction on every actual outgoing request, including redirects. If those safeguards are unavailable, do not run the scan.
 
 ```bash
 mkdir -p zap && cp openapi.json zap/ && chmod -R a+rwX zap   # the container user writes here
@@ -257,7 +257,7 @@ docker run --rm -e ZAP_AUTH_HEADER_VALUE -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zapro
   zap-api-scan.py -t openapi.json -f openapi -S -O https://staging.api.example.test -J report.json -r report.html
 ```
 
-`-O` overrides the server named in the definition; always set it to the agreed host. `-f` also takes `soap` or `graphql`; for GraphQL, pass the endpoint URL to `-t` and a local schema with `--schema`. `-S` skips the active scan; dropping it sends many attack payloads, so do that only if the user has agreed to active scanning. A target on the scanning machine needs `--network host`.
+`-O` overrides the server named in the definition but does not redirect SOAP imports. For SOAP, check and change the SOAP definition target to the agreed test host before scanning, or do not scan. `-f` also takes `soap` or `graphql`; for GraphQL, pass the endpoint URL to `-t` and a local schema with `--schema`. `-S` skips the active scan and must remain in this procedure. Remove it only under separate, explicit authorization and constraints for active scanning. Dropping it sends many attack payloads. A target on the scanning machine needs `--network host`.
 
 Exit codes: 0 pass, 1 at least one FAIL, 2 warnings only, 3 the scan failed. In `zap/report.json`, read `site[].alerts[]`: `name`, `riskcode`, `confidence`, `cweid`, `instances`. ZAP ratings are not report severities. A clean run says little about API1, API3, API5 and API6, which need knowledge of who may do what.
 

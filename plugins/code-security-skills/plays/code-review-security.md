@@ -47,7 +47,7 @@ Record the tool, version, ruleset and exit code. If no scanner ran, write "SAST 
 
 ### 3. Systematic review by weakness class
 
-Work through the groups in this order. If an ASVS level is given, open the cited `data/asvs/V<section>.md` files, check each requirement up to that level (third column) and list the results under Coverage. In each, a finding needs the file and line of the flaw, the path from attacker-controlled input or unauthenticated caller to it, and the control you looked for and did not find. The CWE in a heading names the group; tag each finding with the most specific CWE.
+Work through the groups in this order. If an ASVS level is given, open the cited `data/asvs/V<section>.md` files, check each requirement up to that level (third column) and list the results under Coverage. In each, a finding needs the file and line of the flaw and the control you looked for and did not find. Where applicable, include the path from attacker-controlled input or an unauthenticated caller. Also report victim-data leaks without either condition when you show the data flow across a trust boundary and how the leaked data can be accessed, such as passwords written to accessible logs. The CWE in a heading names the group; tag each finding with the most specific CWE.
 
 #### A. Injection (A03:2021, CWE-74)
 
@@ -57,11 +57,11 @@ Work through the groups in this order. If an ASVS level is given, open the cited
 | Check | Finding when |
 |-------|--------------|
 | SQL, NoSQL, LDAP, XPath (CWE-89, CWE-90, CWE-643, CWE-943) | Untrusted data becomes part of the query text, including ORM raw-query and dynamic identifier or sort-order APIs |
-| OS command (CWE-78) | Untrusted data reaches a shell, or becomes an argument that the called program reads as an option |
-| XSS (CWE-79) | Untrusted data reaches an HTML, attribute, URL or script context without encoding for that context, including framework escape hatches |
+| OS command (CWE-78) | Untrusted input can alter command structure or be interpreted as a dangerous program option. Shell reachability alone is not injection when arguments are safely quoted. |
+| XSS (CWE-79) | Untrusted HTML reaches a context without suitable encoding or sanitization. Rich text rendered as markup after approval by an appropriate sanitizer is not by itself a finding. For untrusted `href` values, validate against an explicit allowlist of permitted URL schemes because attribute encoding does not make `javascript:` safe. Retain context-appropriate HTML, attribute and script encoding checks. |
 | Server-side template (CWE-1336) | Untrusted data is compiled as a template, not passed to one as a value |
 | Code and expression evaluation (CWE-94, CWE-95) | Untrusted data reaches `eval`, `exec`, a script or expression engine, or dynamic class or module loading (v5.0.0-1.3.2) |
-| File upload (CWE-434, A04:2021) | Type and content are not checked on the server (v5.0.0-5.2.2), or an uploaded file can be executed or served as active content (v5.0.0-5.3.1) |
+| File upload (CWE-434, A04:2021) | Type and content are not checked on the server (v5.0.0-5.2.2), or an uploaded file can execute server-side (v5.0.0-5.3.1). Also check active content served to browsers under ASVS v5.0.0-3.2.1. |
 | Response header (CWE-113) | CR or LF from input reaches a response header unencoded |
 
 CWE-943 and CWE-1336 are not in the official A03:2021 list.
@@ -73,7 +73,7 @@ CWE-943 and CWE-1336 are not in the official A03:2021 list.
 
 | Check | Finding when |
 |-------|--------------|
-| Route coverage | A route or handler that acts on user data is reachable without the authentication its siblings require |
+| Route coverage | A route or handler intended to be protected is reachable without its required authentication. Determine whether the route is intended to be public before reporting it. |
 | Credentials in code (CWE-798) | A usable password, key or token is in source, tests shipped with the build, or configuration. Report the location and type, never the value |
 | Session lifecycle | No new session token at authentication, or logout or account disable leaves sessions valid, or a password or factor change offers no way to end the other sessions |
 | Self-contained tokens | Signature, algorithm allowlist, expiry, issuer or audience is not checked where the token is accepted |
@@ -87,7 +87,7 @@ CWE-943 and CWE-1336 are not in the official A03:2021 list.
 | Check | Finding when |
 |-------|--------------|
 | Function-level (CWE-862, CWE-863) | A privileged action is not restricted on the server, or is restricted only in the client or the UI route |
-| Object and tenant level (CWE-639) | A record is read or changed by a caller-supplied identifier with no ownership or tenant condition in the check or the query |
+| Object and tenant level (CWE-639) | A record is read or changed without checking the access policy that applies to that object. A tenant condition alone is insufficient when users are restricted to their own records. |
 | Writable fields | Request data is bound to an object so that a caller can set role, owner, price or similar fields |
 | Path traversal (CWE-22) | Untrusted data forms a file path and the resolved path is not confirmed to stay under the intended directory |
 | CSRF (CWE-352) | A state-changing request authenticated by cookie or other ambient credential has no anti-forgery token, origin check or required non-safelisted header, or uses a safe method such as GET |
@@ -127,7 +127,7 @@ Evidence is the setting and the file or environment that applies it in productio
 | Check | Finding when |
 |-------|--------------|
 | Debug and admin surface | Debug mode, debug endpoints or default accounts are active |
-| CORS | The request origin is reflected or loosely matched, above all with credentials allowed |
+| CORS | An origin can read protected response data or perform actions it should not be authorized to perform. Reflection or loose matching alone is not sufficient. |
 | Browser headers and cookies | A header or cookie attribute that the application needs is set neither in code nor by the proxy |
 | XML parsing (CWE-611) | External entities or DTDs are resolved for untrusted XML |
 
@@ -138,8 +138,8 @@ Evidence is the setting and the file or environment that applies it in productio
 
 | Check | Finding when |
 |-------|--------------|
-| Deserialization | Untrusted bytes reach a deserializer that can create arbitrary types or run code, with no type allowlist |
-| Integrity of client-held data | Cookies, tokens, webhooks or downloaded code are trusted without a verified signature or digest |
+| Deserialization | Untrusted bytes reach a dangerous deserializer that can execute code or create unsafe objects before a returned-object type check. Require a type allowlist before object creation or use a safe deserializer. |
+| Integrity of client-held data | Cookies, tokens, webhooks or downloaded code are trusted without an authenticated integrity check. A digest alone is insufficient unless the digest is trusted. Require a signature, MAC or otherwise trusted digest. |
 
 #### H. Server-side request forgery (A10:2021, CWE-918)
 
@@ -159,7 +159,7 @@ Evidence is the setting and the file or environment that applies it in productio
 | Check | Finding when |
 |-------|--------------|
 | Security events | Login, authorization failure or a sensitive action leaves no log entry |
-| Log content (CWE-532) | Credentials, session tokens or personal data are written to logs |
+| Log content (CWE-532) | Passwords and tokens are written to logs, or other personal data is logged without applicable privacy justification and safeguards. |
 | Log injection (CWE-117) | CR or LF from input reaches a log line unencoded |
 
 ### 4. Framework-specific checks

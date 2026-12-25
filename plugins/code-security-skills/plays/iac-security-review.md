@@ -55,7 +55,7 @@ Record tool and version. Map each result to file and line, confirm in source tha
 
 ### Phase 3: Manual review
 
-Use only the checks of the prompt file for the detected type; report as in Phase 4.
+Use the checks from both the prompt file for the detected type and section 3.2; report as in Phase 4.
 
 - Terraform and OpenTofu, any provider: `data/secure-code-prompts/terraform.md`
 - Kubernetes and Helm: `data/secure-code-prompts/kubernetes.md`
@@ -67,7 +67,7 @@ Scanners cover only part of these. Check every domain by hand, also after a scan
 
 | Domain | Fails when |
 |--------|------------|
-| Identity and access | A policy or (Cluster)Role grants `*` actions, verbs or resources that the workload does not need |
+| Identity and access | A policy or (Cluster)Role grants any permission, action, verb or resource the workload does not need, including specific non-wildcard grants. |
 | Secrets | A literal credential is in code, variable defaults, manifests, ConfigMaps, UserData or outputs |
 | Network | A management or data port accepts `0.0.0.0/0` or `::/0` |
 | Encryption | A data store, volume or listener lacks encryption at rest or in transit |
@@ -84,14 +84,14 @@ Scanners cover only part of these. Check every domain by hand, also after a scan
 | Trust relationships | Role trust policies, federation subjects, `AssumeRolePolicyDocument`, RoleBindings | A principal outside the intended account, repository, branch or namespace can assume or use the role |
 | Escalation paths | Permissions to pass or assume roles, edit policies, create pods or bind roles | The identity can reach more privilege than its purpose needs through a chain of allowed actions |
 | Separation of duties | Who deploys, reads data and administers keys and logs | One workload identity can both change a control and erase the record of it |
-| Intended exposure | Every public endpoint against the stated design | An endpoint is public with no stated need or no authentication in front |
+| Intended exposure | Every public endpoint against the stated design | An endpoint is public without a stated need, or authentication is absent despite the endpoint data and intended use requiring it. |
 | Segmentation | Security group references, routes, NetworkPolicies | A workload that needs no path to a sensitive store has one; a sensitive namespace has no default-deny policy |
 | State and outputs | Terraform backend, CloudFormation Outputs and parameters | State is local, unencrypted or broadly readable (`sensitive = true` does not keep values out of state or plan files); a secret is exported |
 | Secret delivery | How the workload receives secrets | No secret store or equivalent encrypted source, or every workload can read every secret |
 | Key control | KMS key policies | Principals that need no decryption can decrypt, or one key spans environments of different trust |
 | Recovery and deletion | Retention, deletion protection, stack policies | Loss of a stateful resource by one apply or delete is possible and not recoverable |
 | Audit trail | Log destinations and their access | The audited identity can disable or delete the logs |
-| Module and chart trust | Module sources, nested stack URLs, registries | The source is unreviewed or writable by others, a module is pinned to no exact version or commit (`.terraform.lock.hcl` records providers only), or an image that must be immutable has no digest |
+| Module and chart trust | Module sources, nested stack URLs, registries | The source is unreviewed or writable by others, a remote module is pinned to no exact version or commit (`.terraform.lock.hcl` records providers only) (local sources such as `./modules/vpc` need no version argument), or an image that must be immutable has no digest |
 
 ### Phase 4: Findings
 

@@ -39,15 +39,15 @@ For each category give a status: `Finding`, `No finding`, `N/A` or `Not tested` 
 
 | Check | Finding when |
 |-------|--------------|
-| Function-level access | An entry point from step 1 lacks a server-side permission check, including APIs behind a hidden UI element |
-| Object and tenant access | A caller-supplied identifier selects data with no ownership or tenant condition |
+| Function-level access | An entry point intended to be protected lacks a server-side permission check, including APIs behind a hidden UI element. Compare each entry point with its intended access policy and do not flag intentionally public entry points such as a public homepage |
+| Object and tenant access | A caller-supplied identifier selects data without checking the access policy that applies to that object |
 | Privilege changes | A user can set their own role, permissions or tenant |
 | Path traversal | Input forms a file path that can leave the intended directory |
 | CSRF | A state-changing request with cookie or other ambient authentication has no anti-forgery control |
-| CORS | The origin is reflected or loosely matched, above all with credentials |
-| Redirects (CWE-601) | Input chooses a redirect to another host without an allowlist (v5.0.0-3.7.2) |
+| CORS | An arbitrary or loosely matched origin can read protected data or perform unauthorized actions. Reflection after exact allowlist validation is acceptable |
+| Redirects (CWE-601) | Input chooses a redirect to a destination outside application control without an allowlist (v5.0.0-3.7.2). A different hostname controlled by the application is not by itself a finding |
 
-Active: with two test accounts, repeat each sensitive request without a session, as the other user and as a lower role. Each must be refused.
+Active: with two test accounts, repeat each sensitive request without a session, as the other user and as a lower role. Each request must be refused only when the applicable access policy excludes that caller.
 
 #### A02: Cryptographic failures
 
@@ -69,10 +69,10 @@ Active: check the certificate, protocol versions and redirect behavior of the te
 
 | Check | Finding when |
 |-------|--------------|
-| Interpreters (SQL, NoSQL, ORM, OS shell, LDAP, XPath) | Input becomes part of the command or query text, or a JSON operator object is accepted where a value is expected (NoSQL: CWE-943, not in the official A03 list) |
+| Interpreters (SQL, NoSQL, ORM, OS shell, LDAP, XPath) | Untrusted input can alter command or query structure, or a JSON operator object is accepted where a value is expected (NoSQL: CWE-943, not in the official A03 list). Do not flag SQL fragments selected from a fixed allowlist when validation constrains input to those fragments |
 | Code and expression evaluation (CWE-94, CWE-95, CWE-917) | Input reaches `eval`, a script engine or an EL or OGNL expression |
 | Templates | Input is compiled as a server-side template |
-| XSS | Input reaches HTML, script or URL context without encoding for it; a Content Security Policy is a second layer, not the fix |
+| XSS | Untrusted input reaches HTML, script or URL context without context-appropriate encoding. Validate untrusted URL schemes against an explicit allowlist. HTML attribute encoding alone does not make a `javascript:` URL safe. A Content Security Policy is a second layer, not the fix |
 | Headers and logs | CR or LF from input reaches a header or log line unencoded |
 
 Active: send harmless marker payloads to each input and confirm how they are interpreted. Do not run destructive or data-extracting payloads.
@@ -123,7 +123,7 @@ Run the sca-audit skill, or record that no SCA scan was run; without a scan the 
 | MFA | Sensitive accounts can sign in with one factor, or a fallback path skips the second |
 | Sessions | No new token at login (v5.0.0-7.2.4), no invalidation at logout (v5.0.0-7.4.1), no expiry, the session identifier appears in a URL, or cookies without `Secure` and `HttpOnly` |
 | Recovery | Reset tokens are predictable, reusable or long-lived, or an email change takes effect unverified |
-| Tokens | Signature, algorithm allowlist, expiry, issuer or audience is not verified |
+| Tokens | For self-contained tokens whose format and trust boundary require these checks, signature, algorithm allowlist, expiry, issuer or audience is not verified. Do not require these checks for random reference tokens validated against server-side session state |
 
 Credential stuffing is a source check of these defences. Do not try breached credentials. Active: read the threshold from code or documentation and confirm it with failed logins on a test account only if it fits the agreed request count (no block below the threshold proves nothing); reuse of a session after logout.
 
@@ -146,7 +146,7 @@ Credential stuffing is a source check of these defences. Do not try breached cre
 | Check | Finding when |
 |-------|--------------|
 | Events | Authentication results, authorization failures, sensitive actions, errors or warnings are not logged, or the entry lacks who, what, when and where |
-| Content | Passwords, tokens or personal data are logged |
+| Content | Passwords or tokens are logged. Assess other personal data, such as usernames needed for actor context, against applicable privacy requirements |
 | Integrity | Input can forge log entries, logs are stored only on the host that writes them, or the application's identity can alter or delete them |
 | Alerting | No rule or owner reacts to repeated authentication or authorization failures. `Not tested` if monitoring is outside the material you have |
 
@@ -157,9 +157,9 @@ Credential stuffing is a source check of these defences. Do not try breached cre
 | Check | Finding when |
 |-------|--------------|
 | Destination | Input sets a URL or host the server fetches, with no allowlist of scheme, host and port |
-| Bypass | Redirects are followed, the name is resolved again after validation, or validator and HTTP client parse the URL differently |
+| Bypass | A redirect can reach a destination excluded by policy, the name is resolved again after validation, or validator and HTTP client parse the URL differently. Following redirects alone is not a finding when destinations remain within policy |
 | Reach | State what is reachable: loopback, private services, cloud metadata (169.254.169.254), `file:` and other schemes |
-| Response | The raw fetched response or error is returned to the caller |
+| Response | A raw fetched response or error lets the caller obtain information they are not authorized to see |
 
 Active: point the parameter at a listener you control; test internal addresses only if the authorization covers them.
 
@@ -188,7 +188,7 @@ Check the production values. A setting you cannot see is `Not tested`, not a pas
 | `Content-Security-Policy` | `object-src 'none'`, `base-uri 'none'` and a script allowlist, nonces or hashes (v5.0.0-3.4.3); `*` or an effective `'unsafe-inline'` as script source is no allowlist; `frame-ancestors` set |
 | `X-Content-Type-Options` | `nosniff` |
 | Session cookies | `Secure`, `HttpOnly`, a `SameSite` value that fits the login flow |
-| CORS allowed origins | A fixed value or a validated allowlist; `*` only where responses hold nothing sensitive |
+| CORS allowed origins | A fixed value or a validated allowlist; reflection is acceptable only after exact allowlist validation. `*` only where responses hold nothing sensitive |
 | TLS | 1.2 or 1.3 only |
 | Debug and error output | Off in production; generic error responses |
 | Directory listing, `.git`, backup files | Not served |
