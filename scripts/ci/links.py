@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Advisory: check cited URLs, OpenCRE IDs and CWE IDs against the live sources.
+
+    links.py [--root DIR] [--delay SECONDS]
+
+Writes a Markdown report to stdout. Upstream data files are not scanned, and
+neither are code blocks and code spans: they hold attack payloads and example
+targets that must not be requested. The requests carry no repository or user
+details beyond the cited URL or ID.
+"""
+import argparse
+import json
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import refs  # noqa: E402
+
+AGENT = "playbook-link-check"
+TIMEOUT = 20
+CRE_API = "https://www.opencre.org/rest/v1/id/"
+CWE_API = "https://cwe-api.mitre.org/api/v1/cwe/"
+CRE_ID = re.compile(r"(?:opencre\.org/cre/|OpenCRE:? )(\d{3}-\d{3})\b")
+CWE_ID = re.compile(r"\bCWE-(\d+)\b(?:\s*(?:—|–|:)\s*([A-Z][^|;\n\[]+))?")
+URL = re.compile(r"https?://[^\s<>\"'`)\]|]+")
+# Only public host names are requested, never addresses or example hosts.
+PUBLIC = re.compile(r"https?://[A-Za-z0-9.-]+\.[A-Za-z]{2,}(:\d+)?([/?#]|$)")
+SKIP = re.compile(r"example\.(com|org|net)|\.(example|internal|local|test|invalid)\b|"
+                  r"[{}<>$*]|XXX|CRE-ID|##")
+
+
+def documents(root):
+    yield from sorted(root.glob("*.md"))
+    for path in sorted(root.glob("plugins/*/**/*.md")):
+        if path.relative_to(root).parts[2] != "data":
+            yield path
+
+
+def cited(root):
+    """Return {url: place}, {cre id: place} and {cwe id: (place, cited names)}."""
+    urls, cres, cwes = {}, {}, {}
+    for path in documents(root):
+        text = path.read_text(encoding="utf-8")
+        code = {n for n, _, fenced in refs.lines_outside_fences(text) if fenced}
+        for number, line in enumerate(text.split("\n"), 1):
+            place = f"{path.relative_to(root).as_posix()}:{number}"
+            prose = "" if number in code else refs.SPAN.sub(" ", line)
+            for url in URL.findall(prose):
+                url = url.rstrip(".,:;")
+                if PUBLIC.match(url) and not SKIP.search(url):
+                    urls.setdefault(url, place)
+            for cre in CRE_ID.findall(line):
+                cres.setdefault(cre, place)
+            for cwe, name in CWE_ID.findall(line):
+                entry = cwes.setdefault(cwe, (place, set()))
+                if name:
+                    entry[1].add((name.strip().rstrip("."), place))
+    return urls, cres, cwes
+
+
+def fetch(url, delay):
+    """Return (HTTP status or error text, body)."""
+    time.sleep(delay)
+    try:
+        request = urllib.request.Request(url, headers={"User-Agent": AGENT})
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as error:
+        return error.code, b""
+    except (OSError, ValueError) as error:
+        return str(getattr(error, "reason", error)), b""
+
+
+def get_json(url, delay):
+    status, body = fetch(url, delay)
+    try:
+        return status, json.loads(body) if status == 200 else None
+    except ValueError:
+        return "not JSON", None
+
+
+def cwe_name(identifier, delay):
+    """The API serves weaknesses, categories and views from different paths."""
+    status, kind = get_json(CWE_API + identifier, delay)
+    if not kind:
+        return status, None
+    path, key = {"category": ("category/", "Categories"), "view": ("view/", "Views")}.get(
+        kind[0]["Type"], ("weakness/", "Weaknesses"))
+    status, data = get_json(CWE_API + path + identifier, delay)
+    return status, data[key][0]["Name"] if data else None
+
+
+def normal(name):
+    return re.sub(r"[^a-z0-9]+", " ", name.lower()).strip()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", default=Path(__file__).resolve().parents[2])
+    parser.add_argument("--delay", type=float, default=0.5, help="pause before each request")
+    args = parser.parse_args()
+    urls, cres, cwes = cited(Path(args.root).resolve())
+
+    print(f"## Links\n\n{len(urls)} unique URLs.\n")
+    for url, place in sorted(urls.items()):
+        status, _ = fetch(url, args.delay)
+        if status != 200:
+            print(f"- {status}: {url} ({place})", flush=True)
+
+    print(f"\n## OpenCRE\n\n{len(cres)} IDs. Compare each name with the text that cites it.\n")
+    for cre, place in sorted(cres.items()):
+        status, data = get_json(CRE_API + cre, args.delay)
+        name = data["data"]["name"] if data else f"lookup failed: {status}"
+        print(f"- {cre}: {name} ({place})", flush=True)
+
+    print(f"\n## CWE\n\n{len(cwes)} IDs. Listed below: failed lookups and differing names.\n")
+    for identifier, (place, given) in sorted(cwes.items(), key=lambda c: int(c[0])):
+        status, name = cwe_name(identifier, args.delay)
+        if name is None:
+            print(f"- CWE-{identifier}: lookup failed: {status} ({place})", flush=True)
+            continue
+        for text, where in sorted(given):
+            if not normal(name).startswith(normal(text)) and not normal(text).startswith(
+                    normal(name)):
+                print(f"- CWE-{identifier} is {name!r}, cited as {text!r} ({where})", flush=True)
+
+
+if __name__ == "__main__":
+    main()

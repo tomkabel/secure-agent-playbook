@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""Build the release archives.
+
+    package.py skills    one zip per skill in dist/skills/, for upload at
+                         https://claude.ai/admin-settings/skills (at most 200
+                         files per zip)
+    package.py plugins   one zip per plugin in dist/plugins/, with the plugin
+                         folder as the zip root
+
+A skill zip holds SKILL.md, the skill's own files, every play, reference file
+and template reachable from them, and the data sets they cite, at the same
+paths relative to the plugin. Links are rewritten to match.
+"""
+import posixpath
+import re
+import shutil
+import sys
+import zipfile
+from pathlib import Path
+
+import refs
+
+LIMIT = 200
+LICENSES = ("LICENSE.md", "THIRD_PARTY_NOTICES.md")
+SKIP_NAMES = {"CLAUDE.md", ".DS_Store"}
+MASTG_URL = "https://github.com/OWASP/mastg/blob/{tag}/{path}"
+
+
+class PackagingError(Exception):
+    pass
+
+
+def write_zip(path, entries):
+    """Write {archive name: bytes} with fixed order, dates and modes."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w") as archive:
+        for name in sorted(entries):
+            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.external_attr = 0o100644 << 16
+            info.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(info, entries[name])
+
+
+def shipped_files(folder):
+    for path in refs.walk_files(folder):
+        if path.name not in SKIP_NAMES and "__pycache__" not in path.parts:
+            yield path
+
+
+def check_contained(plugin, skill=None):
+    """No file that can be packaged may resolve outside its plugin."""
+    folders = [plugin / n for n in ("templates", "data", "plays", "references")]
+    for folder in folders + ([skill] if skill else []):
+        for path in refs.walk_files(folder):
+            if not refs.inside(path, plugin):
+                raise PackagingError(f"{path} resolves outside {plugin}")
+
+
+def zip_path(source, plugin, skill):
+    """Where a file of the plugin goes in the skill's zip."""
+    if source.is_relative_to(skill):
+        return source.relative_to(skill).as_posix()
+    relative = source.relative_to(plugin).as_posix()
+    if relative.startswith("skills/"):
+        raise PackagingError(f"{source} belongs to another skill; a zip cannot reach it")
+    return relative
+
+
+def collect(plugin, skill):
+    """Return {path in zip: source file} for everything the skill reaches."""
+    staged, datasets, readmes, direct = {}, set(), set(), set()
+    queue = []
+
+    def add(source):
+        name = zip_path(source, plugin, skill)
+        if staged.setdefault(name, source) != source:
+            raise PackagingError(f"{source} and {staged[name]} both map to {name}")
+        if staged[name] == source and source.suffix == ".md" and source not in queue:
+            queue.append(source)
+
+    add(skill / "SKILL.md")
+    for path in shipped_files(skill):
+        add(path)
+
+    for doc in queue:  # grows while it is read
+        for ref in refs.find_refs(doc.read_text(encoding="utf-8")):
+            target = refs.resolve(doc, plugin, ref)
+            where = f"{doc}:{ref.line}: {ref.target}"
+            if not target.is_relative_to(plugin) or not refs.inside(target, plugin):
+                raise PackagingError(f"{where} is outside {plugin}")
+            if not target.exists():
+                raise PackagingError(f"{where} is not in {plugin}")
+            parts = target.relative_to(plugin).parts
+            if parts[:1] == ("data",):
+                if len(parts) > 1:
+                    datasets.add(parts[1])
+                if target.is_file():
+                    (readmes if target.name == "README.md" else direct).add(target)
+            elif target.is_file():
+                add(target)
+            elif parts and parts[0] in ("plays", "templates", "references"):
+                for path in shipped_files(target):
+                    add(path)
+
+    for name in sorted(datasets):
+        folder = plugin / "data" / name
+        if folder.is_file():
+            add(folder)
+            continue
+        found = [p for p in shipped_files(folder) if p.suffix == ".md" and p.name != "README.md"]
+        if not found:
+            raise PackagingError(f"{skill.name}: data/{name} holds no files")
+        for path in found + sorted(p for p in readmes if p.is_relative_to(folder)):
+            staged[zip_path(path, plugin, skill)] = path
+    for path in direct:
+        staged[zip_path(path, plugin, skill)] = path
+    return prune_mastg(staged, direct)
+
+
+def prune_mastg(staged, keep):
+    """Drop MASTG tests that no staged MASVS file lists.
+
+    Tests are only loaded through the mastg_tests lists in the MASVS files, and
+    the full set would exceed the 200-file limit. Revisit this if a skill loads
+    MASTG files in another way.
+    """
+    masvs = [p for n, p in staged.items() if n.startswith("data/masvs/")]
+    if not masvs:
+        return staged
+    listed = {i for p in masvs for i in re.findall(r"MASTG-TEST-\d+", p.read_text("utf-8"))}
+    return {
+        name: path
+        for name, path in staged.items()
+        if not name.startswith("data/mastg/") or path.stem in listed or path in keep
+    }
+
+
+def upstream_url(source, text, target):
+    """MASTG test files link to pages of their repository that are not bundled."""
+    match = re.search(r"^upstream_path:\s*(\S+)", text, re.M)
+    if not match or "mastg" not in source.parts:
+        return None
+    tag = re.search(r"^upstream_tag:\s*['\"]?([\w.-]+)", text, re.M)
+    path, _, anchor = target.partition("#")
+    path = posixpath.normpath(posixpath.join(posixpath.dirname(match[1]), path))
+    if path.startswith(".."):
+        return None
+    url = MASTG_URL.format(tag=tag[1] if tag else "master", path=path)
+    return f"{url}#{anchor}" if anchor else url
+
+
+def rewrite(name, source, plugin, skill, staged):
+    """The file's content, with links that point at the right place in the zip."""
+    if source.suffix != ".md":
+        return source.read_bytes()
+    text = source.read_bytes().decode("utf-8")
+    lines = text.split("\n")
+    here = posixpath.dirname(name) or "."
+    by_source = {path: zipped for zipped, path in staged.items()}
+    for ref in reversed(refs.find_refs(text)):
+        relative = ref.target.startswith("../") or ref.target.startswith(refs.ROOT_VAR)
+        if (ref.kind == "path" and not relative) or ref.target.startswith("#"):
+            continue
+        target = refs.resolve(source, plugin, ref)
+        path, mark, anchor = ref.target.partition("#")
+        new = None
+        if target.exists() and target.is_relative_to(plugin):
+            if refs.PLACEHOLDER.search(path.replace(refs.ROOT_VAR, "")):
+                continue
+            if target in by_source:
+                zipped = by_source[target]
+            elif target.is_dir() and not target.is_relative_to(skill):
+                zipped = target.relative_to(plugin).as_posix()
+            else:
+                continue  # left as written; check_links reports a broken link
+            new = posixpath.relpath(zipped, here) + ("/" if path.endswith("/") else "")
+            new += mark + anchor
+        elif "data" in source.relative_to(plugin).parts[:1]:
+            new = upstream_url(source, text, ref.target)
+        if new and new != ref.target:
+            line = lines[ref.line - 1]
+            end = ref.start + len(ref.target)
+            lines[ref.line - 1] = line[: ref.start] + new + line[end:]
+    return "\n".join(lines).encode("utf-8")
+
+
+def check_links(entries):
+    """Every relative link in the staged tree must reach a staged file."""
+    folders = {""}
+    for name in entries:
+        parent = posixpath.dirname(name)
+        while parent:
+            folders.add(parent)
+            parent = posixpath.dirname(parent)
+    broken = []
+    for name, content in sorted(entries.items()):
+        if not name.endswith(".md"):
+            continue
+        for ref in refs.find_refs(content.decode("utf-8")):
+            relative = ref.target.startswith("../") or ref.target.startswith(refs.ROOT_VAR)
+            if ref.kind == "path" and not relative:
+                continue
+            target = ref.target.split("#")[0].replace(refs.ROOT_VAR, "/")
+            if not target or refs.PLACEHOLDER.search(target):
+                continue
+            base = "" if target.startswith("/") else posixpath.dirname(name)
+            path = posixpath.normpath(posixpath.join(base, target.lstrip("/")))
+            path = "" if path == "." else path
+            if path not in entries and path not in folders:
+                broken.append(f"{name}:{ref.line}: {ref.target}")
+    if broken:
+        raise PackagingError("links that do not resolve in the zip:\n  " + "\n  ".join(broken))
+
+
+def license_text(root):
+    return b"\n".join((root / name).read_bytes() for name in LICENSES)
+
+
+def build_skill(root, plugin, skill, out):
+    check_contained(plugin, skill)
+    staged = collect(plugin, skill)
+    entries = {n: rewrite(n, p, plugin, skill, staged) for n, p in staged.items()}
+    if "LICENSE.md" in entries:
+        raise PackagingError(f"{skill}: LICENSE.md is reserved for the repository license")
+    entries["LICENSE.md"] = license_text(root)
+    check_links(entries)
+    if len(entries) > LIMIT:
+        raise PackagingError(
+            f"{skill.name} stages {len(entries)} files, over the {LIMIT}-file upload limit"
+        )
+    write_zip(out / f"{skill.name}.zip", {f"{skill.name}/{n}": c for n, c in entries.items()})
+    return len(entries)
+
+
+def build_plugin(root, plugin, out):
+    check_contained(plugin)
+    entries = {}
+    for path in shipped_files(plugin):
+        if not refs.inside(path, plugin):
+            raise PackagingError(f"{path} resolves outside {plugin}")
+        entries[path.relative_to(plugin).as_posix()] = path.read_bytes()
+    for name in LICENSES:
+        entries[name] = (root / name).read_bytes()
+    write_zip(out / f"{plugin.name}.zip", entries)
+    return len(entries)
+
+
+def main(argv, root=Path(__file__).resolve().parents[1]):
+    if argv not in (["skills"], ["plugins"]):
+        print(__doc__, file=sys.stderr)
+        return 2
+    kind = argv[0]
+    out = root / "dist" / kind
+    shutil.rmtree(out, ignore_errors=True)
+    plugins = sorted(p for p in (root / "plugins").iterdir() if p.is_dir())
+    failed = 0
+    if kind == "plugins":
+        jobs = [(p.name, build_plugin, (root, p, out)) for p in plugins]
+    else:
+        skills = [(p, s.parent) for p in plugins for s in sorted(p.glob("skills/*/SKILL.md"))]
+        names = [s.name for _, s in skills]
+        if len(names) != len(set(names)):
+            print("ERROR: two plugins hold a skill with the same name", file=sys.stderr)
+            return 1
+        jobs = [(s.name, build_skill, (root, p, s, out)) for p, s in skills]
+    for name, build, args in jobs:
+        try:
+            print(f"{name}.zip ({build(*args)} files)")
+        except PackagingError as error:
+            print(f"ERROR: {name}: {error}", file=sys.stderr)
+            failed += 1
+    if not jobs:
+        print("ERROR: nothing to package", file=sys.stderr)
+        return 1
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
