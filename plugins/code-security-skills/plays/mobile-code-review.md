@@ -49,12 +49,46 @@ If only a cross-platform shell is detected and no native code of its own exists,
 **Optional scanner pass before the walk:** if opengrep or semgrep and a local Android or iOS rule folder are available, run it; do not fetch rules without the user's agreement.
 
 ```bash
-out=$(mktemp)
-opengrep scan --config "<rule_dir>" --json --output="$out" "<source_dir>"
-jq -r '.results[] | [.check_id, .path, .start.line] | @tsv' "$out"
+(
+  set -o pipefail
+  tmp=$(mktemp -d) || exit 1
+  trap 'find "$tmp" -depth -delete' EXIT
+  cd "<source_dir>" || exit 1
+  # Inventory the agreed source scope independently of scanner ignore rules.
+  find . -name .git -prune -o \( -type f -o -type l \) -print0 |
+    jq -Rs 'split("\u0000") | map(select(length > 0) | ltrimstr("./"))' > "$tmp/expected.json" || exit 1
+
+  status=0
+  opengrep scan --config "<rule_dir>" --strict --verbose --json --output="$tmp/report.json" . || status=$?
+  if ! jq -es 'length == 1 and (.[0] |
+      (.results | type == "array") and (.errors | type == "array") and
+      (.paths.scanned | type == "array" and all(.[]; type == "string")) and
+      ((.paths.skipped // []) | type == "array"))' "$tmp/report.json" >/dev/null; then
+    printf 'Mobile scanner coverage incomplete (invalid report, exit %s).\n' "$status" >&2
+    exit 1
+  fi
+
+  jq -r --slurpfile expected "$tmp/expected.json" '
+    (.paths.scanned | map(ltrimstr("./")) | unique) as $scanned |
+    (["Scanned paths", ($scanned | length)] | @tsv),
+    (($expected[0] - $scanned)[] | ["Unscanned", .] | @tsv),
+    (.paths.skipped[]? | ["Skipped", .path, .reason] | @tsv),
+    (.errors[] | ["Scanner error", .level, (.type | tostring), .path] | @tsv),
+    (.results[] | [.check_id, .path, .start.line] | @tsv)
+  ' "$tmp/report.json" || exit 1
+
+  if [ "$status" -ne 0 ] || ! jq -e --slurpfile expected "$tmp/expected.json" '
+      (.paths.scanned | map(ltrimstr("./"))) as $scanned |
+      ($scanned | length > 0) and ($expected[0] - $scanned | length == 0) and
+      ((.paths.skipped // []) | length == 0) and (.errors | length == 0)
+    ' "$tmp/report.json" >/dev/null; then
+    printf 'Mobile scanner coverage incomplete (exit %s); reconcile paths and errors in the walkthrough.\n' "$status" >&2
+    exit 1
+  fi
+)
 ```
 
-With semgrep, use `semgrep scan --metrics=off` and the same other flags. Record the tool, its version and the rule folder. Each hit is a lead: confirm it in the source before it becomes a finding. Without a scanner or rules, search for the signals in the group tables below.
+Use an absolute path to the local rule folder and keep the temporary directory outside the source tree. Narrow the independent inventory to the agreed paths for a scoped review, and record the exclusions. With semgrep, use `semgrep scan --metrics=off` and the same other flags. Record the tool, version, rule folder and scan scope. A warning in `.errors` can mean only part of a file was analyzed, even when the path appears in `.paths.scanned`. Review errored, skipped and missing paths in the walkthrough or list them with reasons under **Not Covered**. Confirm each scanner lead in the source. Without a scanner or rules, search for the signals in the group tables below.
 
 Walk the 8 groups in priority order. For each group, load the group overview from `data/masvs/MASVS-<GROUP>.md` and the individual controls (`MASVS-<GROUP>-<N>.md`). For each control:
 
