@@ -15,8 +15,22 @@ from extract_mastg_sections import (
     resolve_masvs_to_tests,
     build_output_frontmatter,
     extract_all,
+    absolutize_links,
     main,
 )
+
+
+class TestAbsolutizeLinks(unittest.TestCase):
+    def test_relative_link_points_at_the_pinned_upstream_file(self):
+        self.assertEqual(
+            absolutize_links("[a](../../../Document/x.md#y) [b](https://e.org) [c](#d)",
+                             "tests/android/MASVS-CODE/T.md", "abc"),
+            "[a](https://github.com/OWASP/mastg/blob/abc/Document/x.md#y) [b](https://e.org) [c](#d)")
+
+    def test_bundled_files_have_no_relative_links(self):
+        data = Path(__file__).resolve().parent.parent / "plugins/code-security-skills/data/mastg"
+        for path in data.glob("MASTG-TEST-*.md"):
+            self.assertNotIn("](../", path.read_text(encoding="utf-8"), path.name)
 
 
 class TestParseTestFrontmatter(unittest.TestCase):
