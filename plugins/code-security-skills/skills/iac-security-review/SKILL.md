@@ -25,7 +25,9 @@ Review infrastructure-as-code for security risks by following the full procedure
    - CloudFormation templates (AWSTemplateFormatVersion, Resources with AWS::) → CloudFormation (reference `data/secure-code-prompts/cloudformation.md`)
    - Helm charts (`Chart.yaml`, templates/) → Kubernetes review with Helm-specific checks
 
-2. **Systematic Review by Security Domain** (priority order):
+2. **Run a scanner** if one is installed (`trivy config "<path>"` or `checkov -d "<path>"`). Trace each alert to its source line before you report it. If none is installed, say so in the summary.
+
+3. **Systematic Review by Security Domain** (priority order):
    - **Identity & Access Management** — Overly permissive policies, wildcard permissions, hardcoded credentials, privilege escalation paths
    - **Secrets Management** — Hardcoded secrets, plaintext credentials, missing vault/secret manager integration
    - **Network Security** — Open ingress (`0.0.0.0/0`), unrestricted ports, missing segmentation, public exposure
@@ -36,12 +38,12 @@ Review infrastructure-as-code for security risks by following the full procedure
    - **Supply Chain** — Unpinned versions, untrusted sources, unverified modules/images
    - **Platform-Specific Risks** — Terraform state exposure, K8s privileged containers, CFN nested stack integrity
 
-3. **Check Against Benchmarks** — Validate configurations against:
+4. **Check Against Benchmarks** — Validate configurations against:
    - CIS Benchmarks (AWS/Azure/GCP/Kubernetes)
    - Cloud provider security best practices
    - Pod Security Standards (for Kubernetes)
 
-4. **Produce Findings** — For each finding: cite resource path, explain the misconfiguration, describe attack scenario, provide fixed code example, rate severity.
+5. **Produce Findings** — For each finding: cite resource path, explain the misconfiguration, describe attack scenario, provide fixed code example, rate severity.
 
 ## Output
 
