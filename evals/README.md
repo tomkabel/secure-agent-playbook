@@ -90,7 +90,7 @@ A trial that fails before any model output is repeated twice, then marked missin
 - Per-skill figures rest on 8 positive and paraphrase queries. Look at them to find what to read in the transcripts, not to rank skills.
 - Check `trials` against the planned number and `missing` before you compare two runs.
 
-`results/baseline.json` holds version 0.2.11 on `claude-sonnet-5-5`. Its trigger trials ran in an empty folder, where a model has less reason to load a skill, so its trigger recall is not comparable with a run over `trigger/projects/`. Its detection figures also include the same cases without any plugin. To record a later release, copy `report.json` to `results/<version>.json` and add `label` and `conditions`.
+`results/baseline.json` holds version 0.2.11 on `claude-sonnet-5-5`. Its trigger trials ran in an empty folder, where a model has less reason to load a skill, so its trigger recall is not comparable with a run over `trigger/projects/`. Its detection figures also include the same cases without any plugin. `results/2026-12-25.json` holds the version after 0.2.11 and a run of 0.2.11 under the same conditions. Its trigger prompts are a held-out set that is not in this repository. To record a later release, copy `report.json` to `results/<version>.json` and add `label` and `conditions`.
 
 ## Add a case
 
@@ -113,6 +113,7 @@ Then run `python -m unittest discover -s evals`; it checks the counts, the proje
 
 - The cases are small and synthetic. One author wrote cases, labels and queries with knowledge of the skill descriptions, and no second person checked the labels.
 - Results hold for one model and one Claude Code version at a time.
+- The `detection` prompt is complete in itself, and no skill loaded in any recorded `detection` trial. Those figures describe the model; use `invoked` to compare versions of the plugins.
 - The detection cases are easy for a model without plugins (76 of 78 flaws in the baseline, 77 of 78 with them), so they can show a regression but hardly a gain.
 - The fixed reply format gives every answer a structure that a play would otherwise add.
 - The line window can accept a finding that names the right place for a wrong reason, and reject a right one that cites a distant line.
