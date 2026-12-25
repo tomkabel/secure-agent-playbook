@@ -18,9 +18,9 @@ An open-source security playbook for AI agents. Structured, OWASP-grounded proce
 
 ## Why Use This?
 
-Without a playbook, asking an AI agent to "review my code for security" gives you a surface-level checklist. With these plays, the agent follows a structured OWASP-grounded procedure — systematically testing every vulnerability class, producing findings with CWE mappings, OpenCRE cross-references, evidence snippets, and specific remediation code.
+Without a playbook, asking an AI agent to "review my code for security" gives you a surface-level checklist. With these plays, the agent follows a structured OWASP-grounded procedure — working through a documented list of vulnerability classes, producing findings with CWE mappings, OpenCRE cross-references, evidence snippets, and specific remediation code.
 
-- **Consistent methodology** — Every assessment follows a documented procedure, not ad-hoc prompting. Results are reproducible across runs and reviewers.
+- **Consistent methodology** — Every assessment follows a documented procedure, not ad-hoc prompting. Results still vary between runs and models; review them before you act.
 - **Structured, actionable output** — Findings include severity, CWE, evidence, and remediation steps with code examples. No vague warnings.
 - **Cross-standard traceability** — Findings link to CWE, ASVS, WSTG, and NIST 800-53 via [OpenCRE](https://www.opencre.org) for compliance mapping.
 - **18 security skills** — From dependency CVE scanning to prompt injection testing to multi-agent threat modeling. Install as a Claude Code plugin or use standalone.
