@@ -22,7 +22,7 @@ Read [plays/code-review-security.md](../../plays/code-review-security.md) first 
 1. **Scope**: language and framework, trust boundary, data sensitivity, exposure.
 2. **Scanner pass**: run the SAST command from the play; treat hits as leads, or record "SAST not run".
 3. **Systematic review**, in this order:
-   - Injection (A03): SQL and other queries, OS command, XSS, templates, headers and logs
+   - Injection (A03): SQL and other queries, OS command, XSS, templates, code evaluation, response headers, file upload
    - Authentication and session (A07)
    - Authorization (A01): missing checks, object and tenant access, path traversal, CSRF
    - Cryptography (A02)
@@ -30,6 +30,7 @@ Read [plays/code-review-security.md](../../plays/code-review-security.md) first 
    - Misconfiguration (A05)
    - Deserialization and data integrity (A08)
    - Server-side request forgery (A10)
+   - Security logging (A09)
 4. **Framework checks** for the detected framework.
 5. **Diff analysis** for pull requests: removed controls, new entry points without the controls of their siblings.
 6. **Findings**: severity and confidence from the template.

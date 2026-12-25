@@ -43,27 +43,27 @@ checkov -d <path> --skip-download -o json --output-file-path <temp dir>
 cfn-lint --format json --output-file <temp file> <template>
 ```
 
-Trivy downloads its checks bundle on first use; `--skip-check-update` uses the cached copy. Pass the values the deployment uses (`--tf-vars`, `--helm-values`).
+Trivy downloads its checks bundle on first use; `--skip-check-update` uses the cached copy. Pass the values the deployment uses (`--tf-vars`, `--helm-values`, `--cf-params`). A `Variable values were not found` warning means checks on those values are unconfirmed; review them by hand.
 
 Read the results:
 
-- **Trivy**: `Results[].Misconfigurations[]` has `ID`, `Severity`, `Message` and `CauseMetadata` (`Resource`, `StartLine`, `EndLine`). It exits 0 even with failures unless `--exit-code` is set. A file that fails to parse is logged as `ERROR` on stderr, still exits 0 and reports no failure for that file, so keep stderr and read it.
-- **Checkov**: `results.failed_checks[]` has `check_id`, `resource`, `file_path` and `file_line_range`. Exit 1 means failed checks. Read `summary.parsing_errors` and `summary.resource_count`.
-- **Suppressions**: search for `trivy:ignore`, `.trivyignore` and `checkov:skip`. Suppressed results can vanish from the output; review each suppression as a finding candidate.
+- **Trivy**: `Results[].Misconfigurations[]` has `ID`, `Severity`, `Message` and `CauseMetadata` (`StartLine`, `EndLine`; `Resource` for Terraform and CloudFormation, not Kubernetes). It exits 0 even with failures unless `--exit-code` is set. It logs `ERROR` for unparsed Terraform and still exits 0; unparsed Kubernetes or CloudFormation files can be skipped silently. Keep stderr, and compare `Results[].Target` with the files in scope.
+- **Checkov**: `results_json.json` holds one report object, or an array with one per `check_type`; read `results.failed_checks[]` (`check_id`, `resource`, `file_path`, `file_line_range`), `results.skipped_checks` and `summary.parsing_errors` in each. Exit 1 means failed checks. It does not read `.tofu` files and needs the `helm` binary to render charts; both cases exit 0 with `resource_count` 0 and no `results`.
+- **Suppressions**: search for `trivy:ignore`, `tfsec:ignore`, `checkov:skip`, `checkov.io/skip` (Kubernetes annotation), `checkov:` under CloudFormation `Metadata`, and for `.trivyignore*`, `trivy.yaml`, `.checkov.yaml` and `.checkov.yml`. Suppressed results can vanish from the output without a skip entry. Review each suppression, and any scanner config file in the reviewed tree, as a finding candidate.
 
-Record tool and version. Map each result to file and line, confirm in source that the resource is affected (variables, overrides, modules), merge duplicates across tools and quote the scanner's rule ID. List results you could not confirm separately. Files that did not parse, and scanners not run, go to Not checked.
+Record tool and version. Map each result to file and line, confirm in source that the resource is affected (variables, overrides, modules), merge duplicates across tools and quote the scanner's rule ID. List results you could not confirm separately. A file in scope that no report covers, a file that did not parse and a scanner not run go to Not checked, not to No finding.
 
 ### Phase 3: Manual review
 
-Use the prompt file for the detected type as a checklist:
+Use only the checks of the prompt file for the detected type; report as in Phase 4.
 
-- Terraform: `data/secure-code-prompts/terraform.md`
-- Kubernetes: `data/secure-code-prompts/kubernetes.md`
+- Terraform and OpenTofu, any provider: `data/secure-code-prompts/terraform.md`
+- Kubernetes and Helm: `data/secure-code-prompts/kubernetes.md`
 - CloudFormation: `data/secure-code-prompts/cloudformation.md`
 
 #### 3.1 Baseline by domain
 
-Scanners usually cover these. Confirm them by hand when no scanner ran. In priority order:
+Scanners cover only part of these. Check every domain by hand, also after a scan, and search for secrets separately (secrets-scan skill). In priority order:
 
 | Domain | Fails when |
 |--------|------------|
@@ -86,7 +86,7 @@ Scanners usually cover these. Confirm them by hand when no scanner ran. In prior
 | Separation of duties | Who deploys, reads data and administers keys and logs | One workload identity can both change a control and erase the record of it |
 | Intended exposure | Every public endpoint against the stated design | An endpoint is public with no stated need or no authentication in front |
 | Segmentation | Security group references, routes, NetworkPolicies | A workload that needs no path to a sensitive store has one; a sensitive namespace has no default-deny policy |
-| State and outputs | Terraform backend, CloudFormation Outputs and parameters | State is local, unencrypted or broadly readable (`sensitive = true` does not keep values out of state); a secret is exported |
+| State and outputs | Terraform backend, CloudFormation Outputs and parameters | State is local, unencrypted or broadly readable (`sensitive = true` does not keep values out of state or plan files); a secret is exported |
 | Secret delivery | How the workload receives secrets | No secret store or equivalent encrypted source, or every workload can read every secret |
 | Key control | KMS key policies | Principals that need no decryption can decrypt, or one key spans environments of different trust |
 | Recovery and deletion | Retention, deletion protection, stack policies | Loss of a stateful resource by one apply or delete is possible and not recoverable |
