@@ -4,6 +4,11 @@
 # through the standard PR review — require explicit owner
 # review for these paths.
 .github/workflows/** @cmaenner
-# Run by the release job.
+# Run by the release job and the conformance gate.
 scripts/package_skills.sh @cmaenner
+scripts/package_plugins.sh @cmaenner
+scripts/package.py @cmaenner
+scripts/refs.py @cmaenner
+scripts/requirements.txt @cmaenner
+scripts/ci/** @cmaenner
 .github/CODEOWNERS    @cmaenner

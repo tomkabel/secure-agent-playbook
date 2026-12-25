@@ -301,8 +301,12 @@ def main() -> None:
     mastg_root = Path(sys.argv[1]).resolve()
     dest_dir = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else Path("plugins/code-security-skills/data/mastg").resolve()
     upstream_tag = sys.argv[3] if len(sys.argv) > 3 else "master"
+    for name in ("tests", "tests-beta"):
+        if not (mastg_root / name).is_dir():
+            sys.exit(f"error: {name}/ not found in {mastg_root}")
     reverse_index = extract_all(mastg_root, dest_dir, upstream_tag)
-    n_files = len(list(dest_dir.glob("MASTG-TEST-*.md")))
+    # Every test written in this run is listed under at least one control.
+    n_files = len({test for tests in reverse_index.values() for test in tests})
     print(f"Wrote {n_files} test file(s) to {dest_dir}", file=sys.stderr)
     print(f"Reverse index covers {len(reverse_index)} MASVS controls/groups", file=sys.stderr)
 

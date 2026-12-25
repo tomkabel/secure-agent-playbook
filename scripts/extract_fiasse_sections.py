@@ -5,7 +5,7 @@ with YAML frontmatter.
 
 Parses the FIASSE framework markdown (from OWASP/FIASSE,
 file `docs/securable_framework.md`) and produces one file per logical section
-under data/fiasse/. Each output file has YAML frontmatter (title,
+under plugins/code-security-skills/data/fiasse/. Each output file has YAML frontmatter (title,
 fiasse_section, ssem_pillar, ssem_attributes, when_to_use, threats, summary)
 followed by the section content.
 
@@ -1308,7 +1308,8 @@ def main() -> None:
             Usage: extract_fiasse_sections.py <source.md> [dest_dir]
 
               source.md  Path to FIASSE framework markdown file (v1.0.4+).
-              dest_dir   Output directory (default: data/fiasse).
+              dest_dir   Output directory (default: plugins/code-security-skills/data/fiasse
+                         in this repository).
 
             Download the v1.0.4 framework:
               curl -o /tmp/securable_framework.md \\
@@ -1331,6 +1332,9 @@ def main() -> None:
         for p in paths:
             print(p)
         print(f"Wrote {len(paths)} section(s) to {dest}", file=sys.stderr)
+        if len(paths) < len(TARGET_SECTIONS):
+            missing = len(TARGET_SECTIONS) - len(paths)
+            sys.exit(f"error: {missing} section(s) not found in {source}")
     except FileNotFoundError as e:
         print(e, file=sys.stderr)
         sys.exit(2)

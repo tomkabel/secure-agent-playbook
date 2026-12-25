@@ -25,39 +25,31 @@ on:
           - minor
           - major
 
-permissions:
-  contents: write
+permissions: {}
 
 concurrency:
   group: release
   cancel-in-progress: false
 
 jobs:
-  release:
+  # Runs scripts from the repository, so it holds no write access and no key.
+  build:
+    if: ${{ !contains(github.event.head_commit.message, '[skip release]') }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      previous: ${{ steps.version.outputs.previous }}
+      new: ${{ steps.version.outputs.new }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
-      - name: Check for skip-release marker
-        id: skip
-        env:
-          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
-        run: |
-          set -euo pipefail
-          if printf '%s' "$COMMIT_MESSAGE" | grep -qF '[skip release]'; then
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "Commit contains [skip release]; halting."
-          else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Checkout
-        if: steps.skip.outputs.skip != 'true'
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+          persist-credentials: false
 
       - name: Determine bump type
-        if: steps.skip.outputs.skip != 'true'
         id: bump
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -75,7 +67,6 @@ jobs:
           echo "type=$BUMP" >> "$GITHUB_OUTPUT"
 
       - name: Compute next version
-        if: steps.skip.outputs.skip != 'true'
         id: version
         env:
           BUMP_TYPE: ${{ steps.bump.outputs.type }}
@@ -92,13 +83,14 @@ jobs:
             *) echo "Unknown bump type: $BUMP_TYPE" >&2; exit 1 ;;
           esac
           NEW="${MAJOR}.${MINOR}.${PATCH}"
-          echo "previous=${PREV}" >> "$GITHUB_OUTPUT"
-          echo "new=${NEW}" >> "$GITHUB_OUTPUT"
-          echo "tag=v${NEW}" >> "$GITHUB_OUTPUT"
+          {
+            echo "previous=${PREV}"
+            echo "new=${NEW}"
+            echo "tag=v${NEW}"
+          } >> "$GITHUB_OUTPUT"
           echo "Bumping ${PREV} -> v${NEW} (${BUMP_TYPE})"
 
       - name: Abort if tag already exists
-        if: steps.skip.outputs.skip != 'true'
         env:
           NEW_TAG: ${{ steps.version.outputs.tag }}
         run: |
@@ -109,45 +101,72 @@ jobs:
           fi
 
       - name: Update plugin manifest versions
-        if: steps.skip.outputs.skip != 'true'
         env:
           NEW_VERSION: ${{ steps.version.outputs.new }}
         run: |
           set -euo pipefail
-          for manifest in \
-            .claude-plugin/plugin.json \
-            plugins/code-security-skills/.claude-plugin/plugin.json \
-            plugins/ai-security-skills/.claude-plugin/plugin.json
-          do
+          for manifest in plugins/*/.claude-plugin/plugin.json; do
             tmp=$(mktemp)
             jq --arg v "$NEW_VERSION" '.version = $v' "$manifest" > "$tmp"
             mv "$tmp" "$manifest"
           done
 
-      - name: Build plugin zip
-        if: steps.skip.outputs.skip != 'true'
-        run: |
-          set -euo pipefail
-          # One archive per plugin, with .claude-plugin/plugin.json at its root,
-          # so an upload exposes the plugin's own skills and agents.
-          for p in code-security-skills ai-security-skills; do
-            (cd "plugins/$p" && zip -qr "$GITHUB_WORKSPACE/$p.zip" .)
-            zip -q "$p.zip" LICENSE.md THIRD_PARTY_NOTICES.md
-          done
+      - name: Build plugin zips
+        run: scripts/package_plugins.sh
 
       - name: Build per-skill zips
-        if: steps.skip.outputs.skip != 'true'
         run: scripts/package_skills.sh
 
+      - name: Upload zips
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-zips
+          path: |
+            dist/plugins/*.zip
+            dist/skills/*.zip
+          if-no-files-found: error
+
+  # Holds the deploy key and write access, so it runs no script from the repository.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+
+      - name: Download zips
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-zips
+          path: ${{ runner.temp }}/zips
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/zips/plugins/*.zip
+            ${{ runner.temp }}/zips/skills/*.zip
+
       - name: Commit and push version bump
-        if: steps.skip.outputs.skip != 'true'
         env:
-          NEW_VERSION: ${{ steps.version.outputs.new }}
+          NEW_VERSION: ${{ needs.build.outputs.new }}
         run: |
           set -euo pipefail
+          [[ "$NEW_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Bad version" >&2; exit 1; }
+          for manifest in plugins/*/.claude-plugin/plugin.json; do
+            tmp=$(mktemp)
+            jq --arg v "$NEW_VERSION" '.version = $v' "$manifest" > "$tmp"
+            mv "$tmp" "$manifest"
+          done
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add .claude-plugin/plugin.json plugins/code-security-skills/.claude-plugin/plugin.json plugins/ai-security-skills/.claude-plugin/plugin.json
+          git add plugins/*/.claude-plugin/plugin.json
           if git diff --staged --quiet; then
             echo "Manifests already at ${NEW_VERSION}; no commit needed."
           else
@@ -156,26 +175,24 @@ jobs:
           fi
 
       - name: Create and push tag
-        if: steps.skip.outputs.skip != 'true'
         env:
-          NEW_TAG: ${{ steps.version.outputs.tag }}
+          NEW_TAG: ${{ needs.build.outputs.tag }}
         run: |
           set -euo pipefail
           git tag -a "${NEW_TAG}" -m "${NEW_TAG}"
           git push origin "${NEW_TAG}"
 
-      - name: Create GitHub release with plugin zip
-        if: steps.skip.outputs.skip != 'true'
+      - name: Create GitHub release with the zips
         env:
           GH_TOKEN: ${{ github.token }}
-          NEW_TAG: ${{ steps.version.outputs.tag }}
-          PREV_TAG: ${{ steps.version.outputs.previous }}
+          NEW_TAG: ${{ needs.build.outputs.tag }}
+          PREV_TAG: ${{ needs.build.outputs.previous }}
+          ZIPS: ${{ runner.temp }}/zips
         run: |
           set -euo pipefail
           gh release create "${NEW_TAG}" \
             --title "${NEW_TAG}" \
             --generate-notes \
             --notes-start-tag "${PREV_TAG}" \
-            code-security-skills.zip \
-            ai-security-skills.zip \
-            dist/skills/*.zip
+            "$ZIPS"/plugins/*.zip \
+            "$ZIPS"/skills/*.zip
