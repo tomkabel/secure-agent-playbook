@@ -94,6 +94,8 @@ For each detected secret:
    - Look for rotation evidence (was it replaced in a later commit?)
    - Check `.gitignore` — is the file supposed to be excluded?
 
+   Severity: CRITICAL for a production credential confirmed active; HIGH for a production credential of unknown status; MEDIUM for a non-production credential; LOW if rotation is confirmed.
+
 3. **What's the blast radius?**
    - What service does this credential access?
    - What permissions does it grant?

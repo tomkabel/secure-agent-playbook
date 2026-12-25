@@ -13,7 +13,7 @@ Use this skill when:
 ## Inputs
 
 - Project root directory (must contain dependency manifests and/or lockfiles)
-- (Optional) Severity threshold — minimum severity to report (default: MEDIUM)
+- (Optional) Severity threshold — minimum severity to report (default: none, report all; the threshold sorts the report and never hides a count)
 - (Optional) Ignore list — CVEs to suppress (with documented justification)
 
 ## Procedure
