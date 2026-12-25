@@ -1,6 +1,6 @@
 ---
 name: api-security-review
-description: Reviews a REST, GraphQL, gRPC or SOAP API and its gateway against the OWASP API Security Top 10 (2023) and reports findings, per-category status and untested endpoints. Use when asked whether an API is safe to expose, whether one caller can read or change another's data through it, to check an OpenAPI spec, schema or gateway config, or to audit API login, tokens and rate limits. For server-rendered web apps use web-security-review; for a PR or single module use code-review-security.
+description: Load before opening files or answering when the concern is an API, backend endpoints, an OpenAPI spec, a GraphQL or gRPC schema or a gateway config, such as is it safe to expose to partners or the public, can a caller read or change someone else's records by changing an ID, call admin actions or flood it, even without the word security. Reviews against the OWASP API Security Top 10 (2023). For server-rendered web apps use web-security-review; for a PR or single module use code-review-security.
 license: CC-BY-4.0
 ---
 

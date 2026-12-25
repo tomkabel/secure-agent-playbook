@@ -1,6 +1,6 @@
 ---
 name: security-guidance
-description: Looks up the OWASP ASVS 5.0 requirements that apply to a named security feature while you implement it, and cites them by ID. Use when asked which requirements or rules apply to login, sessions, permissions, tokens, OAuth, cryptography, file upload or handling untrusted input. For writing that code to FIASSE use securability-engineering; for a spec or PRD use prd-securability-enhancement. Not for reviews of existing code (code-review-security), general security questions or changes with no security effect.
+description: Load before answering or coding when someone asks how to do something safely or what a feature must do, on login, passwords, sessions, permissions, tokens, payments, uploads, personal data, cryptography or untrusted input, even without the word security. Gives the OWASP ASVS 5.0 requirements for that named security feature, before or during implementation. For writing the code use securability-engineering; for a spec or PRD use prd-securability-enhancement. Not for reviews (code-review-security), general theory or changes with no security effect.
 license: CC-BY-4.0
 ---
 

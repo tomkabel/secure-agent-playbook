@@ -1,6 +1,6 @@
 ---
 name: code-review-security
-description: Reviews a pull request, diff, file or module for vulnerabilities such as injection, broken authentication or authorization and weak cryptography, and reports findings mapped to OWASP Top 10 (2021) and ASVS 5.0. Use when asked to security-check a change before merge or release, to look over login, permission or query code, or whether some code can be exploited. For a whole web application use web-security-review; for a whole API use api-security-review; for native Android or iOS use mobile-code-review; for securability scores use securability-engineering-review.
+description: Load before opening files or answering when asked to check or look over a change, commit, pull request, function, file or module where a flaw could be exploited, such as is this safe to merge or ship, could someone get in or see another customer's data, or does this login, permission, payment, upload or query code hold up, even without the word security. Reports vulnerabilities (OWASP Top 10 2021, ASVS 5.0). Whole web app, use web-security-review; whole API, api-security-review; Android or iOS, mobile-code-review; securability scores, securability-engineering-review.
 license: CC-BY-4.0
 ---
 
