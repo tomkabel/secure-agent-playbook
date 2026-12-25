@@ -5,15 +5,16 @@ Use this structure for all security findings produced by skills.
 ```markdown
 ### [SEVERITY] Title
 
-- **ID**: NDC-YYYY-NNN (auto-incrementing)
+- **ID**: F-01, F-02, … (unique within this report)
 - **CWE**: CWE-XXX (if applicable)
 - **CVE**: CVE-YYYY-NNNNN (if applicable)
 - **OpenCRE**: [CRE-ID](https://www.opencre.org/cre/CRE-ID) — requirement name
-- **OWASP Ref**: Top 10 A01, ASVS V4.1.1, MASVS-STORAGE-1, MASWE-0001, MASTG-TEST-0200, LLM01, etc.
+- **OWASP Ref**: Top 10 A01:2021, ASVS v5.0.0-8.2.1, MASVS-STORAGE-1, MASWE-0001, MASTG-TEST-0200, LLM01, etc.
 - **Location**: file_path:line_number or component name
 - **Impact**: What an attacker can achieve (1-2 sentences)
 - **Evidence**: Code snippet, command output, or proof-of-concept
 - **Remediation**: Specific fix with code example
+- **Checked against**: Controls you searched for and did not find, with file:line of the search
 - **Confidence**: HIGH | MEDIUM | LOW (how certain is this finding)
 ```
 
