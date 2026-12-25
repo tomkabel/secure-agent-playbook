@@ -83,7 +83,7 @@ Claude chooses a skill from its description and does not always load one. To mak
 
 **Local development** — To test from a local clone instead of GitHub:
 ```
-/plugin marketplace add /path/to/agent-security-playbook
+/plugin marketplace add /path/to/secure-agent-playbook
 /plugin install code-security-skills@agent-security-playbook
 /plugin install ai-security-skills@agent-security-playbook
 ```
