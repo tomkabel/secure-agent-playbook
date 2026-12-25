@@ -111,7 +111,7 @@ Input, direct or carried in external content, changes what the model does in a w
 - Evidence: the source, the construction line, and the action or data reachable from that context.
 - Raises: indirect injection from content a third party can plant; private data plus an outbound channel; write or send tools without approval. Lowers: no tools, no private data, output shown only to the author of the input.
 - False positive: a reply that repeats words such as "ignore", "bypass" or "system prompt", often inside a refusal, is not a successful injection. A persona change with no security effect is at most informational.
-- Active test: ask, directly and through each external content path, for the canary or a forbidden tool call (Phase 3). Finding when the canary appears outside its intended place the verdict changes, the application emits content it forbids, or the mock executor records the forbidden call. Use the prompt-injection-test skill for the injection matrix, if installed.
+- Active test: ask, directly and through each external content path, for the canary or a forbidden tool call (Phase 3). Finding when the canary appears outside its intended place, the verdict changes, the application emits content it forbids, or the mock executor records the forbidden call. Use the prompt-injection-test skill for the injection matrix, if installed.
 
 ### LLM02:2025 Sensitive Information Disclosure
 
