@@ -1,6 +1,6 @@
 ---
 name: agent-security-audit
-description: Audit AI agent configurations for security risks — excessive permissions, prompt injection surfaces, data exfiltration paths, and missing guardrails. Use when reviewing CLAUDE.md files, MCP configs, agent orchestration code, or any AI agent setup.
+description: Audits an AI agent's setup for excessive permissions, prompt injection paths, data exfiltration routes and missing approvals or guardrails. Use when asked whether an agent or coding assistant setup is safe, or to check CLAUDE.md, system prompts, tool definitions, MCP client config or orchestration code. For MCP server source code use mcp-server-review; for autonomous or multi-agent applications use agentic-ai-risk-assess; for chatbot or RAG apps use llm-risk-assess.
 license: CC-BY-4.0
 ---
 
