@@ -24,55 +24,114 @@ Ask for these before scanning:
 
 ### 1. Run a scanner
 
-Scanner output can contain the secrets themselves. Write it to a temporary file outside the repository, read only the fields below, and delete the file. Never print the file or a match.
+Use Gitleaks for ref-checked history coverage. The recipe also supports TruffleHog as a second detector. It runs from a private directory outside the repository so repository configuration cannot choose detector rules. Use absolute local paths, and set either input to an empty string to omit that scope. Keep the temporary directory outside both inputs.
 
-**gitleaks** (`--redact` replaces the matched values):
-
-```bash
-report=$(mktemp)
-git -C "<repo>" rev-parse --git-dir && \
-  gitleaks git --redact --log-opts="--all -m" --report-format=json --report-path="$report" "<repo>"    # history, merge commits included
-jq -r '.[] | [.RuleID, .File, .StartLine, .Commit, .Date] | @tsv' "$report"
-gitleaks dir --redact --report-format=json --report-path="$report" "<path>"    # files on disk, including untracked ones
-jq -r '.[] | [.RuleID, .File, .StartLine] | @tsv' "$report"
-rm -f "$report"
-```
-
-Exit 1 means leaks were found or the run failed. Exit 0 means none only if the log has no `ERR` line: a failed history scan can exit 0 with an empty report.
-
-**trufflehog** (its JSON contains the raw values, so always filter):
+Scanner reports and diagnostics can contain credentials. The recipe prints only finding metadata and coverage status. If a run fails, inspect the diagnostics privately before cleanup on a rerun. Never print or attach the raw files.
 
 ```bash
-report=$(mktemp)
-filter='select(.DetectorName) | (.SourceMetadata.Data.Git // .SourceMetadata.Data.Filesystem) as $m
-  | [.DetectorName, $m.file, $m.line, ($m.commit // "-"), ($m.timestamp // "-"), .Verified] | @tsv'
-trufflehog git "file://<absolute_repo_path>" --no-verification --no-update --fail-on-scan-errors --json > "$report"    # history
-jq -r "$filter" "$report"
-trufflehog filesystem "<path>" --no-verification --no-update --fail-on-scan-errors --json > "$report"                 # files on disk
-jq -r "$filter" "$report"
-rm -f "$report"
+(
+  set -o pipefail
+  export GIT_NO_REPLACE_OBJECTS=1
+  scanner=gitleaks                       # or trufflehog
+  repo="<absolute_repo_path>"            # Git history
+  path="<absolute_path>"                 # working-tree directory, including untracked files
+  tmp=$(mktemp -d) || exit 1
+  trap 'chmod -R u+rwX -- "$tmp"; find "$tmp" -depth -delete' EXIT
+  cd "$tmp" || exit 1
+
+  scan() {
+    local area=$1 mode=$2 target=$3 report status=0
+    shift 3
+    report="$area.json"
+    case "$scanner" in
+      gitleaks)
+        gitleaks "$mode" --redact --ignore-gitleaks-allow --config=default.toml \
+          --no-banner --no-color --log-level=warn --exit-code=10 \
+          --report-format=json --report-path="$report" "$@" "$target" > "$area.log" 2>&1 || status=$?
+        jq -es --argjson status "$status" --rawfile log "$area.log" '
+          length == 1 and (.[0] | type == "array" and
+            all(.[]; (.RuleID | type == "string") and (.File | type == "string") and
+              (.StartLine | type == "number")) and
+            (($status == 0 and length == 0 and $log == "") or
+             ($status == 10 and length > 0 and (length as $count | $log | test("^[^\\n]* WRN leaks found: \($count)\\n?$")))))' "$report" >/dev/null 2>&1 &&
+        jq -r '.[] | [.RuleID, .File, .StartLine, (.Commit // "-"), (.Date // "-")] | @tsv' "$report"
+        ;;
+      trufflehog)
+        # Omit --no-update here if your package wrapper already passes it.
+        trufflehog "$mode" "$target" "$@" --no-verification --no-update --no-ignore-tag \
+          --fail-on-scan-errors --json > "$report" 2> "$area.log" || status=$?
+        [ "$status" -eq 0 ] &&
+          jq -es --slurpfile hits "$report" '
+            all(.[]; (.level | startswith("info"))) and
+            ([.[] | select(.msg == "finished scanning")] | length == 1 and
+              (.[0] | (.verified_secrets | type == "number") and (.unverified_secrets | type == "number") and
+                ((.verified_secrets + .unverified_secrets == 0) == ($hits | length == 0)))) and
+            all($hits[]; (.DetectorName | type == "string") and
+              ((.SourceMetadata.Data.Git // .SourceMetadata.Data.Filesystem).file | type == "string") and
+              (.Verified | type == "boolean"))' "$area.log" >/dev/null 2>&1 &&
+          jq -r '(.SourceMetadata.Data.Git // .SourceMetadata.Data.Filesystem) as $m
+            | [.DetectorName, $m.file, $m.line, ($m.commit // "-"), ($m.timestamp // "-"), .Verified] | @tsv' "$report"
+        ;;
+      *) return 1 ;;
+    esac
+  }
+
+  result=0
+  printf '[extend]\nuseDefault = true\n' > default.toml || exit 1
+  if [ -z "$repo" ] && [ -z "$path" ]; then
+    printf 'No secrets scan scope requested.\n' >&2
+    exit 1
+  fi
+  if [ -n "$repo" ]; then
+    if (git -C "$repo" for-each-ref --format="%(objectname) %(refname)" > source.refs &&
+        git -C "$repo" rev-parse --verify HEAD > source.head &&
+        git clone -q --mirror --no-local --reject-shallow -- "$repo" history.git &&
+        git -C history.git for-each-ref --format="%(objectname) %(refname)" > mirror.refs &&
+        git -C history.git rev-parse --verify HEAD > mirror.head &&
+        cmp -s source.refs mirror.refs && cmp -s source.head mirror.head &&
+        [ "$(git -C history.git rev-parse --is-shallow-repository)" = false ]) > history-setup.log 2>&1; then
+      printf 'Git history findings\n'
+      if [ "$scanner" = gitleaks ] && scan history git history.git --log-opts="--all -m"; then
+        printf 'Git history: completed on verified local refs and HEAD\n'
+      elif [ "$scanner" = trufflehog ] && scan history git "file://$tmp/history.git" --bare; then
+        printf 'Git history: partial (TruffleHog ref and merge coverage unverified)\n' >&2
+        result=1
+      else
+        printf 'Git history: incomplete (scanner status, diagnostics or report)\n' >&2
+        result=1
+      fi
+    else
+      printf 'Git history: not scanned (mirror setup or ref verification failed)\n' >&2
+      result=1
+    fi
+  fi
+
+  if [ -n "$path" ]; then
+    if (mkdir files && tar -C "$path" --exclude=.git --exclude=.gitleaksignore -cf - . |
+        tar -xf - -C files) > files-setup.log 2>&1; then
+      printf 'Working tree findings\n'
+      mode=dir
+      [ "$scanner" != trufflehog ] || mode=filesystem
+      if scan files "$mode" files; then
+        printf 'Working tree: scanner completed on the isolated copy\n'
+      else
+        printf 'Working tree: incomplete (scanner status, diagnostics or report)\n' >&2
+        result=1
+      fi
+    else
+      printf 'Working tree: not scanned (copy setup failed)\n' >&2
+      result=1
+    fi
+  fi
+  exit "$result"
+)
 ```
 
-Findings leave the exit code at 0 unless `--fail` is set; a non-zero code here means the scan was incomplete. `--no-update` stops trufflehog replacing its own binary; omit it if a packaged wrapper already passes it (repeating it is an error). `filesystem` reads loose git objects only and does not replace the `git` run; a hit under `.git/objects` is a history finding.
+A run can complete with findings. Gitleaks uses exit 10 for findings and must emit one JSON array consistent with its exit status. TruffleHog uses exit 0 with or without findings in this invocation. Its empty JSON stream is valid only with a successful exit and a diagnostic summary reporting zero detections. Warnings, errors and invalid reports leave the affected scope incomplete.
 
-`--no-verification` matters: without it, trufflehog sends each candidate credential to its provider to test it. Turn verification on only with the owner's agreement. With it off, `Verified` is always `false` and says nothing about whether the credential works.
+The Git comparison checks ref names and object IDs, including remote-tracking refs and tags, and checks `HEAD` separately. Use a stable checkout for both scans. Record the verified ref scope and any omissions in **Not Scanned**. This scan does not recover reflog-only or dangling commits, history absent from the local repo, or submodule histories. Reconcile the working-tree scope with scanner exclusions such as symlinks, binary files and archives. The copy excludes Git metadata and Gitleaks ignore files, and the scanner flags disable inline ignore tags.
 
-**Untrusted repository:** `.gitleaks.toml`, `.gitleaksignore`, `gitleaks:allow` and `trufflehog:ignore` can hide findings, and `.gitleaksignore` stays in force under your own config. Scan a bare clone and a copy without that file, from outside the repository:
-
-```bash
-tmp=$(mktemp -d)
-printf '[extend]\nuseDefault = true\n' > "$tmp/default.toml"    # an empty config has no rules
-git clone -q --bare "<repo>" "$tmp/history.git"
-mkdir "$tmp/files" && cp -a "<repo>/." "$tmp/files" && rm -rf "$tmp/files/.git"
-find "$tmp/files" -name .gitleaksignore -delete
-cd "$tmp"
-gitleaks git --redact --ignore-gitleaks-allow --config=default.toml --log-opts="--all -m" --report-format=json --report-path=history.json history.git
-gitleaks dir --redact --ignore-gitleaks-allow --config=default.toml --report-format=json --report-path=files.json files
-jq -r '.[] | [.RuleID, .File, .StartLine, .Commit] | @tsv' history.json files.json
-cd - >/dev/null && rm -rf "$tmp"
-```
-
-With trufflehog, add `--no-ignore-tag`.
+TruffleHog's `--no-verification` keeps candidate credentials from being sent to their providers. Turn verification on only with the owner's agreement. With it off, `Verified` is always `false` and says nothing about whether the credential works.
 
 ### 2. Fallback: pattern search when no scanner is installed
 
@@ -146,8 +205,8 @@ Use [templates/finding.md](../templates/finding.md) for each secret. Show the ty
 
 ### Scan Summary
 - **Scanner used**: [tool and version, verification on or off, or manual]
-- **Scope**: Current files | Git history | Both
-- **Files or commits scanned**: [count]
+- **Git history coverage**: [complete, partial, failed or not requested, with verified refs/HEAD and commit count if available]
+- **Working-tree coverage**: [complete, partial, failed or not requested, with directories and file count if available]
 - **Secrets found**: [count by type]
 - **Ignored as known-safe**: [patterns or files, or none]
 
