@@ -49,7 +49,7 @@ List every path that carries text the operator did not write:
 | Persistent memory, conversation summaries, scratchpads | Stored injection; check who can write them and whether they are isolated per user |
 | Messages and results from other agents or subagents | Inter-agent injection |
 
-Run all four checks on each input path, direct user messages included. For direct messages, record who can send them; where the only sender already holds the same rights as the tools, mark `N/A` with that reason.
+Run all four checks on each input path, including direct user messages. Record the sender, the tool identity, the action requiring approval, and who can receive the data. Decide applicability per check. Use `N/A` only when evidence shows that the relevant capability or boundary is absent. A sender's tool access alone leaves approval and disclosure checks applicable.
 
 | Check | Finding when | Evidence |
 |-------|--------------|----------|
@@ -58,7 +58,7 @@ Run all four checks on each input path, direct user messages included. For direc
 | Instruction override | A restriction that a sensitive action or data access depends on exists only as prompt text | The prompt line and the action; report each restriction once and list the paths that reach it |
 | Exfiltration | Content from this path can put secrets or private data into a URL, request, message or rendered link | The outbound tool or renderer and the data it can reach |
 
-Set the path's result and severity only after these checks: `Finding` (with severity), `No finding`, `N/A` or `Not tested` (with the reason). Static review shows that a path exists; whether the model follows injected text needs a test. For payload testing, use the prompt-injection-test skill if it is installed.
+Set the path's result and severity only after these checks: `Finding` (with severity), `No finding`, `N/A` or `Not tested` (with the reason). Static review shows that a path exists; whether the model follows injected text needs a test. Use the prompt-injection-test skill to evaluate authorized fixture evidence when it is installed.
 
 ### 3. Excessive Agency Assessment (OWASP LLM06)
 

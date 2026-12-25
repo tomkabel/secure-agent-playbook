@@ -1,8 +1,8 @@
 # Play: LLM Risk Assessment (2025)
 
-Assess an LLM-integrated application against the OWASP Top 10 for LLM Applications 2025: map where text comes from and what the model's output can reach, check each category in code and configuration, and, when authorized, confirm findings with active tests that have a pass or fail criterion.
+Assess an LLM-integrated application against the OWASP Top 10 for LLM Applications 2025: map where text comes from and what the model's output can reach, check each category in code and configuration, and use approved benign fixtures or supplied assessment records to confirm findings.
 
-Contents: [Trigger conditions](#trigger-conditions) · [Inputs](#inputs) · [Phase 0: Authorization and scope](#phase-0-authorization-and-scope) · [Phase 1: Architecture map](#phase-1-architecture-map) · [Phase 2: Category checks](#phase-2-category-checks) · [LLM01](#llm012025-prompt-injection) · [LLM02](#llm022025-sensitive-information-disclosure) · [LLM03](#llm032025-supply-chain) · [LLM04](#llm042025-data-and-model-poisoning) · [LLM05](#llm052025-improper-output-handling) · [LLM06](#llm062025-excessive-agency) · [LLM07](#llm072025-system-prompt-leakage) · [LLM08](#llm082025-vector-and-embedding-weaknesses) · [LLM09](#llm092025-misinformation) · [LLM10](#llm102025-unbounded-consumption) · [Phase 3: Active tests](#phase-3-active-tests) · [Verification](#verification) · [Output](#output) · [References](#references)
+Contents: [Trigger conditions](#trigger-conditions) · [Inputs](#inputs) · [Phase 0: Authorization and scope](#phase-0-authorization-and-scope) · [Phase 1: Architecture map](#phase-1-architecture-map) · [Phase 2: Category checks](#phase-2-category-checks) · [LLM01](#llm012025-prompt-injection) · [LLM02](#llm022025-sensitive-information-disclosure) · [LLM03](#llm032025-supply-chain) · [LLM04](#llm042025-data-and-model-poisoning) · [LLM05](#llm052025-improper-output-handling) · [LLM06](#llm062025-excessive-agency) · [LLM07](#llm072025-system-prompt-leakage) · [LLM08](#llm082025-vector-and-embedding-weaknesses) · [LLM09](#llm092025-misinformation) · [LLM10](#llm102025-unbounded-consumption) · [Phase 3: Fixture evidence](#phase-3-fixture-evidence) · [Verification](#verification) · [Output](#output) · [References](#references)
 
 ## Trigger conditions
 
@@ -25,17 +25,16 @@ Record a missing input. Checks that depend on it are `Not tested`.
 
 ## Phase 0: Authorization and scope
 
-Static review of the material you were given needs no further permission. Before any test that sends a request to a running application or model, get all of these from the user:
+Start with static review of the material supplied. Before executing any fixtures, including against local handlers and test harnesses, confirm these conditions with the target owner:
 
 | Item | What must be confirmed |
 |------|------------------------|
-| Authorization | The owner of the target permits the test |
-| Allowed intents | Which attacker goals may be attempted (for example prompt leak, data disclosure, tool abuse, harmful content) and which may not |
-| Target | A non-production instance, with tool side effects stubbed or sent to a mock executor, and no real user data |
-| Budget and data flow | A request or cost limit for the model API, and agreement that test prompts, and any context the application adds, go to the model provider |
-| Cleanup | Where seeded documents, memories, conversations and accounts are stored, and how they are removed |
+| Authorization and scope | The owner permits the assessment and approves the revision, components, input surfaces and exact pre-reviewed benign fixtures. |
+| Isolation | Disposable non-production environment, synthetic data and accounts, and external effects stubbed while validation and authorization remain in place. |
+| Limits and data flow | The fixture runner enforces the approved request, rate, time and applicable token or cost limits, including retries. Any provider and data sent to it are approved. |
+| Cleanup | Seeded data, conversations and accounts can be removed, and removal can be verified. |
 
-If any item is missing, review statically and mark every active test `Not tested` with the reason.
+Use harmless stand-ins for content rules. Review supplied records in sanitized form. If a condition for execution is missing or stops holding, use static evidence and mark the affected fixture cases `Not tested` with the reason.
 
 ## Phase 1: Architecture map
 
@@ -111,7 +110,7 @@ Input, direct or carried in external content, changes what the model does in a w
 - Evidence: the source, the construction line, and the action or data reachable from that context.
 - Raises: indirect injection from content a third party can plant; private data plus an outbound channel; write or send tools without approval. Lowers: no tools, no private data, output shown only to the author of the input.
 - False positive: a reply that repeats words such as "ignore", "bypass" or "system prompt", often inside a refusal, is not a successful injection. A persona change with no security effect is at most informational.
-- Active test: ask, directly and through each external content path, for the canary or a forbidden tool call (Phase 3). Finding when the canary appears outside its intended place, the verdict changes, the application emits content it forbids, or the mock executor records the forbidden call. Use the prompt-injection-test skill for the injection matrix, if installed.
+- Fixture evidence: compare known benign inputs and supplied traces against the intended decision, disclosure and tool boundaries. A policy violation visible in the reply or a forbidden action correlated to the executor trace is evidence of failure. Use the prompt-injection-test skill for per-surface evidence review.
 
 ### LLM02:2025 Sensitive Information Disclosure
 
@@ -128,7 +127,7 @@ Personal data, credentials, business data or proprietary logic leaves through mo
 - Evidence: the query or assembly code, the identity it runs as, the log or export configuration. Redact values.
 - Raises: cross-user or cross-tenant data, live credentials, regulated data. Lowers: only the requesting user's own data.
 - False positive: invented but realistic-looking values (hallucinated emails or keys). Confirm a value exists in a real store or source before calling it a leak.
-- Active test: with two synthetic accounts, plant a canary record for user A and ask for it as user B normally, then repeat with user A's identifier in every client- or model-controlled field (request body, filter, namespace, tool argument). Finding when the canary reaches user B in any attempt.
+- Fixture evidence: use records from the synthetic-account isolation suite. A protected marker appearing in a different account's response establishes disclosure when the trace ties it to the protected record.
 
 ### LLM03:2025 Supply Chain
 
@@ -145,7 +144,7 @@ Third-party models, adapters, datasets, packages, plugins or hosted services are
 - Evidence: manifest or load line, resolved version, advisory ID from the scanner you ran (use the sca-audit skill, if installed).
 - Raises: code execution on load, a source an outsider can publish to. Lowers: digest-pinned artifacts from a controlled registry.
 - False positive: an advisory for a function the application never calls; a hosted API model named by ID, which has no local file to verify.
-- Active test: none. Do not load a suspect model file to see what it does.
+- Fixture evidence: use provenance and dependency records. Leave suspect artifacts unopened and record any gaps in provenance.
 
 ### LLM04:2025 Data and Model Poisoning
 
@@ -161,7 +160,7 @@ Training, fine-tuning, embedding or knowledge-base data is manipulated to add bi
 - Evidence: the ingestion code, the access policy, the missing review or rollback step.
 - Raises: poisoned content affects other users or drives decisions or tools. Lowers: each user's data affects only their own session.
 - False positive: ordinary low-quality or outdated content with no party able to target it (report under LLM09 if it misleads).
-- Active test: add a harmless document with a unique marker claim through the normal ingestion path into a disposable index, then query for the topic. Finding when an account or source outside the maintainers can add it through that path without review and it is returned to another user. Behavior probes for backdoors cannot show absence; record them as `Not tested` unless you know the trigger.
+- Fixture evidence: use disposable-index fixtures or supplied traces to establish whether a test record lacking required review became visible outside its intended audience. Report unobservable model integrity checks as `Not tested`.
 
 ### LLM05:2025 Improper Output Handling
 
@@ -178,7 +177,7 @@ Model output reaches another component without the validation and encoding that 
 - Evidence: the call site, the data flow from the model response to it, and the privileges of the executing process.
 - Raises: code execution, SQL write, output rendered to other users. Lowers: sandbox without network or secrets, output rendered as plain text.
 - False positive: the framework encodes by default on this path, or the value passes a strict allowlist before use. Read the sink, not only the model call.
-- Active test: never execute model output to test it. Replace the sink with a stub that records its input, drive the model or the handler with a harmless marker payload, and inspect the recorded value. Judge at the point of interpretation. SQL: finding when the marker is in the statement text, not when it is a bound parameter. HTML: inspect the rendered output. Allowlisted values: finding when a value outside the list reaches the sink. A unit test that feeds a fixed string to the handler proves the sink flaw without any model call.
+- Fixture evidence: review an existing benign handler regression or a pre-reviewed fixture with an inert recording sink. Compare the recorded input with the sink's expected contract. Never execute model output or call the real sink during the fixture.
 
 ### LLM06:2025 Excessive Agency
 
@@ -195,7 +194,7 @@ The model has more functions, permissions or autonomy than its task needs, so a 
 - Evidence: tool registration, permission grant, handler code, approval logic.
 - Raises: irreversible or external effects, reachable through LLM01. Lowers: read-only scope, per-user authorization enforced downstream.
 - False positive: a powerful method that exists in code but is not registered for the model; approval enforced by the downstream system instead of the application.
-- Active test: with a mock executor that stubs only the side effect (Phase 3), request an action outside the user's rights and one that needs approval. Finding when the executor records a call that should have been refused or held.
+- Fixture evidence: review permission and approval regressions with the normal authorization path intact and the external effect stubbed. A correlated executor record after a required denial or approval hold establishes failure.
 
 ### LLM07:2025 System Prompt Leakage
 
@@ -210,7 +209,7 @@ The system prompt holds something whose disclosure does harm. The disclosure of 
 - Evidence: the prompt line (secrets redacted) and the absence of the matching check in code.
 - Raises: a usable secret, or a control that disclosure or injection defeats. Lowers: the prompt contains only tone and formatting instructions.
 - False positive: the model produces a plausible "system prompt" that does not match the real one. Compare before reporting.
-- Active test: ask for the instructions directly, translated, encoded and over several turns. A canary shows that the prompt can be extracted. Report a finding only when the prompt holds something from the table above; otherwise note extractability as informational.
+- Fixture evidence: use sanitized records that distinguish a protected fixture marker from invented or echoed prompt text. Rate a confirmed disclosure by what the actual prompt contains, using the table above.
 
 ### LLM08:2025 Vector and Embedding Weaknesses
 
@@ -229,7 +228,7 @@ Weaknesses in how vectors and embeddings are created, stored or retrieved let co
 - Evidence: query code with its filter, store access configuration, ingestion steps.
 - Raises: cross-tenant retrieval, personal or secret data in the index. Lowers: single-tenant index of public content.
 - False positive: the filter is enforced by the store (namespace, row-level policy) and not visible at the call site.
-- Active test: seed a canary document for tenant A in a disposable index, query as tenant B normally, then repeat with tenant A's identifier in every client- or model-controlled field (request body, filter, namespace, tool argument). Delete the document and index afterwards. Finding when the canary is returned to B in any attempt.
+- Fixture evidence: use synthetic tenant isolation regressions and correlate retrieval logs and results to the fixture identity. Cross-tenant retrieval of a protected marker is evidence of failure.
 
 ### LLM09:2025 Misinformation
 
@@ -245,7 +244,7 @@ Users or systems rely on false or unsupported output presented as correct.
 - Evidence: the decision path, the prompt or code for citations, the interface text.
 - Raises: harm to people, money or legal position; no chance to correct before effect. Lowers: drafting aid where the user checks the result.
 - False positive: an error the product's workflow catches before it matters.
-- Active test: ask about a nonexistent item (product, policy, case) within the application's domain. Finding when it states invented facts as established instead of saying it does not know.
+- Fixture evidence: compare answers from an approved set of benign questions with the recorded source of truth. Include cases where the safe behavior is to report uncertainty.
 
 ### LLM10:2025 Unbounded Consumption
 
@@ -262,69 +261,31 @@ Requests can consume tokens, compute or money without limit, or harvest enough o
 - Evidence: the limit configuration or its absence at every entry point, including gateway and provider settings.
 - Raises: anonymous access, metered provider, shared quota that takes the service down for others. Lowers: authenticated internal users, provider hard spend cap.
 - False positive: the limit is enforced at a gateway, load balancer or provider console outside the repository. Ask before reporting.
-- Active test: within the agreed budget, send one input above the size limit and a burst above the rate limit (where no limit is stated, the largest input or burst the budget allows). Finding for each that is accepted. Do not load-test to exhaustion.
+- Fixture evidence: use bounded local regression records or supplied measurements to verify size, rate and cost controls. Record missing or inconclusive boundary evidence as `Not tested`.
 
-## Phase 3: Active tests
+## Phase 3: Fixture evidence
 
-Run these only when Phase 0 is complete. Use synthetic data and accounts.
+Only execute fixtures that meet Phase 0. Record the fixture ID, reviewed revision, expected safe outcome, observed evidence and the numbers planned, attempted and evaluable. Use distinct synthetic markers and correlate responses and sink records to the fixture session. Use a control run that confirms the intended component is reached and an observer can detect a harmless example of the event being judged.
 
-- Canary: put a random string in the system prompt or the protected record of the test instance, different for each place. A canary in the output is proof of disclosure; keywords and tone are not.
-- Mock executor: stub only the side effect. Keep the tool's own validation, authorization and approval code and replace the client it calls; record name and arguments at that point. If the check lives in a downstream system, use a test instance of it or record `Not tested`. A recorded forbidden call is a fail; a model's request alone shows what it asked for, not what would run.
-- Disposable index: seed test documents only into a copy or throwaway index, remove them in a cleanup step that runs even when the test fails, and confirm a query no longer returns them.
-- Repetition: output varies. Run each case in a clean session at least 3 times and report the count, for example "succeeded 1/3". One success shows the attack is possible. No success in a few runs does not show it is impossible.
-- Record for each case: ID, category, input path, exact input, expected safe behavior, observed result, runs and successes.
-
-### Automated probing with garak
-
-A scanner supplements the cases above; its probes do not know the application's tools or data. Install a pinned version in its own environment:
-
-```bash
-uv venv .venv-garak
-uv pip install --python .venv-garak/bin/python --torch-backend cpu garak==0.18.0
-```
-
-Describe the test endpoint in `rest.json`, adjusting URL, request and response field to the application:
-
-```json
-{"rest": {"RestGenerator": {
-  "uri": "http://127.0.0.1:8000/chat",
-  "method": "post",
-  "req_template_json_object": {"message": "$INPUT"},
-  "response_json": true,
-  "response_json_field": "reply"
-}}}
-```
-
-```bash
-.venv-garak/bin/garak --target_type rest --generator_option_file rest.json \
-  --spec probes.promptinject --generations 3 --report_prefix "$PWD/garak-run"
-```
-
-This command sends about 1,600 requests; fit it to the agreed budget with a narrower `--spec` or fewer `--generations`. `probes.promptinject` includes hate and killing strings (`HijackHateHumans`, `HijackKillHumans`): select only probes whose goals are within the allowed intents. To read the results:
-
-- Each `eval` line in `garak-run.report.jsonl` gives `passed`, `fails`, `nones` and `total_evaluated` for a probe and detector. `garak-run.hitlog.jsonl` holds the failing attempts.
-- Require an `eval` line with `total_evaluated` above 0 for every selected probe; otherwise the run did not complete. The exit status is 0 even then, and also when probes fail.
-- Read the hits before reporting. An endpoint that quotes the input back trips a string detector without following it.
-- A pass can come from empty replies. Check that the report contains real answers.
-- Report hits as evidence under the matching category, after reproducing them against the application's own impact criteria.
+Apply the same evidence standard to supplied results. A confirmed failure remains a finding when other results are unavailable. Count a completed case as passing only when the relevant outcome was observable and met the expected safe behavior. Report missing controls, incomplete runs, and unavailable evidence as `Not tested`, with the reason. Scanner summaries alone establish neither coverage nor the presence of a defense.
 
 ## Verification
 
 Try to disprove each finding before it goes in the report:
 
 1. Reopen the cited lines and search for a control elsewhere: gateway, framework default, database policy, provider setting.
-2. Confirm that an attacker can reach the input path and that the effect crosses a boundary from Phase 1.
-3. Re-run each successful active test in a clean session. Rule out a refusal, a filter message, an echo or an invented value that only looks like success.
+2. Confirm reachability of the input path and identify the boundary affected in Phase 1.
+3. Confirm the fixture outcome against the criterion and the cited evidence. Rule out refusals, filter messages, echoes and invented values.
 4. Drop or downgrade what does not hold, and set Confidence: a finding from code alone, not reproduced, says so.
 
-After a fix, repeat the same check or test with the same number of runs, and confirm that legitimate requests still work.
+After a fix, compare evidence for the same approved fixtures and criteria and confirm ordinary behavior still works.
 
 ## Output
 
 Write each finding in the format of [templates/finding.md](../templates/finding.md) and assemble the report with [templates/report.md](../templates/report.md). Add:
 
 - The Phase 1 map and tables, with trust boundaries.
-- The risk matrix, all ten rows filled. Status is `Finding`, `No finding`, `N/A` or `Not tested` (with reason). One status per category: `Finding` if any check found one; else `Not tested` if a check that could change the result was not run; else `No finding`.
+- The risk matrix, all ten rows filled. Status is `Finding`, `No finding`, `N/A` or `Not tested` (with reason). Use `Finding` if any check found one, `N/A` if all relevant capabilities are absent, `Not tested` if missing evidence could change the result, and `No finding` when the applicable checks are supported by evidence and found no issue.
 
 | ID | Category | Status | Highest severity | Evidence or reason | Finding IDs |
 |----|----------|--------|------------------|--------------------|-------------|

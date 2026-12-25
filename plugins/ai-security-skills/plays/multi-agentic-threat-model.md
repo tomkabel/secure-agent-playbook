@@ -108,7 +108,7 @@ A non-zero exit means the scan did not complete: record `Not tested` with the er
 |--------|---------|-----------------|----------|
 | Data Poisoning; Compromised RAG Pipelines | Ingestion sources and write paths to indexes and memory | A less trusted party can add content that another user's or a more privileged agent reads as context | Ingestion code, index access rules |
 | Data Tampering | Write rights and transport on stores and queues | An agent or network peer can change records that others trust, with no integrity check or author field | Schema, connection config |
-| Data Exfiltration | Query scope of each agent's data credential, and its outbound paths | An agent can read more rows or collections than its task needs and can send data out | Grants, egress rules |
+| Data Exfiltration | Data available to each agent, outbound destinations, and recipient authorization | Sensitive data can reach a destination or recipient without authorization, even if the initial read was authorized | Source classification, caller and recipient policy, sink and egress rules |
 | Context leakage between users or agents (added) | Keys used to store and fetch memory, cache and history | The key or filter omits the user or tenant, or a sub-agent receives the full parent context without need | Query code file:line |
 | Denial of Service on Data Infrastructure (store shared with untrusted load only) | Query, write and connection limits | One party can exhaust the store that agents depend on | Store and client config |
 

@@ -16,17 +16,17 @@ Read [plays/mcp-server-review.md](../../plays/mcp-server-review.md) first and fo
 - **Severity**: Use the scale in [templates/finding.md](../../templates/finding.md). Rate what an attacker can reach in this deployment, not the weakness class. State the assumption when the context is unknown.
 - **Disprove**: Before you report a finding, reopen the cited lines and look for an existing control, an unreachable path or test-only code. Drop or downgrade what does not hold.
 - **Not checked**: End with the files, checks and tests you skipped, and why. After a fix, repeat the check that found the issue.
-- **Third-party servers**: Do not install or start the server under review without the user's approval.
+- **Target evidence**: Use source, configuration and supplied captures for the review. Mark unavailable runtime evidence `Not tested`.
 
 ## Steps
 
-1. **Transport, authentication and authorization**: authentication, per-caller authorization, token and OAuth proxy handling, TLS, Origin validation, bind address, CORS, protocol-revision checks.
+1. **Transport, authentication and authorization**: authentication, per-caller operation and object authorization, token and OAuth proxy handling, TLS, Origin validation, bind address, CORS, protocol-revision checks.
 2. **Tool permissions**: claimed versus actual capability, from source.
 3. **Tool metadata**: text that steers the model beyond the tool's stated purpose is a finding (ordinary usage guidance is not); record whether the client pins or re-approves changed definitions.
 4. **Input validation**: command, path, SQL, SSRF and template injection in tool parameters, resource URIs and prompt arguments.
 5. **Data exposure**: resources, outputs, errors, logs and elicitation.
 6. **Scope and sandboxing**: file system, network, process rights, limits.
-7. **Supply chain**: source, pinning, updates, and `osv-scanner scan source -r <dir>` with the play's fallback.
+7. **Supply chain**: source, pinning, updates, and existing dependency scan evidence matched to the reviewed revision.
 8. **Client configuration**: launch and helper commands, secrets and variable expansion, auto-approved tools.
 9. **Verify**: confirm each finding in the handler source or client config.
 
