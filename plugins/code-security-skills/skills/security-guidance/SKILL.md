@@ -1,6 +1,6 @@
 ---
 name: security-guidance
-description: Security-first development guidance based on OWASP ASVS (Application Security Verification Standard). Use this skill automatically when planning or implementing any code that touches user input, authentication, data persistence, network communication, file I/O, cryptography, or access control. This skill ensures all generated code adheres to industry-standard security practices with explicit references to applied guidance. For reviewing existing code use code-review-security. Not needed for changes with no security effect, such as styling, copy or tests.
+description: Looks up the OWASP ASVS 5.0 requirements that apply to a named security feature while you implement it, and cites them by ID. Use when asked which requirements or rules apply to login, sessions, permissions, tokens, OAuth, cryptography, file upload or handling untrusted input. For writing that code to FIASSE use securability-engineering; for a spec or PRD use prd-securability-enhancement. Not for reviews of existing code (code-review-security), general security questions or changes with no security effect.
 license: CC-BY-4.0
 ---
 

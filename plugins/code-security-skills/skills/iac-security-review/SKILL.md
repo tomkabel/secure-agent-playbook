@@ -1,6 +1,6 @@
 ---
 name: iac-security-review
-description: Security review of Infrastructure-as-Code (Terraform, Kubernetes, CloudFormation). Use when reviewing IaC files for misconfigurations, overpermissioning, exposed resources, missing encryption, secrets in code, and supply chain risks. Covers CIS benchmarks and cloud security best practices.
+description: Reviews Terraform/OpenTofu, Kubernetes, Helm and CloudFormation definitions with a scanner pass and manual checks, and reports misconfigurations with corrected code. Use when asked to check .tf files, manifests, charts or templates for public exposure, broad IAM permissions, missing encryption or embedded secrets, before deploying infrastructure changes, or when auditing Helm charts and Kubernetes manifests. Not for application source code (code-review-security).
 license: CC-BY-4.0
 ---
 
