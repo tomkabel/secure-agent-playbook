@@ -39,7 +39,7 @@ The following OWASP standards are referenced throughout this project:
 | [OWASP WSTG](https://owasp.org/www-project-web-security-testing-guide/) | CC BY-SA 4.0 | Testing methodology references |
 | [OWASP MASVS v2.1.0](https://github.com/OWASP/masvs) | CC BY-SA 4.0 | Mobile control files in `plugins/code-security-skills/data/masvs/` (mobile code review) |
 | [OWASP MASTG](https://github.com/OWASP/mastg) | CC BY-SA 4.0 | Per-test recipes in `plugins/code-security-skills/data/mastg/` (mobile code review) |
-| [OWASP AISVS](https://github.com/OWASP/AISVS) | CC BY-SA 4.0 | AI security verification play; section files in `data/aisvs/` |
+| [OWASP AISVS](https://github.com/OWASP/AISVS) | CC BY-SA 4.0 | Version 1.01, commit `3ae3af45c363467b8ad823ef79219236e67ca22f`, split into section files with added frontmatter: `data/aisvs/` and `plugins/ai-security-skills/data/aisvs/`; AI security verification play |
 | [OWASP FIASSE v1.0.4](https://github.com/OWASP/FIASSE/blob/v1.0.4/docs/securable_framework.md) | CC BY-SA 4.0 | Code attribute and securable principle references (see also `plugins/code-security-skills/data/fiasse/`) |
 
 ## SecCodePrompts
