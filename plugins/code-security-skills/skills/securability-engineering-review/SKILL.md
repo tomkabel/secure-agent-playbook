@@ -38,6 +38,8 @@ Three parts in this order, then "Not checked".
 ### Part 1: SSEM score summary
 
 - Project name, date, scope and paths read
+- Context and assumptions
+- Tools run: command and result, or `tool not run` with the reason
 - Overall score, grade, number of pillars and attributes covered, one-line assessment
 - One table per pillar (Maintainability: Analyzability, Modifiability, Testability, Observability; Trustworthiness: Confidentiality, Accountability, Authenticity; Reliability: Availability, Integrity, Resilience), with columns attribute, score or `N/A, not inspected`, assessment with evidence
 - Pillar score, grade, attributes covered, key point
@@ -54,6 +56,8 @@ Per pillar: **Strengths** and **Weaknesses** (file:line, pattern tag, impact), t
    - Solution: [actionable steps]
    - Expected Improvement: +[X.X] points on [attribute]
 ```
+
+After the pillars, **Dependency stewardship**: the weaknesses from the play's dependency table with their evidence.
 
 ### Part 3: Security findings
 

@@ -1,6 +1,6 @@
 # Play: Securable Code Analysis (FIASSE v1.0.4 / SSEM)
 
-Score how well code supports the ten SSEM attributes of FIASSE v1.0.4, with evidence for every score and a prioritised set of changes. It is not a vulnerability review; for that use the `code-review-security` skill.
+Score how well code supports the ten SSEM attributes of FIASSE v1.0.4, with evidence for every score and a prioritized set of changes. It is not a vulnerability review; for that use the `code-review-security` skill.
 
 Contents: [Trigger conditions](#trigger-conditions) · [Inputs](#inputs) · [Scoring](#scoring) · [Procedure](#procedure) · [Verification](#verification) · [Output](#output) · [References](#references)
 
@@ -52,6 +52,8 @@ An attribute is `N/A, not inspected` when you did not read the code that would s
 | 6.0-6.9 | Fair |
 | below 6.0 | Poor |
 
+Round a score to one decimal before grading it.
+
 ### Recommendation priority
 
 Priority says how much a change moves the scores. It is not severity.
@@ -87,41 +89,43 @@ Open the files, trace flows from each boundary and sample the tests. Score what 
 
 Run these optional tools when they are available. Record the command and result, or `tool not run` with the reason.
 
-- Dependencies: `osv-scanner scan source -L <lockfile>`
-- Complexity and analyzability: the project's own linter with its own configuration
+- Dependencies: `osv-scanner scan source --config="$(mktemp)" -L <lockfile>`. The empty configuration stops an `osv-scanner.toml` in the repository from hiding advisories. Package names and versions are sent to OSV.dev.
+- Complexity, size and duplication: the project's own linter with its own configuration, only for a repository the user says is trusted, because configuration and plugins can execute code. Otherwise record `tool not run: untrusted configuration`.
 
 ### 4. Score each attribute
 
 | Attribute (FIASSE v1.0.4) | Look at | It is a weakness when | Evidence to record |
 |---|---|---|---|
-| Analyzability (S3.2.1.1) | Unit size, branching, naming, structure | A security decision cannot be followed without tracing hidden state or several concerns mixed in one unit | file:line, linter output |
-| Modifiability (S3.2.1.2) | Coupling, shared mutable state, where auth, crypto and validation live, configuration | One security rule must be changed in several places, or import-time globals bind the implementation | The duplicated or coupled sites |
-| Testability (S3.2.1.3) | Injection points; tests of boundary and security paths | A security control cannot be exercised without real infrastructure or editing the code, or has no failure-case test | Test file, or the search that found none |
-| Observability (S3.2.1.4) | Logs, metrics and health signals built into the code | A failure path emits nothing, or operators depend on external probes to see state | The silent path, file:line |
-| Confidentiality (S3.2.2.1) | Secrets, sensitive data in logs, errors and responses, access scope, encryption in transit and at rest | Data reaches a party or store that does not need it | The data flow, source to sink |
+| Analyzability (S3.2.1.1) | Volume, duplication, unit size and complexity, component balance, naming | The cause of a behavior cannot be located without untangling oversized, duplicated or mixed-concern units, in any code (security decisions first) | file:line, linter output |
+| Modifiability (S3.2.1.2) | Duplication, coupling, shared mutable state, where auth, crypto and validation live, configuration | A change to one rule or behavior must be made in several places, or coupling or shared state makes it cascade | The duplicated or coupled sites |
+| Testability (S3.2.1.3) | Injection points; tests of behavior, boundary and security paths | A unit cannot be tested without editing it or standing up real infrastructure, or a boundary or security control has no failure-case test | Test file, or the search that found none |
+| Observability (S3.2.1.4) | Logs, metrics and health signals built into the code; UI and operator feedback | A failure path emits nothing, state is visible only to external probes, or a user or operator gets no meaningful feedback at a decision point | The silent path, file:line |
+| Confidentiality (S3.2.2.1) | Secrets, sensitive data in logs, errors and responses, access scope, encryption in transit and at rest | Data reaches a party or store that does not need it, or is stored or sent without protection against unauthorized reading | The data flow, source to sink |
 | Accountability (S3.2.2.2) | Records of auth events, authorization decisions and state changes | An action cannot be traced to actor, target, time and outcome | A log statement, or the action that has none |
-| Authenticity (S3.2.2.3) | Authentication, token and session verification, service-to-service identity | An identity or token is accepted without verification, or algorithm, issuer or audience is not pinned | The verification call and its options |
+| Authenticity (S3.2.2.3) | Authentication, token and session verification, service-to-service identity, message signatures, handling of failed logins | An identity or token is accepted without verification, algorithm, issuer or audience is not pinned, a message or artifact is trusted without origin verification, or repeated authentication failures are neither limited nor tracked | The verification call and its options |
 | Availability (S3.2.3.1) | Size limits, timeouts, pools, rate limits, concurrency | Input or a slow dependency can consume a resource without bound | The call or read with no limit |
-| Integrity (S3.2.3.2) | Input handling at boundaries (S4.4.1), query construction, fields taken from requests (S4.4.1.1), origin of server-owned state (S4.4.1.2) | Client input sets state the server owns, or reaches an interpreter unparameterised | The path from input to sink |
-| Resilience (S3.2.3.3) | Exception handling, resource disposal, behaviour when a dependency fails | An error is swallowed, leaks internals, leaves partial state or fails open | The handler, file:line |
+| Integrity (S3.2.3.2) | Input handling at boundaries (S4.4.1), query construction, fields taken from requests (S4.4.1.1), origin of server-owned state (S4.4.1.2), transactions and concurrency, protection of code, configuration and stored or downloaded data | Client input sets state the server owns or reaches an interpreter unparameterized, data can be lost or corrupted (partial writes, races), or code, configuration or stored data can be altered without detection | The path from input to sink, or the unguarded write |
+| Resilience (S3.2.3.3) | Exception handling, resource disposal, behavior when a dependency fails | An error is swallowed, leaks internals, leaves partial state or fails open | The handler, file:line |
 
 Measurement ideas per attribute are in `data/fiasse/SA.*.md` (Appendix A).
 
 ### 5. Tag the weaknesses
 
-Name the principle each weakness violates, using the [pattern tags](../references/securability-patterns.md).
+Name the principle each weakness violates. Use a [pattern tag](../references/securability-patterns.md) where one matches; otherwise cite the FIASSE section.
 
-### 6. Apply the Four Question Framework (FIASSE v1.0.4 S4.2.1)
+### 6. Apply threat awareness (FIASSE v1.0.4 S4.2, S4.2.1)
 
-For each HIGH recommendation, write one line that answers "what can go wrong?" and "what are we going to do about it?". When several weaknesses share a root cause, recommend the architectural fix instead of line patches.
+For each HIGH recommendation, write one line answering two of the Four Question Framework questions: "what can go wrong?" and "what are we going to do about it?". When several weaknesses share a root cause, recommend the architectural fix instead of line patches.
 
 ### 7. Assess dependency stewardship (FIASSE v1.0.4 S4.5, S4.6)
 
 | Look at | It is a weakness when | Evidence |
 |---|---|---|
-| Manifest and lockfile | Versions are unpinned or no lockfile is committed | File and line |
+| Manifest and lockfile | No lockfile is committed, or a manifest without a lockfile has unpinned versions | File and line |
 | `osv-scanner` result | A direct or transitive dependency has a known advisory | Advisory ID and version |
-| Release and maintainer activity, when you can check it | The package is archived or advisories stay unfixed | Source and date checked |
+| Source and integrity | A package comes from an untrusted registry or is installed without checksum or signature verification | Registry configuration, lockfile hashes |
+| Coupling and isolation | The dependency cannot be replaced or mocked in tests without editing its callers | The import and call sites |
+| Maintenance and failure | The package is archived or stalled or leaves advisories unfixed, or a security function or the service depends on it with no fallback or replacement path | Source and date checked, failure handling at call sites |
 | Reason for inclusion | A non-trivial dependency duplicates the standard library or has no evident use | The import sites |
 
 ### 8. Separate the attackable weaknesses
