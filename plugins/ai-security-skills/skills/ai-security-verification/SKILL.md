@@ -1,6 +1,6 @@
 ---
 name: ai-security-verification
-description: Verifies an AI application, model pipeline or agent system requirement by requirement against OWASP AISVS 1.01 at level 1, 2 or 3, with a status and evidence for each. Use when asked for an AISVS check or an AI security requirements checklist, or when a customer, auditor or assessor asks which AI security, privacy or human-oversight controls a system meets before release. Does not certify compliance. For a risk review against the LLM Top 10 use llm-risk-assess.
+description: Load before opening files or answering when someone needs proof or a checklist of the controls an AI or ML system has, such as an AISVS check, a customer or auditor questionnaire on how the AI handles data, models, access and human oversight, or release sign-off requirement by requirement, even if AISVS is not named. Verifies against OWASP AISVS 1.01 at level 1, 2 or 3 with evidence; does not certify compliance. For a risk review of an LLM app use llm-risk-assess.
 license: CC-BY-4.0
 ---
 
