@@ -1,6 +1,6 @@
 ---
 name: mobile-code-review
-description: Security-focused review of native Android and iOS mobile app source code against OWASP MASVS v2.1.0. Use when reviewing mobile codebases, mobile PR diffs, or auditing a mobile module.
+description: Reviews native Android (Java, Kotlin) and iOS (Swift, Objective-C) source code against OWASP MASVS v2.1.0 and reports findings plus the tests that need a device. Use when asked whether a mobile app, module or pull request is safe to ship, or about on-device data storage, network and certificate handling, biometrics, deep links, WebViews or app permissions. Cross-platform apps get partial coverage. Not for built APK or IPA files without source, or for backend APIs (api-security-review).
 license: CC-BY-4.0
 ---
  

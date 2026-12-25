@@ -1,6 +1,6 @@
 ---
 name: secrets-scan
-description: Detect hardcoded credentials, API keys, tokens, and secrets in source code and configuration files. Use when reviewing code for leaked secrets before commit/merge, auditing a repository for credential exposure, or setting up secret detection.
+description: Finds hardcoded passwords, API keys, tokens and private keys in files and git history without printing them, and reports each with rotation actions. Use when asked to check that nothing secret gets committed or published, when a key or .env file may have leaked, to audit a repository's history for credentials, or to set up secret detection such as a pre-commit hook. For a general code review use code-review-security.
 license: CC-BY-4.0
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: sca-audit
-description: Scan project dependencies for known vulnerabilities (CVEs). Use when reviewing dependency files (package.json, requirements.txt, go.mod, pom.xml, Gemfile, Cargo.toml, etc.), triaging Dependabot/Renovate alerts, or performing pre-deployment security checks.
+description: Scans project dependencies for known vulnerabilities (CVEs) and malicious releases, checks whether the code can reach them, and gives fixed versions. Use when asked whether third-party packages or libraries are safe to ship, to check package.json, requirements.txt, go.mod, pom.xml, Gemfile, Cargo.toml or lockfiles, to triage Dependabot or Renovate alerts, or after news of a vulnerable or compromised package. Not for flaws in the project's own code (code-review-security).
 license: CC-BY-4.0
 ---
 
