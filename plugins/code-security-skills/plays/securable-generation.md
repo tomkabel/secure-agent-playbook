@@ -1,31 +1,81 @@
-# Securable Generation — Full Loop Play
+# Securable Generation: Full Loop Play
 
-## Intent
+Deliver code from a feature request through five dependent steps: enhance the requirements, generate, review, enhance, re-review. It runs only in Full Loop Mode (`--full-loop`, "end-to-end securable" or an explicit reference to this play); otherwise `securability-engineering` generates in one pass.
 
-End-to-end securable code delivery loop: **PRD-enhance → generate → review → enhance → report**.
+Contents: [Trigger conditions](#trigger-conditions) · [Inputs](#inputs) · [Procedure](#procedure) · [Verification](#verification) · [Output](#output) · [References](#references)
 
-When activated (via `--full-loop`, "end-to-end securable", or an explicit reference), this play chains together three skills so a single user intent produces (1) a securability-enhanced requirements artifact, (2) generated code that satisfies those requirements, and (3) an SSEM scorecard validating the output.
+## Trigger conditions
 
-In **Default Mode**, the `securability-engineering` skill alone handles single-shot code generation. This play is **only** for the opt-in full-loop flow.
+- The user passes `--full-loop`, asks for "end-to-end securable" or a "full securability loop", or names this play
+
+## Inputs
+
+- Feature text or spec
+- Language and framework
+- Data sensitivity and exposure (internet-facing, internal, local)
+- Target paths the code may create or change
+- ASVS level, if the user has a preference (default 2)
+
+Ask for what is missing. If nobody can answer, state the assumption and carry it into the report.
 
 ## Procedure
 
-Requires the sibling skills `prd-securability-enhancement` and `securability-engineering-review`. If either is missing, stop and say so.
+The loop needs the skills `prd-securability-enhancement` and `securability-engineering-review`. Before step 1, check that both are installed. If either is missing, name it and stop. Do not imitate its output, the SSEM scorecard in particular.
 
-1. **PRD enhancement**: run `prd-securability-enhancement` on the feature or spec. Keep the coverage matrix.
-2. **Generation**: run `securability-engineering` in Default Mode with the enhanced PRD as input.
-3. **Review**: run `securability-engineering-review` on the generated code. Record the findings and the score.
-4. **Enhancement pass**: fix the findings, at most one pass unless the user asks for more.
-5. **Re-review**: run step 3 again on the changed code. A finding is closed only if this run no longer reports it.
-6. **Report**: emit the output below. List every finding that is still open.
+### 1. Enhance the requirements
+
+- **Input**: feature text and the other inputs
+- **Do**: run `prd-securability-enhancement`
+- **Output**: enhanced requirements with ASVS level and coverage matrix
+- **Exit**: every feature has testable acceptance criteria and open questions are listed
+
+### 2. Generate
+
+- **Input**: the enhanced requirements
+- **Do**: run `securability-engineering` in Default Mode
+- **Output**: code and its Securability Notes
+- **Exit**: the project's tests and linter have run, or are listed as not run
+
+### 3. Review
+
+- **Input**: the code from step 2
+- **Do**: run `securability-engineering-review` on the target paths
+- **Output**: SSEM scores, recommendations and security findings
+- **Exit**: each attribute has a score or `N/A, not inspected`
+
+### 4. Enhance
+
+- **Input**: the recommendations and security findings
+- **Do**: fix security findings first, then HIGH recommendations
+- **Output**: the diff
+- **Exit**: each security finding and HIGH recommendation is changed, or listed as open with the reason
+
+### 5. Re-review
+
+- **Input**: the diff and the step 3 report
+- **Do**: run `securability-engineering-review` again on what changed, re-scoring only the changed attributes
+- **Output**: before and after scores and the state of each item
+- **Exit**: the loop ends. Run one more enhance and re-review pass only if the user asks
+
+## Verification
+
+- Close a finding only when the check that found it no longer reports it.
+- Run the acceptance criteria from step 1 as tests where possible; list each one not run.
+- A score that fell after step 4 is a regression: report it, do not average it away.
 
 ## Output
 
-One markdown document with these sections: Requirements (enhanced PRD), Generated Code, Review Before and After, Remediation Diff, Open Findings, Not Checked.
+One Markdown document with these sections:
+
+1. **Enhanced Requirements**: the step 1 result
+2. **Final Code**: the code after step 4, with its Securability Notes
+3. **SSEM Scorecard**: before and after scores
+4. **Remediation Diff**: the step 4 diff
+5. **Open Findings**: findings and HIGH recommendations still open, with reasons
+6. **Not Checked**: tests, tools, criteria and assumptions that were not verified
 
 ## References
 
-- Triggering skill: [`plugins/code-security-skills/skills/securability-engineering/SKILL.md`](../skills/securability-engineering/SKILL.md)
-- Dependent skills: `prd-securability-enhancement`, `securability-engineering-review`
-- FIASSE v1.0.4: `data/fiasse/` (foundational principles + SSEM attributes)
-- OWASP ASVS v5.0: `data/asvs/`
+- Skills: `securability-engineering`, `prd-securability-enhancement`, `securability-engineering-review`
+- `data/fiasse/` (FIASSE v1.0.4 principles and SSEM attributes)
+- `data/asvs/` (OWASP ASVS 5.0)
