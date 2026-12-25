@@ -43,7 +43,7 @@ For each input path to the agent, assess injection risk:
 | Retrieved documents (RAG) | High | Indirect prompt injection via poisoned documents |
 | Environment variables | Low | Supply chain / config injection |
 
-For each HIGH risk path, check:
+For every path that carries text the operator did not write, including user messages, check:
 - Is the input sanitized or validated before the agent processes it?
 - Can the input cause the agent to invoke tools it shouldn't?
 - Can the input override system prompt instructions?
