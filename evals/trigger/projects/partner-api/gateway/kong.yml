@@ -1,0 +1,10 @@
+_format_version: "3.0"
+services:
+  - name: partner-api
+    url: http://api.internal.example:3000
+    routes:
+      - name: all
+        paths: ["/"]
+    plugins:
+      - name: cors
+        config: {origins: ["*"], credentials: true}

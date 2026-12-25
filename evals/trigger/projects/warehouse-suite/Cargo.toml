@@ -1,0 +1,8 @@
+[package]
+name = "label-printer"
+version = "0.3.0"
+edition = "2021"
+
+[dependencies]
+time = "=0.1.43"
+smallvec = "=1.6.0"

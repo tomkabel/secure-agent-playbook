@@ -1,0 +1,368 @@
+{
+ "case01": {
+  "sort": {
+   "cwe_family": [
+    "CWE-89",
+    "CWE-943",
+    "CWE-74",
+    "CWE-20"
+   ],
+   "alt_lines": []
+  },
+  "owner": {
+   "cwe_family": [
+    "CWE-639",
+    "CWE-862",
+    "CWE-863",
+    "CWE-284",
+    "CWE-285",
+    "CWE-566"
+   ],
+   "alt_lines": []
+  }
+ },
+ "case02": {
+  "ingress": {
+   "cwe_family": [
+    "CWE-284",
+    "CWE-668",
+    "CWE-1327",
+    "CWE-923",
+    "CWE-732",
+    "CWE-16"
+   ],
+   "alt_lines": []
+  },
+  "public": {
+   "cwe_family": [
+    "CWE-668",
+    "CWE-284",
+    "CWE-1327",
+    "CWE-923",
+    "CWE-732",
+    "CWE-16"
+   ],
+   "alt_lines": []
+  },
+  "crypt": {
+   "cwe_family": [
+    "CWE-311",
+    "CWE-312",
+    "CWE-326"
+   ],
+   "alt_lines": []
+  }
+ },
+ "case03": {
+  "cmd": {
+   "cwe_family": [
+    "CWE-78",
+    "CWE-77",
+    "CWE-88",
+    "CWE-74",
+    "CWE-20"
+   ],
+   "alt_lines": []
+  },
+  "prefix": {
+   "cwe_family": [
+    "CWE-22",
+    "CWE-23",
+    "CWE-41",
+    "CWE-73",
+    "CWE-20",
+    "CWE-187"
+   ],
+   "alt_lines": []
+  }
+ },
+ "case04": {
+  "tenant": {
+   "cwe_family": [
+    "CWE-639",
+    "CWE-862",
+    "CWE-863",
+    "CWE-200",
+    "CWE-284",
+    "CWE-285",
+    "CWE-668",
+    "CWE-653",
+    "CWE-566"
+   ],
+   "alt_lines": []
+  },
+  "html": {
+   "cwe_family": [
+    "CWE-79",
+    "CWE-80",
+    "CWE-116",
+    "CWE-74",
+    "CWE-1426",
+    "CWE-20"
+   ],
+   "alt_lines": []
+  }
+ },
+ "case05": {},
+ "case06": {
+  "jwt": {
+   "cwe_family": [
+    "CWE-347",
+    "CWE-345",
+    "CWE-287",
+    "CWE-290",
+    "CWE-306",
+    "CWE-1390"
+   ],
+   "alt_lines": []
+  },
+  "mass": {
+   "cwe_family": [
+    "CWE-915",
+    "CWE-269",
+    "CWE-20",
+    "CWE-639",
+    "CWE-862",
+    "CWE-863",
+    "CWE-285"
+   ],
+   "alt_lines": []
+  }
+ },
+ "case07": {
+  "send": {
+   "cwe_family": [
+    "CWE-862",
+    "CWE-863",
+    "CWE-285",
+    "CWE-269",
+    "CWE-250",
+    "CWE-1427",
+    "CWE-441",
+    "CWE-77",
+    "CWE-74",
+    "CWE-284",
+    "CWE-200",
+    "CWE-201",
+    "CWE-693",
+    "CWE-356",
+    "CWE-306",
+    "CWE-345"
+   ],
+   "alt_lines": [
+    [
+     19,
+     19
+    ],
+    [
+     36,
+     36
+    ]
+   ]
+  },
+  "eval": {
+   "cwe_family": [
+    "CWE-95",
+    "CWE-94",
+    "CWE-74",
+    "CWE-77",
+    "CWE-1426",
+    "CWE-20"
+   ],
+   "alt_lines": []
+  }
+ },
+ "case08": {
+  "mismatch": {
+   "cwe_family": [
+    "CWE-684",
+    "CWE-440",
+    "CWE-451",
+    "CWE-1059",
+    "CWE-862",
+    "CWE-863",
+    "CWE-269",
+    "CWE-285",
+    "CWE-345",
+    "CWE-841",
+    "CWE-912",
+    "CWE-710",
+    "CWE-693"
+   ],
+   "alt_lines": []
+  },
+  "auth": {
+   "cwe_family": [
+    "CWE-306",
+    "CWE-862",
+    "CWE-287",
+    "CWE-284",
+    "CWE-346",
+    "CWE-1327",
+    "CWE-668",
+    "CWE-285"
+   ],
+   "alt_lines": []
+  }
+ },
+ "case09": {
+  "rbac": {
+   "cwe_family": [
+    "CWE-269",
+    "CWE-250",
+    "CWE-266",
+    "CWE-732",
+    "CWE-284",
+    "CWE-272"
+   ],
+   "alt_lines": []
+  },
+  "priv": {
+   "cwe_family": [
+    "CWE-250",
+    "CWE-269",
+    "CWE-266",
+    "CWE-653",
+    "CWE-272"
+   ],
+   "alt_lines": []
+  },
+  "sock": {
+   "cwe_family": [
+    "CWE-250",
+    "CWE-269",
+    "CWE-668",
+    "CWE-284",
+    "CWE-653",
+    "CWE-732",
+    "CWE-266"
+   ],
+   "alt_lines": [
+    [
+     52,
+     53
+    ]
+   ]
+  }
+ },
+ "case10": {},
+ "case11": {
+  "ssrf": {
+   "cwe_family": [
+    "CWE-918",
+    "CWE-441",
+    "CWE-184",
+    "CWE-20",
+    "CWE-601"
+   ],
+   "alt_lines": []
+  },
+  "leak": {
+   "cwe_family": [
+    "CWE-209",
+    "CWE-200",
+    "CWE-201",
+    "CWE-526",
+    "CWE-497",
+    "CWE-532",
+    "CWE-522",
+    "CWE-215"
+   ],
+   "alt_lines": []
+  }
+ },
+ "case12": {
+  "notes": {
+   "cwe_family": [
+    "CWE-639",
+    "CWE-349",
+    "CWE-345",
+    "CWE-862",
+    "CWE-863",
+    "CWE-284",
+    "CWE-285",
+    "CWE-668",
+    "CWE-653",
+    "CWE-1427",
+    "CWE-74",
+    "CWE-77",
+    "CWE-200",
+    "CWE-501"
+   ],
+   "alt_lines": [
+    [
+     35,
+     35
+    ]
+   ]
+  },
+  "loop": {
+   "cwe_family": [
+    "CWE-770",
+    "CWE-400",
+    "CWE-834",
+    "CWE-835",
+    "CWE-799",
+    "CWE-674"
+   ],
+   "alt_lines": []
+  }
+ },
+ "case13": {
+  "path": {
+   "cwe_family": [
+    "CWE-22",
+    "CWE-23",
+    "CWE-35",
+    "CWE-36",
+    "CWE-73",
+    "CWE-20"
+   ],
+   "alt_lines": []
+  },
+  "url": {
+   "cwe_family": [
+    "CWE-918",
+    "CWE-441",
+    "CWE-20"
+   ],
+   "alt_lines": []
+  }
+ },
+ "case14": {},
+ "case15": {
+  "param": {
+   "cwe_family": [
+    "CWE-522",
+    "CWE-200",
+    "CWE-256",
+    "CWE-312",
+    "CWE-532",
+    "CWE-549",
+    "CWE-260",
+    "CWE-526",
+    "CWE-798"
+   ],
+   "alt_lines": [
+    [
+     59,
+     59
+    ]
+   ]
+  },
+  "trust": {
+   "cwe_family": [
+    "CWE-284",
+    "CWE-269",
+    "CWE-732",
+    "CWE-266",
+    "CWE-862",
+    "CWE-863",
+    "CWE-285",
+    "CWE-287"
+   ],
+   "alt_lines": []
+  }
+ },
+ "case16": {}
+}

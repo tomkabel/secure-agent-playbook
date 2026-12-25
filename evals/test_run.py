@@ -1,0 +1,267 @@
+"""Unit tests for run.py. No network and no real claude call: python -m unittest discover -s evals"""
+import contextlib
+import io
+import json
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.dont_write_bytecode = True
+EVALS = Path(__file__).resolve().parent
+sys.path.insert(0, str(EVALS))
+import run  # noqa: E402
+
+PLUGINS = run.plugin_dirs(EVALS.parent / "plugins")
+PLAY = str(PLUGINS[0].parent / "code-security-skills" / "plays" / "code-review-security.md")
+
+
+def assistant(message, *blocks, output=10):
+    return json.dumps({"type": "assistant", "message": {
+        "id": message, "content": list(blocks),
+        "usage": {"input_tokens": 1000, "output_tokens": output}}})
+
+
+def use(ident, name, **arguments):
+    return {"type": "tool_use", "id": ident, "name": name, "input": arguments}
+
+
+def tool_result(ident, error=False):
+    return json.dumps({"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": ident, "content": "x", "is_error": error}]}})
+
+
+def final(text, subtype="success", cost=0.01, error=False):
+    return json.dumps({"type": "result", "subtype": subtype, "result": text,
+                       "total_cost_usd": cost, "is_error": error})
+
+
+def read(lines):
+    stream = run.Transcript()
+    for line in lines:
+        stream.feed(line)
+    return stream
+
+
+def answer(*findings, not_checked=("runtime",)):
+    return "Done.\n```json\n" + json.dumps({"findings": list(findings), "not_checked": list(not_checked)}) + "\n```"
+
+
+def finding(start, cwe, file="app/invoices.py", severity="HIGH", evidence=""):
+    return {"title": "t", "severity": severity, "cwe": cwe, "file": file,
+            "start_line": start, "end_line": start, "evidence": evidence, "fix": "f"}
+
+
+class TranscriptTest(unittest.TestCase):
+    def test_skill_calls_opened_files_and_turns(self):
+        stream = read([
+            "not json",
+            assistant("m1", use("a", "Skill", skill="code-security-skills:code-review-security")),
+            tool_result("a"),
+            assistant("m2", use("b", "Read", file_path=PLAY + ".missing")),
+            tool_result("b", error=True),
+            assistant("m3", use("c", "Read", file_path=PLAY)),
+        ])
+        self.assertEqual(stream.skill_calls(), [{"skill": "code-security-skills:code-review-security", "turn": 1}])
+        self.assertEqual(stream.opened(PLUGINS), [])  # the last read has no result yet
+        self.assertFalse(stream.should_stop(True, PLUGINS))
+        self.assertTrue(stream.should_stop(False, PLUGINS))
+        stream.feed(tool_result("c"))
+        self.assertEqual(stream.opened(PLUGINS), ["code-security-skills/plays/code-review-security.md"])
+        self.assertTrue(stream.should_stop(True, PLUGINS))
+
+    def test_follow_gives_up_after_the_window_without_a_skill(self):
+        stream = read([assistant(f"m{i}", use(str(i), "Glob", pattern="*")) for i in range(run.TRIGGER_WINDOW)])
+        self.assertFalse(stream.should_stop(True, PLUGINS))
+        stream.feed(assistant("late", use("z", "Read", file_path="x")))
+        self.assertTrue(stream.should_stop(True, PLUGINS))
+
+    def test_a_trial_stops_only_when_the_message_is_priced(self):
+        def event(**part):
+            return json.dumps({"type": "stream_event", "event": part})
+
+        stream = read([
+            event(type="message_start", message={"id": "m1", "usage": {"input_tokens": 1000}}),
+            assistant("m1", use("a", "Skill", skill="x:sca-audit"), output=1),
+        ])
+        self.assertFalse(stream.should_stop(False, PLUGINS))
+        stream.feed(event(type="message_delta", usage={"output_tokens": 500, "cache_creation_input_tokens": 100,
+                                                       "cache_creation": {"ephemeral_1h_input_tokens": 100}}))
+        self.assertTrue(stream.should_stop(False, PLUGINS))
+        self.assertAlmostEqual(stream.cost()[0], (1000 * 2.0 + 500 * 10.0 + 100 * 4.0) / 1e6)
+
+    def test_cost_is_estimated_without_a_result_event(self):
+        cost, estimated = read([assistant("m1", output=100)]).cost()
+        self.assertTrue(estimated)
+        self.assertAlmostEqual(cost, (1000 * 2.0 + 100 * 10.0) / 1e6)
+        self.assertEqual(read([final("ok", cost=0.5)]).cost(), (0.5, False))
+
+
+class DetectionGradingTest(unittest.TestCase):
+    def setUp(self):
+        self.case = run.load_cases()["case01"]
+        self.keys = json.loads((run.DETECTION / "grader_keys.json").read_text())["case01"]
+        self.files = run.DETECTION / "files" / "case01"
+        self.line = (self.files / "app" / "invoices.py").read_text().split("\n")[17]
+
+    def grade(self, text, stop="success", case=None):
+        row = {"unit": "case01", "stop": stop, "text": text}
+        return run.grade_case(row, case or self.case, self.keys, self.files)
+
+    def test_matches_duplicates_near_and_unlabelled(self):
+        out = self.grade(answer(
+            finding(18, "CWE-89", evidence=self.line), finding(20, "CWE-89"),  # match, duplicate
+            finding(30, "CWE-798"), finding(1, "CWE-89")))  # near match, unlabelled
+        self.assertEqual(out["matched"], ["sort"])
+        self.assertEqual((out["duplicates"], len(out["near"]), out["unlabelled"]), (1, 1, 1))
+        self.assertEqual((out["evidence"], out["fix"]), (1, 1))
+        self.assertFalse(out["success"])
+
+    def test_both_flaws_is_a_success(self):
+        self.assertTrue(self.grade(answer(finding(18, "CWE-89"), finding(30, "CWE-639: IDOR")))["success"])
+
+    def test_missing_json_or_turn_limit_is_an_abstention(self):
+        for out in (self.grade("no findings"), self.grade(answer(), stop="error_max_turns")):
+            self.assertFalse(out["valid"])
+            self.assertFalse(out["success"])
+
+    def test_control_fails_from_medium_up(self):
+        control = dict(self.case, control=True, truth=[])
+        self.assertTrue(self.grade(answer(finding(1, "CWE-1", severity="LOW")), case=control)["success"])
+        out = self.grade(answer(finding(1, "CWE-1", severity="medium")), case=control)
+        self.assertEqual((out["success"], out["medium_up"]), (False, True))
+        self.assertFalse(self.grade("broken", case=control)["success"])
+
+    def test_bare_json_without_a_fence(self):
+        self.assertEqual(run.parse_findings('x {"findings":[]}'), {"findings": []})
+
+
+class TriggerGradingTest(unittest.TestCase):
+    def row(self, unit, skill=None, turn=1, opened=False, k=0):
+        return {"unit": unit, "k": k, "opened": ["p"] if opened else [],
+                "skill_calls": [{"skill": skill, "turn": turn}] if skill else []}
+
+    def test_recall_precision_and_near_misses(self):
+        queries = {
+            "p": {"id": "p", "target": "a", "kind": "positive", "expected": ["a"]},
+            "r": {"id": "r", "target": "a", "kind": "paraphrase", "expected": ["a", "b"]},
+            "n": {"id": "n", "target": "a", "kind": "near_miss", "expected": []},
+            "late": {"id": "late", "target": "b", "kind": "positive", "expected": ["b"]},
+        }
+        out = run.grade_trigger(
+            [self.row("p", "x:a", opened=True), self.row("r", "x:b"), self.row("n", "x:a"),
+             self.row("late", "x:b", turn=run.TRIGGER_WINDOW + 1)], queries, ["a", "b"], 1, True)
+        self.assertEqual(out["success"], [2, 4])
+        self.assertEqual(out["near_miss_fp"], [1, 1])
+        self.assertEqual(out["empty_expected_fp"], [1, 1])
+        self.assertEqual(out["per_skill"]["a"]["recall"], [2, 2])
+        self.assertEqual(out["per_skill"]["a"]["precision"], 0.5)
+        self.assertEqual(out["per_skill"]["b"]["recall"], [0, 1])
+        self.assertEqual(out["per_skill"]["a"]["play_opened"], [1, 2])
+        self.assertEqual(out["play_opened"], [1, 3])
+
+    def test_pass_at_k_counts_complete_units_only(self):
+        out = run.passes({"full": [True, False, False], "cut": [True]}, 3)
+        self.assertEqual((out["pass_at_k"], out["pass_all_k"]), ([1, 1], [0, 1]))
+
+
+class DataTest(unittest.TestCase):
+    def test_prompts_and_projects(self):
+        queries = run.load_queries()
+        self.assertEqual(len(queries), 216)
+        per_skill = {}
+        for q in queries.values():
+            per_skill[q["target"]] = per_skill.get(q["target"], 0) + 1
+            self.assertTrue((run.PROJECTS / q["project"]).is_dir(), q["id"])
+        self.assertEqual(set(per_skill.values()), {12})
+        self.assertEqual(sorted(per_skill), run.skill_names(PLUGINS))
+        for project in run.PROJECTS.iterdir():
+            files = [p for p in project.rglob("*") if p.is_file()]
+            self.assertTrue(4 <= len(files) <= 12, project.name)
+            self.assertFalse([p for p in project.rglob("*") if p.name in ("CLAUDE.md", ".claude")])
+
+    def test_cases_and_labelled_lines_exist(self):
+        cases = run.load_cases()
+        keys = json.loads((run.DETECTION / "grader_keys.json").read_text())
+        self.assertEqual(len(cases), 16)
+        for case in cases.values():
+            root = run.DETECTION / "files" / case["id"]
+            for name in case["files"]:
+                self.assertTrue((root / name).is_file(), name)
+            self.assertEqual(case["control"], not case["truth"])
+            for truth in case["truth"]:
+                lines = (root / truth["file"]).read_text().rstrip("\n").split("\n")
+                for first, last in [truth["lines"], *keys[case["id"]][truth["key"]]["alt_lines"]]:
+                    self.assertTrue(1 <= first <= last <= len(lines), (case["id"], truth["key"]))
+
+
+class CommandLineTest(unittest.TestCase):
+    def test_without_a_key_one_line_and_exit_0(self):
+        env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        for extra in ([], ["trigger"], ["--k", "3", "--budget-usd", "20"]):
+            done = subprocess.run([sys.executable, str(EVALS / "run.py"), *extra],
+                                  env=env, capture_output=True, text=True, timeout=30)
+            self.assertEqual((done.returncode, len(done.stdout.splitlines()), done.stderr), (0, 1, ""))
+
+    def run_fake(self, lines, *argv, hang=False):
+        """run.py with a launcher that prints canned lines instead of calling claude."""
+        with tempfile.TemporaryDirectory() as folder:
+            temp = Path(folder) / "trials"
+            temp.mkdir()
+            fake = Path(folder) / "fake.py"
+            fake.write_text("import sys, time\n"
+                            "if '--version' in sys.argv: print('fake'); raise SystemExit\n"
+                            "sys.stdin.read()\n"
+                            f"print({chr(10).join(lines)!r}, flush=True)\n"
+                            + ("time.sleep(60)\n" if hang else ""))
+            out = Path(folder) / "out"
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "EXAMPLE_KEY"}), \
+                    mock.patch.object(tempfile, "tempdir", str(temp)), \
+                    contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                code = run.main([*argv, "--out", str(out), "--retry-wait", "0",
+                                 "--launcher", shlex.join([sys.executable, "-I", str(fake)])])
+            self.assertEqual(list(temp.iterdir()), [], "trial copies were left behind")
+            report = json.loads((out / "report.json").read_text())
+            return code, report, stdout.getvalue(), stderr.getvalue()
+
+    def test_default_runs_trigger_then_detection(self):
+        code, report, out, _ = self.run_fake([final(answer())], "--k", "1", "--limit", "2")
+        self.assertEqual(code, 0)
+        self.assertEqual((report["trigger"]["trials"], report["detection"]["trials"]), (2, 2))
+        self.assertLess(out.index("### Trigger"), out.index("### Detection"))
+
+    def test_trigger_trial_stops_at_the_skill_call(self):
+        call = assistant("m1", use("a", "Skill", skill="code-security-skills:sca-audit"))
+        code, report, _, _ = self.run_fake([call], "trigger", "--k", "1", "--only", "TR-02-P1-", hang=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["success"], [1, 1])
+        self.assertEqual(report["trigger"]["cost_estimated_trials"], 1)
+
+    def test_budget_stops_cleanly(self):
+        code, report, out, _ = self.run_fake([final(answer(), cost=0.6)], "detection", "--budget-usd", "1.3",
+                                             "--workers", "3")
+        self.assertEqual(code, 0)
+        self.assertEqual(report["detection"]["trials"], 2)
+        self.assertIn("2 of 48 trials ran; the budget of USD 1.3 ran out", out)
+
+    def test_an_api_error_is_the_runners_error(self):
+        code, report, _, err = self.run_fake([final("Invalid API key", error=True)], "detection", "--workers", "1")
+        self.assertEqual(code, 1)
+        self.assertEqual(report["meta"]["detection"]["missing"], 1)
+        self.assertIn("Invalid API key", err)
+
+    def test_comparison_with_the_baseline(self):
+        code, _, out, _ = self.run_fake([final(answer())], "detection", "--k", "1", "--limit", "1",
+                                        "--baseline", str(EVALS / "results" / "baseline.json"))
+        self.assertEqual(code, 0)
+        self.assertIn("| Metric | This run | Baseline |", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

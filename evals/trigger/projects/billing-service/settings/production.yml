@@ -1,0 +1,8 @@
+database:
+  host: db.internal.example
+  user: billing
+  password: EXAMPLE_PASSWORD
+payments:
+  provider_key: EXAMPLE_KEY
+  webhook_verify: false
+debug: true
