@@ -9,8 +9,6 @@ on:
       - 'CONTRIBUTING.md'
       - 'CODE_OF_CONDUCT.md'
       - 'SECURITY.md'
-      - 'LICENSE.md'
-      - 'THIRD_PARTY_NOTICES.md'
       - 'CLAUDE.md'
       - '.gitignore'
       - 'CODEOWNERS'
@@ -32,9 +30,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Runs scripts from the repository, so it holds no write access and no key.
-  build:
-    if: ${{ !contains(github.event.head_commit.message, '[skip release]') }}
+  version:
+    if: github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[skip release]')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -100,35 +97,19 @@ jobs:
             exit 1
           fi
 
-      - name: Update plugin manifest versions
-        env:
-          NEW_VERSION: ${{ steps.version.outputs.new }}
-        run: |
-          set -euo pipefail
-          for manifest in plugins/*/.claude-plugin/plugin.json; do
-            tmp=$(mktemp)
-            jq --arg v "$NEW_VERSION" '.version = $v' "$manifest" > "$tmp"
-            mv "$tmp" "$manifest"
-          done
-
-      - name: Build plugin zips
-        run: scripts/package_plugins.sh
-
-      - name: Build per-skill zips
-        run: scripts/package_skills.sh
-
-      - name: Upload zips
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-zips
-          path: |
-            dist/plugins/*.zip
-            dist/skills/*.zip
-          if-no-files-found: error
+  verify:
+    needs: version
+    permissions:
+      contents: read
+    uses: ./.github/workflows/conformance.yml
+    with:
+      release_version: ${{ needs.version.outputs.new }}
 
   # Holds the deploy key and write access, so it runs no script from the repository.
   publish:
-    needs: build
+    needs: [version, verify]
+    if: github.ref == 'refs/heads/main'
+    environment: release
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -138,6 +119,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
 
       - name: Download zips
@@ -155,7 +137,7 @@ jobs:
 
       - name: Commit and push version bump
         env:
-          NEW_VERSION: ${{ needs.build.outputs.new }}
+          NEW_VERSION: ${{ needs.version.outputs.new }}
         run: |
           set -euo pipefail
           [[ "$NEW_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Bad version" >&2; exit 1; }
@@ -176,7 +158,7 @@ jobs:
 
       - name: Create and push tag
         env:
-          NEW_TAG: ${{ needs.build.outputs.tag }}
+          NEW_TAG: ${{ needs.version.outputs.tag }}
         run: |
           set -euo pipefail
           git tag -a "${NEW_TAG}" -m "${NEW_TAG}"
@@ -185,8 +167,8 @@ jobs:
       - name: Create GitHub release with the zips
         env:
           GH_TOKEN: ${{ github.token }}
-          NEW_TAG: ${{ needs.build.outputs.tag }}
-          PREV_TAG: ${{ needs.build.outputs.previous }}
+          NEW_TAG: ${{ needs.version.outputs.tag }}
+          PREV_TAG: ${{ needs.version.outputs.previous }}
           ZIPS: ${{ runner.temp }}/zips
         run: |
           set -euo pipefail

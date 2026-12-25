@@ -105,6 +105,16 @@ claude plugin validate --strict plugins/ai-security-skills
 
 The conformance workflow also validates each skill with `skills-ref validate` and lints shell scripts and workflows.
 
+## Merge and release setup
+
+Configure the following in GitHub before the first release with this workflow.
+
+1. Create the `release` and `evals` environments. For each, select deployment branches and tags and allow only the branch named `main`. Add no tag rule.
+2. Store `RELEASE_DEPLOY_KEY` in `release` if the version bump needs an authorized deploy key. Store `EVAL_KEY` in `evals` to enable paid evals. Remove any repository- or organization-level copies available to this repository so the environment rules govern access. The release job pushes only the generated version commit and its tag. Apply the repository's existing release actor permissions to that push.
+3. After the conformance workflow has reported a successful `mandatory` check on the full tree, require the GitHub Actions `mandatory` status check for pull requests targeting `main`. Enable required code-owner review for changes to the workflow and scripts it protects. If bootstrapping from the split PRs, merge parts 1–7 first and use `[skip release]` in the final commit message of each merge, including part 8. When updating part 8 from `main` after part 2 lands, resolve any `scripts/package_skills.sh` conflict by keeping the wrapper around `scripts/package.py`. The archive checks cover the ASVS index that part 2 adds.
+
+For the first release after the split rollout, dispatch **Release** on `main` and select the version bump. It runs the mandatory checks on the versioned packages before the publish job can create the release. Confirm that the release has both plugin ZIPs and all individual skill ZIPs.
+
 ## Pull Request Guidelines
 
 - One play or skill per PR (unless tightly coupled)

@@ -71,6 +71,8 @@ Claude chooses a skill from its description and does not always load one. To mak
 2. Download `code-security-skills.zip` and `ai-security-skills.zip` from the release assets
 3. Upload each zip at **Organization settings > Plugins > Add plugin**
 
+If the release still lists only `secure-agent-playbook.zip` as its plugin archive, build the separate archives from a current checkout with `scripts/package_plugins.sh` and upload them from `dist/plugins/`.
+
 > **Note:** Use the release asset zips, not GitHub's "Download ZIP" button. That archive holds the whole repository inside one top-level folder, so neither plugin is at its root; `claude plugin validate` on the extracted outer folder reports that it has no manifest.
 
 **Organization skills** — For Claude organization admins uploading individual skills at [Organization settings > Skills](https://claude.ai/admin-settings/skills):
