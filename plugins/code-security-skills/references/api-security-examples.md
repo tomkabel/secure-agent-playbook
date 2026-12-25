@@ -47,7 +47,7 @@ function loginVulnerable(res, sessionId) {
 function loginFixed(res, sessionId) {
   res.setHeader(
     "Set-Cookie",
-    `session=${sessionId}; HttpOnly; Secure; SameSite=Strict; Path=/`
+    `__Host-session=${sessionId}; HttpOnly; Secure; SameSite=Strict; Path=/`
   );
   res.status(204).end();
 }
