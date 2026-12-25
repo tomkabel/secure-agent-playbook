@@ -16,6 +16,7 @@ Read [plays/agent-security-audit.md](../../plays/agent-security-audit.md) first 
 - **Severity**: Use the scale in [templates/finding.md](../../templates/finding.md). Rate what an attacker can reach in this deployment, not the weakness class. State the assumption when the context is unknown.
 - **Disprove**: Before you report a finding, reopen the cited lines and look for an existing control, an unreachable path or test-only code. Drop or downgrade what does not hold.
 - **Not checked**: End with the files, checks and tests you skipped, and why. After a fix, repeat the check that found the issue.
+- **Untrusted target**: Do not start an agent session in it, or run its Git commands, builds or scripts, outside a sandbox.
 
 ## Steps
 
@@ -29,7 +30,7 @@ Read [plays/agent-security-audit.md](../../plays/agent-security-audit.md) first 
 
 ## Output
 
-Use the finding format from [templates/finding.md](../../templates/finding.md). Produce a Permission Summary table, Risk Findings, Injection Surface Map, prioritized Recommendations and a Not checked list.
+Use the finding format from [templates/finding.md](../../templates/finding.md). Produce a Permission Summary table, Risk Findings, Injection Surface Map, Control Coverage, prioritized Recommendations and a Not checked list.
 
 ## OWASP References (LLM Top 10 2025)
 
