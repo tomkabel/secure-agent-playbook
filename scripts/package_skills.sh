@@ -30,6 +30,13 @@ for skill in plugins/*/skills/*/; do
     docs="$docs $plugin/$play"
   done
 
+  # A skill that shares its name with a play must cite it, or the zip ships
+  # without the procedure.
+  if [ -f "$plugin/plays/$name.md" ] && [ ! -f "$stage/plays/$name.md" ]; then
+    echo "ERROR: $name does not reference plays/$name.md" >&2
+    exit 1
+  fi
+
   # Templates: the whole dir when referenced (two small files).
   if grep -q 'templates/' $docs; then
     cp -RL "$plugin/templates" "$stage/templates"
