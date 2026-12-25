@@ -480,7 +480,8 @@ def grade_trigger(rows, queries, skills, k, follow):
 
 
 def parse_findings(text):
-    blocks = re.findall(r"```(?:json)?\s*\n(.*?)```", text, re.S)
+    # any language tag opens a block, or the end of an earlier code block is taken for the start of the next
+    blocks = re.findall(r"^[ \t]*```[^\n`]*\n(.*?)^[ \t]*```", text, re.S | re.M)
     try:
         data = json.loads(blocks[-1]) if blocks else json.loads(text[text.index('{"findings"'):])
         assert isinstance(data["findings"], list) and all(isinstance(f, dict) for f in data["findings"])
