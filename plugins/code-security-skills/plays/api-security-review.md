@@ -1488,14 +1488,14 @@ Resources:
 
 ### References
 - OWASP API Security Top 10 (2023)
-- OWASP ASVS v5.0 - V13: API and Web Service
+- OWASP ASVS v5.0 - V4: API and Web Service
 - OWASP Testing Guide: WSTG-APIT
 ```
 
 ## OWASP References
 
 - **OWASP API Security Top 10 (2023)** — [owasp.org/API-Security](https://owasp.org/API-Security/)
-- **OWASP ASVS v5.0** — V13: API and Web Service Verification
+- **OWASP ASVS v5.0** — V4: API and Web Service Verification
 - **OWASP Testing Guide** — WSTG-APIT: API Testing
 - **OWASP Cheat Sheet Series**:
   - REST Security
