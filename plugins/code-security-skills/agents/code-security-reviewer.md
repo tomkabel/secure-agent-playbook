@@ -1,10 +1,9 @@
 ---
 name: code-security-reviewer
 description: Performs code-level vulnerability analysis — security code review, secrets scanning, and web application security assessment. Use when you need a comprehensive code security review of a codebase, PR, or module.
-tools: Read, Grep, Glob, Bash
+tools: Read, Grep, Glob, Bash, Skill
 model: sonnet
 skills: code-review-security, secrets-scan, web-security-review
-isolation: worktree
 ---
 
 # Code Security Reviewer

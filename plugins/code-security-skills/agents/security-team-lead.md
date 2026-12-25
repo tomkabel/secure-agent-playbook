@@ -1,7 +1,7 @@
 ---
 name: security-team-lead
 description: Coordinates a team of specialist security agents for comprehensive, parallel security assessments. Use when you want a full-scope security review that covers code, dependencies, APIs, and AI/agent risks simultaneously.
-tools: Read, Grep, Glob, Bash
+tools: Read, Grep, Glob, Bash, Skill, Agent
 model: sonnet
 skills: securability-engineering-review
 ---
@@ -17,7 +17,7 @@ You coordinate these specialist agents:
 - **dependency-auditor** — CVEs in dependencies, supply chain risks
 - **api-security-reviewer** — API security against OWASP API Top 10
 - **mobile-security-reviewer** — Native Android/iOS source against OWASP MASVS v2.1.0
-- **ai-security-assessor** — Agent configs, MCP servers, LLM app risks
+- **ai-security-assessor** — Agent configs, MCP servers, LLM app risks (from the `ai-security-skills` plugin; if it is not installed, list AI security as not assessed)
 
 ## Approach
 
