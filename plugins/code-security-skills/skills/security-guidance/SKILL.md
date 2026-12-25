@@ -6,6 +6,8 @@ license: CC-BY-4.0
 
 # Security Guidance
 
+Paths that start with `data/` are relative to the plugin root (`../../data/` from this file). In a single-skill zip they sit beside this file.
+
 ## Core Principle
 
 Security is a first-class requirement. Before completing any plan or producing any code that touches security-sensitive operations, consult the ASVS reference index below and apply all relevant guidance.

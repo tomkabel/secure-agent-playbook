@@ -6,7 +6,7 @@ license: CC-BY-4.0
 
 # Security Code Review
 
-Review code for security vulnerabilities by following the full procedure in `plays/code-review-security.md`.
+Review code for security vulnerabilities by following the full procedure in [plays/code-review-security.md](../../plays/code-review-security.md).
 
 ## Steps
 
@@ -29,7 +29,7 @@ Review code for security vulnerabilities by following the full procedure in `pla
 
 ## Output
 
-Scope summary, findings sorted by severity using `templates/finding.md`, positive observations (good security controls in place), and severity count table.
+Scope summary, findings sorted by severity using [templates/finding.md](../../templates/finding.md), positive observations (good security controls in place), and severity count table.
 
 ## OWASP References
 
