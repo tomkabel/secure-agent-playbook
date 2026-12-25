@@ -6,6 +6,8 @@ license: CC-BY-4.0
 
 # SSEM Evaluation (Scoring and Reporting)
 
+Paths that start with `data/` are relative to the plugin root, two directories above this file (`../../data/`). In a single-skill zip they sit beside this file.
+
 Analyze code for securable engineering qualities and produce a structured SSEM scorecard. This file is **authoritative** for the rubric, weights, severity classification, and report shape. The play at [plays/securability-engineering-review.md](../../plays/securability-engineering-review.md) is the step-by-step runbook; consult it for *when* to do each step, not for *what* the rubric says.
 
 Aligned with [FIASSE v1.0.4](https://github.com/OWASP/FIASSE/blob/v1.0.4/docs/securable_framework.md). Per-attribute measurement guidance in `data/fiasse/SA.*.md` (Appendix A).

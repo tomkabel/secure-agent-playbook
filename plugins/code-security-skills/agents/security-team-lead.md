@@ -49,11 +49,11 @@ After all agents complete:
 2. **Deduplicate** — If multiple agents flagged the same issue (e.g., code-security-reviewer and api-security-reviewer both found the same auth bypass), keep the most detailed finding and note it was independently confirmed
 3. **Cross-reference** — Identify risk chains that span multiple domains (e.g., a dependency CVE that enables an API exploit)
 4. **Assess securability** — Use the `securability-engineering-review` skill to provide an overall securability score (SSEM 0-10) for the codebase
-5. **Produce consolidated report** using `templates/report.md` format
+5. **Produce consolidated report** using `${CLAUDE_PLUGIN_ROOT}/templates/report.md` format
 
 ## Output
 
-Produce a single consolidated report following `templates/report.md` with:
+Produce a single consolidated report following `${CLAUDE_PLUGIN_ROOT}/templates/report.md` with:
 - Executive summary (2-3 sentences: scope, highest finding, overall posture)
 - Findings summary table (all findings from all agents, deduplicated)
 - Detailed findings grouped by domain (Code, Dependencies, API, Mobile, AI/Agent)

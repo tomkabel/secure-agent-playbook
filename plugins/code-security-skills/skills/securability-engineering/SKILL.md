@@ -6,6 +6,8 @@ license: CC-BY-4.0
 
 # Securability Engineering — Code Generation Wrapper
 
+Paths that start with `data/` are relative to the plugin root, two directories above this file (`../../data/`). In a single-skill zip they sit beside this file.
+
 This skill augments the built-in code generation capability by applying FIASSE v1.0.4 SSEM principles as engineering constraints. It does **not** perform full SSEM scoring (use `securability-engineering-review` for that).
 
 The end-to-end PRD-enhance → generate → review → enhance → report loop is **opt-in**, not the default. See "Full Loop Mode" below.
