@@ -2,6 +2,8 @@
 
 Source-only security review of native Android and iOS mobile application source code against all 8 [OWASP MASVS v2.1.0](https://mas.owasp.org/MASVS/) control groups, using extracted [MASTG](https://mas.owasp.org/MASTG/) Static Analysis content from `data/mastg/` as the per-control verification recipe. MASVS-RESILIENCE findings carry a static-only notice; MASVS-PRIVACY-2/3 findings carry a runtime-data-flow caveat.
 
+**Contents:** [Trigger conditions](#trigger-conditions) · [Inputs](#inputs) · [Procedure](#procedure) · [Verification](#verification) · [Output format](#output-format) · [References](#references)
+
 ## Trigger Conditions
 
 Run this play when:
@@ -44,13 +46,23 @@ If only a cross-platform shell is detected and no native module exists, declare 
 
 ### 3. Systematic Review by MASVS Group
 
+**Optional scanner pass before the walk:** if opengrep or semgrep and a local Android or iOS rule folder are available, run it; do not fetch rules without the user's agreement.
+
+```bash
+out=$(mktemp)
+opengrep scan --config "<rule_dir>" --json --output="$out" "<source_dir>"
+jq -r '.results[] | [.check_id, .path, .start.line] | @tsv' "$out"
+```
+
+With semgrep, use `semgrep scan --metrics=off` and the same other flags. Record the tool, its version and the rule folder. Each hit is a lead: confirm it in the source before it becomes a finding. Without a scanner or rules, search for the signals in the group tables below.
+
 Walk the 8 groups in priority order. For each group, load the group overview from `data/masvs/MASVS-<GROUP>.md` and the individual controls (`MASVS-<GROUP>-<N>.md`). For each control:
 
 1. Read the `mastg_tests:` list in the MASVS file.
 2. For each MASTG test ID, load `data/mastg/MASTG-TEST-####.md`.
 3. Apply the test's Static Analysis content (V1) or Steps/Observation/Evaluation (V2) to the source tree.
 4. Emit findings citing the MASVS control + the MASTG test ID + version (annotate `[V1 — no V2 successor]` when the test's `upstream_version: v1-fallback`).
-5. If the `mastg_tests:` list is empty or a listed file is missing, review against the control text alone, cap confidence at LOW, and list the control under "no bundled test" in the report. The same applies to MASTG IDs named below that are not in `data/mastg/`.
+5. If the `mastg_tests:` list is empty or a listed file is missing, assess the control against its Description and the group's signal table, cite the MASVS control only, cap confidence at MEDIUM, and list the control in the report as not covered by a MASTG test. For PRIVACY controls on Android, also apply `MASTG-TEST-0254`, `MASTG-TEST-0255`, `MASTG-TEST-0256` and `MASTG-TEST-0257` (permissions) and cite the one that informed the finding.
 
 **Play rule — RESILIENCE caveat:** Findings against any `MASVS-RESILIENCE-*` control are static-signal-only by physics. Append the RESILIENCE static-only notice and cap confidence at MEDIUM unless backed by an unambiguous build-flag signal (e.g. a literal `android:debuggable="true"` in a release manifest, which stays HIGH). Append referenced MASTG test IDs to the dynamic-test follow-up list at the end of the report.
 
@@ -69,29 +81,17 @@ Per-finding rendering shape:
       - TECH: MASTG-TECH-0056, MASTG-TECH-0095
       - TOOL: MASTG-TOOL-0073
 
-**CWE mapping via MASWE (the canonical chain):**
+**CWE mapping via MASWE:**
 
-OWASP MASWE (Mobile Application Security Weakness Enumeration) is the bridge between MASVS controls and the universal CWE catalog. Every MASWE entry maps to one or more MASVS controls AND to one or more CWE IDs — e.g. `MASWE-0041 → MASVS-AUTH-2 → CWE-603, CWE-307, CWE-287`. Enterprises standardize on CWE for risk management, so MASWE gives MASVS compatibility with the wider market.
+1. Take the MASWE ID from the `weakness:` field of the test that informed the finding.
+2. The bundled tests use MASWE's earlier (beta) numbering, and the current catalog reuses those numbers for other weaknesses. In the [current entries](https://github.com/OWASP/maswe/tree/main/weaknesses), find the one whose `mappings.maswe-beta` lists your ID and take its `mappings.cwe`. Do not open the entry that merely has the same number.
+3. If that lookup is not possible (offline, or no entry lists the ID), write `CWE: unresolved (MASWE-NNNN)`; with no test and therefore no ID, write `CWE: unresolved`. Do not pick a CWE from memory or by resemblance.
 
-**To populate the `CWE:` field of a mobile finding:**
-
-1. Identify the MASVS control(s) violated by the finding (e.g. `MASVS-CRYPTO-2`).
-2. Look up the corresponding MASWE entry at <https://mas.owasp.org/MASWE/> — find the MASWE entries that list this MASVS control in their mapping.
-3. Use the CWE(s) listed in the matching MASWE entry as the `CWE:` field. Cite the most specific one; mention secondary CWEs in the `Impact` line if the issue is multi-faceted.
-
-Do not invent CWE mappings or pick CWEs by visual similarity to the bug — always go through MASWE so the resulting CWE is the OWASP-blessed mapping.
-
-**OpenCRE handling for mobile findings:**
-
-OpenCRE does not currently treat MASVS as a first-class linked standard the way it treats ASVS, and its mobile-domain coverage is thin. For mobile findings:
-
-- If the CWE cited has an existing pre-mapped entry in `data/opencre/CWE-XXX.md` (13 CWEs pre-mapped today), populate `OpenCRE:` from that file as usual.
-- Otherwise, write `OpenCRE: N/A for mobile scan — OpenCRE's MASVS coverage is limited` in the finding. Do **not** instruct reviewers to add new OpenCRE mapping files solely to satisfy a mobile finding — that's contributor overhead with little reader benefit until OpenCRE expands its mobile coverage upstream.
+**OpenCRE:** resolve the CWE through the API lookup in [templates/finding.md](../templates/finding.md), and omit the line when there is no result.
 
 #### A. MASVS-STORAGE
 
 MASVS refs: `data/masvs/MASVS-STORAGE.md`, `MASVS-STORAGE-1.md`, `MASVS-STORAGE-2.md`
-MASTG forward refs: MASTG-TEST-0001, MASTG-TEST-0003 (and per control)
 
 | Check | Android signal | iOS signal |
 |---|---|---|
@@ -104,7 +104,6 @@ MASTG forward refs: MASTG-TEST-0001, MASTG-TEST-0003 (and per control)
 #### B. MASVS-CRYPTO
 
 MASVS refs: `data/masvs/MASVS-CRYPTO.md`, `MASVS-CRYPTO-1.md`, `MASVS-CRYPTO-2.md`
-MASTG forward refs: MASTG-TEST-0011, MASTG-TEST-0013
 
 | Check | Android signal | iOS signal |
 |---|---|---|
@@ -117,7 +116,6 @@ MASTG forward refs: MASTG-TEST-0011, MASTG-TEST-0013
 #### C. MASVS-AUTH
 
 MASVS refs: `data/masvs/MASVS-AUTH.md`, `MASVS-AUTH-1.md`, `MASVS-AUTH-2.md`, `MASVS-AUTH-3.md`
-MASTG forward refs: MASTG-TEST-0017, MASTG-TEST-0021
 
 | Check | Android signal | iOS signal |
 |---|---|---|
@@ -129,7 +127,6 @@ MASTG forward refs: MASTG-TEST-0017, MASTG-TEST-0021
 #### D. MASVS-NETWORK
 
 MASVS refs: `data/masvs/MASVS-NETWORK.md`, `MASVS-NETWORK-1.md`, `MASVS-NETWORK-2.md`
-MASTG forward refs: MASTG-TEST-0024, MASTG-TEST-0026
 
 | Check | Android signal | iOS signal |
 |---|---|---|
@@ -141,7 +138,6 @@ MASTG forward refs: MASTG-TEST-0024, MASTG-TEST-0026
 #### E. MASVS-PLATFORM
 
 MASVS refs: `data/masvs/MASVS-PLATFORM.md`, `MASVS-PLATFORM-1.md`, `MASVS-PLATFORM-2.md`, `MASVS-PLATFORM-3.md`
-MASTG forward refs: MASTG-TEST-0030, MASTG-TEST-0033, MASTG-TEST-0035
 
 | Check | Android signal | iOS signal |
 |---|---|---|
@@ -154,7 +150,6 @@ MASTG forward refs: MASTG-TEST-0030, MASTG-TEST-0033, MASTG-TEST-0035
 #### F. MASVS-CODE
 
 MASVS refs: `data/masvs/MASVS-CODE.md`, `MASVS-CODE-1.md`, `MASVS-CODE-2.md`, `MASVS-CODE-3.md`, `MASVS-CODE-4.md`
-MASTG forward refs: MASTG-TEST-0040, MASTG-TEST-0042
 
 | Check | Android signal | iOS signal |
 |---|---|---|
@@ -169,14 +164,14 @@ Cross-reference: defer detailed library CVE analysis to `sca-audit`.
 #### G. MASVS-RESILIENCE (static signals only)
 
 MASVS refs: `data/masvs/MASVS-RESILIENCE.md`, `MASVS-RESILIENCE-1..4.md`
-MASTG entry points: `MASTG-TEST-0044` through `MASTG-TEST-0055` (load the test files referenced from each control's `mastg_tests:` list and apply their Static Analysis sections).
+MASTG tests: the IDs in each RESILIENCE control's `mastg_tests:` list.
 
 Useful starting-point signals while reading the MASTG content:
 
 | Check | Android signal | iOS signal |
 |---|---|---|
 | Debuggable in release | `android:debuggable="true"` | `DEBUG` build configuration shipped |
-| Obfuscation | Missing/empty `proguard-rules.pro`, R8 disabled | Symbols not stripped, no `bitcode` |
+| Obfuscation | Missing/empty `proguard-rules.pro`, R8 disabled | Symbols not stripped |
 | Root/jailbreak detection | `RootBeer` / `SafetyNet` / Play Integrity absent | `IOSSecuritySuite` / `DTTJailbreakDetection` absent |
 | Anti-debug / anti-tamper | `isDebuggerAttached` patterns absent | `ptrace(PT_DENY_ATTACH)` absent |
 
@@ -185,7 +180,7 @@ The RESILIENCE play rule at the top of §3 governs confidence and the dynamic-te
 #### H. MASVS-PRIVACY (partial — data-flow controls deferred)
 
 MASVS refs: `data/masvs/MASVS-PRIVACY.md`, `MASVS-PRIVACY-1..4.md`
-MASTG entry points: `MASTG-TEST-0260` through `MASTG-TEST-0263` (load the test files referenced from each control's `mastg_tests:` list and apply their Static Analysis sections).
+MASTG tests: the PRIVACY controls have no `mastg_tests:` entries. On Android, use `MASTG-TEST-0254`, `MASTG-TEST-0255`, `MASTG-TEST-0256` and `MASTG-TEST-0257` (step 5 of the walk).
 
 Useful starting-point signals while reading the MASTG content:
 
@@ -210,13 +205,13 @@ When invoked on a PR diff:
 
 ### 5. Produce Findings
 
-Populate `templates/finding.md` exactly. The one mobile-specific extension is the `MASTG references:` bullet emitted per the cross-references play rule in §3. Per-field rules for mobile findings:
+Populate [templates/finding.md](../templates/finding.md) exactly. The one mobile-specific extension is the `MASTG references:` bullet emitted per the cross-references play rule in §3. Per-field rules for mobile findings:
 
-- **`CWE`** — mandatory; resolved via the MASWE chain (see §3). Verify MASWE IDs at <https://mas.owasp.org/MASWE/>.
+- **`CWE`** — mandatory; resolved via the MASWE mapping in §3, or `unresolved` as described there.
 - **`CVE`** — N/A for source-code weaknesses unless an exploited library is a direct trigger.
-- **`OpenCRE`** — defaults to `N/A for mobile scan — OpenCRE's MASVS coverage is limited`; populate from `data/opencre/CWE-XXX.md` only if a pre-mapped entry exists.
-- **`OWASP Ref`** — `MASVS-<GROUP>-<N>, MASWE-<NNNN>, MASTG-TEST-<NNNN> (dynamic verification recommended)` plus any overlapping `ASVS V#.#.#` or `Top 10 A##`.
-- **`ID`** — assigned at report generation; leave as a placeholder during the review.
+- **`OpenCRE`** — from the template's API lookup; omit when there is no result.
+- **`OWASP Ref`** — `MASVS-<GROUP>-<N>, MASWE-<NNNN>, MASTG-TEST-<NNNN> (dynamic verification recommended)` plus any overlapping ASVS requirement (form `v5.0.0-6.2.4`) or `Top 10 A##:2021`. Cite only the MASVS control when no bundled test informed the finding.
+- **`ID`** — `F-01`, `F-02`, …, unique within the report.
 - **`Location`, `Impact`, `Evidence`, `Remediation`, `Confidence`** — per the standard template.
 - **`MASTG references`** — mobile-only extension. Emit per the cross-references play rule in §3. Omit when the informing tests carry no non-TEST `@MASTG-<KIND>-####` refs.
 
@@ -224,6 +219,11 @@ Report-level rules:
 
 - **Sort** findings by severity: CRITICAL > HIGH > MEDIUM > LOW > INFORMATIONAL.
 - **Deduplicate** cross-group findings — e.g. a hard-coded key affecting both CRYPTO and STORAGE: keep one finding, cite the most specific MASVS control in `OWASP Ref`, and note the secondary group in `Impact`.
+
+## Verification
+
+- Reopen the location of each CRITICAL and HIGH finding and search for a mitigating control: a manifest or config override, a build-variant file, a server-side check, or test-only code. Drop or downgrade what does not hold.
+- After a fix, rerun the same scanner rule or signal search and reapply the same MASTG test.
 
 ## Output Format
 
@@ -241,19 +241,22 @@ Report-level rules:
 > Canonical content: <https://github.com/OWASP/mastg> · <https://mas.owasp.org/MASTG/>
 
 ### Findings
-[Standard finding template for each issue, sorted by severity. CWE resolved via the MASWE chain; OpenCRE N/A for mobile unless pre-mapped in `data/opencre/`; `OWASP Ref` carries `MASVS-<GROUP>-<N>, MASWE-<NNNN>, MASTG-TEST-<NNNN>`; each finding carries a `MASTG references:` bullet listing any non-TEST `@MASTG-<KIND>-####` cross-refs cited in the informing tests (omit when empty).]
+[Finding template for each issue, sorted by severity, with the per-field rules of step 5]
+
+### Not Covered
+[Controls with no MASTG test, files and checks skipped, and why]
 
 ### Positive Observations
 [Security controls that ARE in place — acknowledge good practices]
 
 ### RESILIENCE Static-Only Notice
-[Paragraph from the RESILIENCE block — confirms static signals only, defers runtime verification to Tier 3 `mobile-dynamic-test`]
+[Paragraph from the RESILIENCE block — confirms static signals only, defers runtime verification to dynamic testing]
 
 ### PRIVACY Static-Only Caveat
-[Paragraph from the PRIVACY block — confirms declared-intent inspection only, defers data-flow tracing to Tier 3]
+[Paragraph from the PRIVACY block — confirms declared-intent inspection only, defers data-flow tracing to dynamic testing]
 
 ### Dynamic-Test Follow-Up
-[List of MASTG-TEST IDs recommended for Tier 3 `mobile-dynamic-test`]
+[List of MASTG-TEST IDs recommended for dynamic testing]
 
 ### Summary
 | Severity | Count |
@@ -262,7 +265,26 @@ Report-level rules:
 | HIGH | N |
 | MEDIUM | N |
 | LOW | N |
-| INFO | N |
+| INFORMATIONAL | N |
+```
+
+Example finding (fake app):
+
+```markdown
+### [MEDIUM] AcmeDemo permits cleartext HTTP to its API
+
+- **ID**: F-01
+- **CWE**: CWE-319
+- **OpenCRE**: [636-854](https://www.opencre.org/cre/636-854) — Encrypt all communications
+- **OWASP Ref**: MASVS-NETWORK-1, MASWE-0050, MASTG-TEST-0235 (dynamic verification recommended)
+- **Location**: app/src/main/res/xml/network_security_config.xml:4
+- **Impact**: An attacker on the same network can read and change traffic to `api.acme-demo.invalid`.
+- **Evidence**: `<domain-config cleartextTrafficPermitted="true">` covers `api.acme-demo.invalid`; `ApiClient.kt:18` uses an `http://` base URL.
+- **Remediation**: Set `cleartextTrafficPermitted="false"` and change the base URL to `https://`.
+- **Checked against**: No build-variant override under `app/src/release/`; no scheme rewrite in the HTTP client (`ApiClient.kt:10-40`).
+- **Confidence**: HIGH
+- **MASTG references**:
+  - TECH: MASTG-TECH-0017
 ```
 
 ## References
@@ -271,5 +293,4 @@ Report-level rules:
 - [OWASP MASTG](https://mas.owasp.org/MASTG/) — Mobile Application Security Testing Guide (forward references only)
 - [OWASP MAS Checklist](https://mas.owasp.org/checklists/)
 - [OWASP ASVS v5.0](https://owasp.org/www-project-application-security-verification-standard/) — overlapping items (V11 Cryptography, V12 Secure Communication)
-- CWE-312, CWE-327, CWE-295, CWE-926, CWE-749, CWE-200
 - [OpenCRE](https://www.opencre.org) — cross-standard linking for findings
