@@ -1,6 +1,6 @@
 ---
 name: securability-engineering
-description: Writes or refactors code to FIASSE v1.0.4 securability attributes with ASVS 5.0 controls, and adds notes on what was applied and not verified. Use when asked to write, scaffold or harden security-sensitive code such as login, password reset, file upload, input handling, API endpoints or database queries, or for secure-by-default code. For a plain ASVS lookup without SSEM use security-guidance; for requirements use prd-securability-enhancement; for review use securability-engineering-review. Not for changes with no security effect.
+description: Load before reading files or writing code when asked to build, add, change, fix or refactor anything with login, permissions, tokens, payments, uploads, personal data, user input, API endpoints or database queries, even if the request never mentions security. Writes the code to FIASSE v1.0.4 with ASVS 5.0 controls and notes what was not verified. For a plain ASVS lookup without SSEM use security-guidance; for requirements use prd-securability-enhancement; for review use securability-engineering-review. Not for changes with no security effect, such as styling or copy.
 license: CC-BY-4.0
 ---
 
