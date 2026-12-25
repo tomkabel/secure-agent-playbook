@@ -50,6 +50,7 @@ Walk the 8 groups in priority order. For each group, load the group overview fro
 2. For each MASTG test ID, load `data/mastg/MASTG-TEST-####.md`.
 3. Apply the test's Static Analysis content (V1) or Steps/Observation/Evaluation (V2) to the source tree.
 4. Emit findings citing the MASVS control + the MASTG test ID + version (annotate `[V1 — no V2 successor]` when the test's `upstream_version: v1-fallback`).
+5. If the `mastg_tests:` list is empty or a listed file is missing, review against the control text alone, cap confidence at LOW, and list the control under "no bundled test" in the report. The same applies to MASTG IDs named below that are not in `data/mastg/`.
 
 **Play rule — RESILIENCE caveat:** Findings against any `MASVS-RESILIENCE-*` control are static-signal-only by physics. Append the RESILIENCE static-only notice and cap confidence at MEDIUM unless backed by an unambiguous build-flag signal (e.g. a literal `android:debuggable="true"` in a release manifest, which stays HIGH). Append referenced MASTG test IDs to the dynamic-test follow-up list at the end of the report.
 
