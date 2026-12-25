@@ -13,25 +13,26 @@ threats:
   - cross-context information leaks in multi-tenant vector stores
   - knowledge conflicts between retrieved and trained data
 summary: "Vector and embedding weaknesses affect RAG systems through unauthorized access to embeddings, data poisoning of knowledge bases, embedding inversion attacks, and cross-tenant information leaks in shared vector stores."
+aisvs_version: "1.01"
 aisvs_mappings:
   - section: "C8.1"
     title: "Access Controls on Memory & RAG Indices"
     requirements: ["8.1.1", "8.1.2", "8.1.3"]
   - section: "C8.2"
     title: "Embedding Sanitization & Validation"
-    requirements: ["8.2.1", "8.2.2"]
+    requirements: ["8.2.1", "8.2.2", "8.2.4"]
   - section: "C8.3"
-    title: "Memory Expiry, Revocation & Deletion"
+    title: "Memory Expiry & Revocation"
     requirements: ["8.3.1", "8.3.2", "8.3.3"]
-  - section: "C8.4"
-    title: "Prevent Embedding Inversion & Leakage"
-    requirements: ["8.4.1", "8.4.2"]
-  - section: "C8.5"
-    title: "Scope Enforcement for User-Specific Memory"
-    requirements: ["8.5.1", "8.5.2", "8.5.3", "8.5.4", "8.5.5"]
-  - section: "C5.5"
+  - section: "C5.2"
+    title: "AI Resource Authorization & Classification"
+    requirements: ["5.2.2"]
+  - section: "C5.3"
     title: "Multi-Tenant Isolation"
-    requirements: ["5.5.1", "5.5.2", "5.5.3", "5.5.4"]
+    requirements: ["5.3.1"]
+  - section: "C12.5"
+    title: "Training Data & Model Lifecycle Audit"
+    requirements: ["12.5.4"]
 ---
 
 # LLM08:2025 Vector and Embedding Weaknesses
@@ -65,14 +66,16 @@ This vulnerability category addresses risks in systems using Retrieval Augmented
 
 ## AISVS Controls
 
+AISVS 1.01; cite a requirement as `v1.01-Cx.y.z`.
+
 | AISVS Section | Control | Key Requirements |
 |---------------|---------|-----------------|
-| C8.1 Access Controls on RAG Indices | Namespace/collection scope controls with default-deny, scoped API claims, cross-scope detection | 8.1.1, 8.1.2, 8.1.3 |
-| C8.2 Embedding Sanitization | Detect sensitive data before embedding, reject malformed/poisoning inputs | 8.2.1, 8.2.2 |
-| C8.3 Memory Expiry & Deletion | Retention times on stored vectors, purge within defined timeframes, ensure unrecoverability | 8.3.1, 8.3.2, 8.3.3 |
-| C8.4 Embedding Inversion Prevention | Protect sensitive collections via encryption, privacy/utility regression tests | 8.4.1, 8.4.2 |
-| C8.5 User-Specific Memory Scope | Scope constraints in vector engine, prevent cross-scope collisions, adversarial multi-tenant tests | 8.5.1, 8.5.2, 8.5.3, 8.5.4, 8.5.5 |
-| C5.5 Multi-Tenant Isolation | Default-deny cross-tenant policies, authenticated tenant IDs, namespace segregation, per-tenant encryption | 5.5.1, 5.5.2, 5.5.3, 5.5.4 |
+| C8.1 Access Controls on Memory & RAG Indices | Unique tenant namespaces, immutable metadata, scoped retrieval | 8.1.1, 8.1.2, 8.1.3 |
+| C8.2 Embedding Sanitization & Validation | Mask sensitive fields; quarantine outlier and manipulating content | 8.2.1, 8.2.2, 8.2.4 |
+| C8.3 Memory Expiry & Revocation | Exclude expired and quarantined vectors; allow memory reset | 8.3.1, 8.3.2, 8.3.3 |
+| C5.2 AI Resource Authorization & Classification | Enforce the end user's authorization at each retrieval stage | 5.2.2 |
+| C5.3 Multi-Tenant Isolation | Isolate tenants in shared embedding and inference infrastructure | 5.3.1 |
+| C12.5 Training Data & Model Lifecycle Audit | Tag ingested documents with source, writer and time | 12.5.4 |
 
 ## Related Frameworks
 

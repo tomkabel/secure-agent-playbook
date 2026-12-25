@@ -12,22 +12,23 @@ threats:
   - hallucinated software packages weaponized for supply chain attacks
   - reputational and legal liability from incorrect AI outputs
 summary: "LLMs generate false or misleading information that appears credible (hallucination), causing security breaches when fabricated packages are weaponized, legal liability from incorrect advice, and reputational damage from authoritative-sounding misinformation."
+aisvs_version: "1.01"
 aisvs_mappings:
   - section: "C7.2"
     title: "Hallucination Detection & Mitigation"
     requirements: ["7.2.1", "7.2.2", "7.2.3"]
-  - section: "C7.5"
-    title: "Explainability & Transparency"
-    requirements: ["7.5.1", "7.5.2"]
-  - section: "C10.1"
-    title: "Model Alignment & Safety"
-    requirements: ["10.1.1", "10.1.2", "10.1.3"]
-  - section: "C13.4"
-    title: "Explainable-AI Techniques"
-    requirements: ["13.4.1", "13.4.2", "13.4.3"]
-  - section: "C13.6"
-    title: "Uncertainty Quantification"
-    requirements: ["13.6.1", "13.6.2", "13.6.3", "13.6.4"]
+  - section: "C7.4"
+    title: "Source Attribution & Citation Integrity"
+    requirements: ["7.4.1", "7.4.2", "7.4.3"]
+  - section: "C11.1"
+    title: "Model Alignment, Safety, and Robustness Testing and Training"
+    requirements: ["11.1.2", "11.1.5"]
+  - section: "C11.2"
+    title: "Membership-Inference and Model-Inversion Mitigation"
+    requirements: ["11.2.3"]
+  - section: "C12.3"
+    title: "Model, Data, and Performance Drift Detection"
+    requirements: ["12.3.2", "12.3.3"]
 ---
 
 # LLM09:2025 Misinformation
@@ -63,13 +64,15 @@ This vulnerability addresses how LLMs generate false or misleading information t
 
 ## AISVS Controls
 
+AISVS 1.01; cite a requirement as `v1.01-Cx.y.z`.
+
 | AISVS Section | Control | Key Requirements |
 |---------------|---------|-----------------|
-| C7.2 Hallucination Detection | Calculate confidence scores, block low-confidence responses, log hallucination events | 7.2.1, 7.2.2, 7.2.3 |
-| C7.5 Explainability & Transparency | Display confidence scores and reasoning summaries, sanitize explanations | 7.5.1, 7.5.2 |
-| C10.1 Model Alignment & Safety | Version-controlled alignment test-suite, refusal guard-rails, harmful-content metrics | 10.1.1, 10.1.2, 10.1.3 |
-| C13.4 Explainable-AI Techniques | Human-readable explanations, explanation quality validation, feature importance scores | 13.4.1, 13.4.2, 13.4.3 |
-| C13.6 Uncertainty Quantification | Confidence scores with outputs, uncertainty triggers human review, calibrated methods | 13.6.1, 13.6.2, 13.6.3, 13.6.4 |
+| C7.2 Hallucination Detection & Mitigation | Estimate confidence, fall back below a threshold, verify high-risk answers | 7.2.1, 7.2.2, 7.2.3 |
+| C7.4 Source Attribution & Citation Integrity | Attribute RAG answers to retrieved sources | 7.4.1, 7.4.2, 7.4.3 |
+| C11.1 Model Alignment, Safety, and Robustness Testing and Training | Run alignment tests on every update and flag harmful-content regressions | 11.1.2, 11.1.5 |
+| C11.2 Membership-Inference and Model-Inversion Mitigation | Calibrate outputs to reduce overconfidence | 11.2.3 |
+| C12.3 Model, Data, and Performance Drift Detection | Monitor hallucinations and track their rate | 12.3.2, 12.3.3 |
 
 ## Related Frameworks
 
