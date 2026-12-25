@@ -1,6 +1,8 @@
 # Play: Secrets Scan
 
-Detect hardcoded credentials, API keys, tokens, and other secrets in source code and configuration files.
+Find hardcoded credentials, API keys, tokens and private keys in files and git history, without copying any of them into the conversation or the report.
+
+**Contents:** [Trigger conditions](#trigger-conditions) · [Inputs](#inputs) · [Procedure](#procedure) · [Verification](#verification) · [Output format](#output-format) · [References](#owasp-references)
 
 ## Trigger Conditions
 
@@ -12,118 +14,117 @@ Use this skill when:
 
 ## Inputs
 
-- Repository or directory to scan
-- (Optional) List of known-safe patterns to ignore (e.g., test fixtures, example placeholders)
-- (Optional) Whether to scan git history or just current files
+Ask for these before scanning:
+
+- The path to scan
+- Whether to include git history
+- Known-safe patterns or files (test fixtures, placeholders), applied after the scan and listed in the report
 
 ## Procedure
 
-### 1. Run Automated Scanner
+### 1. Run a scanner
 
-Use available tools in order of preference:
+Scanner output can contain the secrets themselves. Write it to a temporary file outside the repository, read only the fields below, and delete the file. Never print the file or a match.
 
-1. **trufflehog** (recommended — scans current files + git history):
-   ```bash
-   trufflehog filesystem "<path>" --no-verification --json
-   trufflehog git "file://<repo_path>" --no-verification --json  # includes git history
-   ```
+**gitleaks** (`--redact` replaces the matched values):
 
-2. **gitleaks** (git-aware scanning):
-   ```bash
-   gitleaks git "<path>" --redact --report-format=json --report-path="$(mktemp)"
-   ```
+```bash
+report=$(mktemp)
+gitleaks git --redact --report-format=json --report-path="$report" "<repo>"    # history of a git repository
+jq -r '.[] | [.RuleID, .File, .StartLine, .Commit] | @tsv' "$report"
+gitleaks dir --redact --report-format=json --report-path="$report" "<path>"    # files on disk, including untracked ones
+jq -r '.[] | [.RuleID, .File, .StartLine] | @tsv' "$report"
+rm -f "$report"
+```
 
-3. **detect-secrets** (Yelp's baseline-aware scanner):
-   ```bash
-   detect-secrets scan <path> --all-files
-   ```
+Exit 1 means leaks were found (or the run failed: check the log), 0 means none.
 
-Scanner output contains the secrets themselves: do not paste it into the conversation or a report. Without `--no-verification`, trufflehog sends each candidate credential to its provider to test it; do that only with the owner's agreement.
+**trufflehog** (its JSON contains the raw values, so always filter):
 
-If no scanner is installed, proceed with manual analysis.
+```bash
+report=$(mktemp)
+filter='select(.DetectorName) | (.SourceMetadata.Data.Git // .SourceMetadata.Data.Filesystem) as $m
+  | [.DetectorName, $m.file, $m.line, ($m.commit // "-"), .Verified] | @tsv'
+trufflehog git "file://<absolute_repo_path>" --no-verification --json > "$report"    # history
+jq -r "$filter" "$report"
+trufflehog filesystem "<path>" --no-verification --json > "$report"                 # files on disk
+jq -r "$filter" "$report"
+rm -f "$report"
+```
 
-### 2. Manual Pattern Analysis
+The exit code is 0 even with findings unless `--fail` is set; a non-zero code without it is an error, so read the log. `filesystem` also reads `.git/objects`; a hit there is a history finding, so get its commit from the `git` run.
 
-Search for these high-confidence patterns:
+`--no-verification` matters: without it, trufflehog sends each candidate credential to its provider to test it. Turn verification on only with the owner's agreement. With it off, `Verified` is always `false` and says nothing about whether the credential works.
 
-#### API Keys & Tokens
-| Pattern | Service | Regex Hint |
-|---------|---------|-----------|
-| `AKIA[0-9A-Z]{16}` | AWS Access Key ID | Exact format |
-| `sk-[a-zA-Z0-9]{48}` | OpenAI API Key | Prefix match |
-| `sk-ant-[a-zA-Z0-9-]{80,}` | Anthropic API Key | Prefix match |
-| `ghp_[a-zA-Z0-9]{36}` | GitHub Personal Access Token | Prefix match |
-| `gho_`, `ghu_`, `ghs_`, `ghr_` | GitHub OAuth/App tokens | Prefix match |
-| `xoxb-`, `xoxp-`, `xoxs-` | Slack tokens | Prefix match |
-| `SG\.[a-zA-Z0-9_-]{22}\.[a-zA-Z0-9_-]{43}` | SendGrid API Key | Format match |
-| `sk_live_`, `pk_live_`, `rk_live_` | Stripe keys | Prefix match |
+**Suppressions in an untrusted repository:** `.gitleaks.toml`, `.gitleaksignore`, `gitleaks:allow` and `trufflehog:ignore` can hide findings. Look for them, and rescan with `--ignore-gitleaks-allow` and your own `--config` (gitleaks) or `--no-ignore-tag` (trufflehog).
 
-#### Credentials in Config
-| Pattern | What to Look For |
-|---------|-----------------|
-| Connection strings | `://user:password@host` patterns |
-| Password assignments | `password = "..."`, `PASSWORD: ...`, `passwd`, `secret` |
-| Private keys | `-----BEGIN (RSA\|EC\|OPENSSH) PRIVATE KEY-----` |
-| Certificates | PEM-encoded certificates with private key material |
-| JWT secrets | `JWT_SECRET`, `TOKEN_SECRET` assignments |
-| Database credentials | `DB_PASSWORD`, `MONGO_URI`, `DATABASE_URL` with embedded credentials |
+### 2. Fallback: pattern search when no scanner is installed
 
-#### High-Risk File Patterns
-Scan these files with extra scrutiny:
-- `.env`, `.env.*` files
-- `**/config/**`, `**/settings/**`
-- `docker-compose*.yml` (environment sections)
-- `*.tfvars`, `terraform.tfstate`
-- `kubeconfig`, `*.kubeconfig`
-- `credentials`, `credentials.json`, `service-account*.json`
-- `.npmrc`, `.pypirc`, `pip.conf` (registry tokens)
-- `**/ci/**`, `.github/workflows/**` (inline secrets)
+Skip this step when a scanner ran. Print locations only:
 
-### 3. Contextual Analysis
+```bash
+grep -rnIE -e '<regex>' "<path>" | cut -d: -f1,2                       # files
+git -C "<repo>" log --all -G'<regex>' --format='%h' --name-only        # history
+```
 
-For each detected secret:
+| Secret | Regex |
+|--------|-------|
+| AWS access key ID | `(AKIA\|ASIA)[0-9A-Z]{16}` |
+| Anthropic API key | `sk-ant-[A-Za-z0-9_-]{20,}` |
+| OpenAI API key | `sk-(proj-)?[A-Za-z0-9_-]{32,}` |
+| GitHub token | `(gh[pousr]_[A-Za-z0-9]{36}\|github_pat_[A-Za-z0-9_]{22,})` |
+| Slack token | `xox[bps]-[A-Za-z0-9-]{10,}` |
+| SendGrid API key | `SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}` |
+| Stripe secret or restricted key | `(sk\|rk)_live_[A-Za-z0-9]{16,}` |
+| Private key | `BEGIN [A-Z ]*PRIVATE KEY` |
+| Connection string | `://[^/: ]+:[^@/ ]+@` |
+| Assignments | `(PASSWORD\|PASSWD\|SECRET\|TOKEN\|MONGO_URI\|DATABASE_URL)[A-Z_]*[[:space:]]*[:=]` |
 
-1. **Is it real?** Filter out:
-   - Placeholder values (`CHANGE_ME`, `xxx`, `your-api-key-here`, `<token>`)
-   - Test fixtures with known dummy values
-   - Documentation examples
-   - Base64-encoded non-secret data that matches key patterns
+In the commands, write `|` without the backslash. Check these files even when the patterns miss: `.env*`, config and settings directories, `docker-compose*.yml`, `*.tfvars`, `terraform.tfstate`, kubeconfig files, `credentials*.json`, `service-account*.json`, `.npmrc`, `.pypirc`, `pip.conf`, CI workflow files.
 
-2. **Is it active?** If possible:
-   - Check if the key format is currently valid for the service
-   - Look for rotation evidence (was it replaced in a later commit?)
-   - Check `.gitignore` — is the file supposed to be excluded?
+### 3. Set status and severity
 
-   Severity: CRITICAL for a production credential confirmed active; HIGH for a production credential of unknown status; MEDIUM for a non-production credential; LOW if rotation is confirmed.
+Drop placeholders (`CHANGE_ME`, `<token>`) and format-only matches such as encoded data. For every other hit, record what the credential reaches, what it may do, how long it has been exposed, and one status:
 
-3. **What's the blast radius?**
-   - What service does this credential access?
-   - What permissions does it grant?
-   - Is it a production or development credential?
-   - How long has it been exposed?
+| Status | Evidence | Severity |
+|--------|----------|----------|
+| Verified active, or production | Provider verification succeeded, or the owner or configuration shows production use | CRITICAL if it gives code execution, full system control or bulk data; otherwise HIGH |
+| Unknown (treat as active) | No verification run, verification failed or was inconclusive | Rate by what the credential grants, as if it works |
+| Revoked | The owner or the provider console confirms revocation | LOW |
+| Test fixture | A dummy value that only tests use; cite the test | INFORMATIONAL, with that reason |
 
-### 4. Check Preventive Controls
+Removing a value in a later commit does not revoke it. Confidence: HIGH when verified, MEDIUM for a provider-specific format, LOW for a generic or entropy match.
 
-Verify that the project has:
-- [ ] `.gitignore` entries for sensitive files (`.env`, `*.key`, `*.pem`, tfstate, etc.)
-- [ ] Pre-commit hooks for secret scanning (trufflehog, gitleaks, detect-secrets)
-- [ ] CI pipeline secret scanning step
-- [ ] Documentation on how to manage secrets (env vars, vault, etc.)
-- [ ] `.gitleaks.toml` or equivalent allowlist config for known false positives
+### 4. Check preventive controls
+
+Cite the file that shows each control, or report it missing:
+
+- `.gitignore` covers sensitive files (`.env`, `*.key`, `*.pem`, tfstate)
+- A pre-commit hook runs a secret scanner
+- A CI job runs a secret scanner
+- Documentation says where secrets come from (environment, vault)
+
+## Verification
+
+- Reopen each location (without echoing the value) and look for evidence that it is a placeholder, a fixture or already revoked.
+- After remediation: rotate or revoke first, then rerun the same scan. Rewriting git history does not undo exposure and breaks clones, so it is the repository owner's decision.
 
 ## Output Format
+
+Use [templates/finding.md](../templates/finding.md) for each secret. Show the type, the location and at most the first 4 characters of the value.
 
 ```markdown
 ## Secrets Scan: [Repository/Directory]
 
 ### Scan Summary
-- **Scanner used**: [tool or manual]
+- **Scanner used**: [tool and version, verification on or off, or manual]
 - **Scope**: Current files | Git history | Both
-- **Files scanned**: [count]
-- **Secrets found**: [count by category]
+- **Files or commits scanned**: [count]
+- **Secrets found**: [count by type]
+- **Ignored as known-safe**: [patterns or files, or none]
 
 ### Findings
-[Standard finding template for each secret, with type and blast radius]
+[Finding template for each secret, with status and what it grants]
 
 ### Preventive Controls
 | Control | Status |
@@ -133,19 +134,33 @@ Verify that the project has:
 | CI secret scanning | Present/Missing |
 
 ### Immediate Actions Required
-[If active production secrets are found, list rotation steps]
+[Rotation steps for active and unknown credentials]
+
+### Not Scanned
+[For example history, submodules, binaries, archives, with reasons]
 ```
 
-## Important Notes
+Example finding (fake project):
 
-- **Never include the actual secret value in findings.** Show a redacted version: `AKIA****EXAMPLE`
-- If active production secrets are found, flag this as requiring **immediate rotation** — the secret must be assumed compromised once it's been in version control
-- Historical secrets in git history remain accessible even after deletion from current files — git history rewriting or rotation is required
+```markdown
+### [HIGH] Stripe live secret key committed in deployment config
+
+- **ID**: F-01
+- **CWE**: CWE-798
+- **OpenCRE**: [774-888](https://www.opencre.org/cre/774-888) — Do not store secrets in the code
+- **OWASP Ref**: Top 10 A07:2021
+- **Location**: deploy/acme-demo.env:3
+- **Impact**: Anyone who can read the repository or an old clone can call the payment account's API with this key's permissions.
+- **Evidence**: gitleaks `stripe-access-token`, commit `0000000`, value `sk_l****` (rest not shown). Status: unknown (treat as active); verification was not run.
+- **Remediation**: Roll the key in the Stripe dashboard, load the new one from the deployment's secret store, rerun the scan.
+- **Checked against**: No revocation record in the repository; `.gitignore` has no `*.env` entry; searched `tests/` for a use of this file and found none.
+- **Confidence**: MEDIUM
+```
 
 ## OWASP References
 
-- **A07:2021** — Identification and Authentication Failures
-- **CWE-798** — Use of Hard-coded Credentials
-- **CWE-312** — Cleartext Storage of Sensitive Information
+- **A07:2021**: Identification and Authentication Failures
+- **CWE-798**: Use of Hard-coded Credentials
+- **CWE-312**: Cleartext Storage of Sensitive Information
 - OWASP Cheat Sheet: Secrets Management
 - OWASP WSTG-CONF-04: Review Old Backup and Unreferenced Files for Sensitive Information
