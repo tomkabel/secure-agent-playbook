@@ -15,9 +15,9 @@ Dependency audit of a Node.js/Express application identified 4 vulnerabilities a
 
 | # | Severity | Title | CWE | OpenCRE | OWASP Ref | Status |
 |---|----------|-------|-----|---------|-----------|--------|
-| 1 | CRITICAL | Prototype Pollution in lodash | CWE-1321 | [CRE-667-655](https://www.opencre.org/cre/667-655) | A06:2021 | Open |
+| 1 | CRITICAL | Prototype Pollution in lodash | CWE-1321 | [CRE-042-550](https://www.opencre.org/cre/042-550) | A06:2021 | Open |
 | 2 | HIGH | JWT Verification Bypass in jsonwebtoken | CWE-347 | [CRE-028-727](https://www.opencre.org/cre/028-727) | A02:2021 | Open |
-| 3 | HIGH | Open Redirect in express | CWE-601 | [CRE-475-608](https://www.opencre.org/cre/475-608) | A01:2021 | Open |
+| 3 | HIGH | Open Redirect in express | CWE-601 | [CRE-232-217](https://www.opencre.org/cre/232-217) | A01:2021 | Open |
 | 4 | MEDIUM | ReDoS in semver | CWE-1333 | [CRE-764-507](https://www.opencre.org/cre/764-507) | A06:2021 | Open |
 
 ## Findings Detail
@@ -27,7 +27,7 @@ Dependency audit of a Node.js/Express application identified 4 vulnerabilities a
 - **ID**: NDC-2026-001
 - **CWE**: [CWE-1321](https://cwe.mitre.org/data/definitions/1321.html)
 - **CVE**: CVE-2020-28500, CVE-2021-23337
-- **OpenCRE**: [CRE-667-655](https://www.opencre.org/cre/667-655) — Object Integrity
+- **OpenCRE**: [CRE-042-550](https://www.opencre.org/cre/042-550) — Object Integrity
 - **OWASP Ref**: A06:2021 Vulnerable and Outdated Components
 - **Location**: `package-lock.json` (lodash@4.17.20)
 - **Impact**: Attacker can modify `Object.prototype` via `_.set()`, `_.setWith()`, or `_.zipObjectDeep()`, leading to property injection across the application. In an Express context, this can escalate to remote code execution via polluted properties consumed by template engines or ORM query builders.
@@ -89,7 +89,7 @@ Dependency audit of a Node.js/Express application identified 4 vulnerabilities a
 - **ID**: NDC-2026-003
 - **CWE**: [CWE-601](https://cwe.mitre.org/data/definitions/601.html)
 - **CVE**: CVE-2024-29041
-- **OpenCRE**: [CRE-475-608](https://www.opencre.org/cre/475-608) — Redirect Validation
+- **OpenCRE**: [CRE-232-217](https://www.opencre.org/cre/232-217) — Redirect Validation
 - **OWASP Ref**: A01:2021 Broken Access Control
 - **Location**: `package-lock.json` (express@4.18.2)
 - **Impact**: Attacker can craft URLs that cause `res.redirect()` to send users to an attacker-controlled domain, enabling phishing attacks. Exploitable when the redirect target comes from user input.
@@ -159,9 +159,9 @@ Dependency audit of a Node.js/Express application identified 4 vulnerabilities a
 
 | CRE ID | Requirement | CWE | ASVS | WSTG | NIST 800-53 | Findings |
 |--------|-------------|-----|------|------|-------------|----------|
-| [CRE-667-655](https://www.opencre.org/cre/667-655) | Object Integrity | CWE-1321 | V1.14 | — | SI-10 | #1 |
+| [CRE-042-550](https://www.opencre.org/cre/042-550) | Object Integrity | CWE-1321 | V1.14 | — | SI-10 | #1 |
 | [CRE-028-727](https://www.opencre.org/cre/028-727) | Cryptographic Verification | CWE-347 | V6.2 | WSTG-CRYP-01 | SC-13 | #2 |
-| [CRE-475-608](https://www.opencre.org/cre/475-608) | Redirect Validation | CWE-601 | V5.1 | WSTG-CLNT-04 | — | #3 |
+| [CRE-232-217](https://www.opencre.org/cre/232-217) | Redirect Validation | CWE-601 | V5.1 | WSTG-CLNT-04 | — | #3 |
 | [CRE-764-507](https://www.opencre.org/cre/764-507) | Input Validation | CWE-1333 | V5.5 | — | SI-10 | #4 |
 
 ## Recommendations

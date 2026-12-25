@@ -158,7 +158,7 @@ Findings: CRITICAL 1 | HIGH 2 | MEDIUM 1 | LOW 0
 ### [CRITICAL] SQL Injection in User Lookup
 
 - **CWE**: [CWE-89](https://cwe.mitre.org/data/definitions/89.html)
-- **OpenCRE**: [CRE-764-507](https://www.opencre.org/cre/764-507) — Injection Prevention
+- **OpenCRE**: [CRE-732-873](https://www.opencre.org/cre/732-873) — Lock/precompile queries (parameterization) to avoid injection attacks
 - **OWASP Ref**: A03:2021 Injection
 - **Location**: `src/auth/login.js:42`
 - **Impact**: Attacker can extract the entire users table, bypass authentication, or execute arbitrary SQL via crafted `id` parameter
