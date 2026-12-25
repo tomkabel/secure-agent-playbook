@@ -36,7 +36,7 @@ Use this skill when:
 
 Scan lockfiles where they exist: they record the resolved versions, including transitive dependencies. A requirements.txt counts as a lockfile only if it pins every dependency, transitive ones included, with `==`.
 
-A manifest that allows a version range and has no committed lockfile is a finding: the build can resolve versions that nobody scanned. A scanner may report the range's lowest version as installed (`osv-scanner --no-resolve` does), so mark results from such a manifest as unconfirmed. A requirement with no version appears in no result: compare the manifest with the scan (`--all-packages` shows an empty version) and list each such name under Not Checked.
+A manifest that allows a version range and has no committed lockfile is a finding: the build can resolve versions that nobody scanned. A scanner may report the range's lowest version as installed (`osv-scanner --no-resolve` does), so mark results from such a manifest as unconfirmed. A requirement with no version can be extracted and then skipped by the advisory lookup. Reconcile the package inventory below with each manifest or lockfile.
 
 ### 2. Run the scan
 
@@ -50,11 +50,10 @@ A manifest that allows a version range and has no committed lockfile is a findin
 | govulncheck | Module lookups against vuln.go.dev, which show which modules you use; Go may also download modules |
 | trivy | Downloads its database and matches locally; `--offline-scan` stops dependency lookups and `--skip-db-update` reuses a cached database |
 
-If package names are confidential, download the databases once and then scan offline:
+If package names are confidential, download the databases once and pass `--offline` to the JSON scan below:
 
 ```bash
-osv-scanner scan source --offline --download-offline-databases --lockfile=<lockfile>   # fetches whole databases
-osv-scanner scan source --offline --lockfile=<lockfile>
+osv-scanner scan source --offline --download-offline-databases --lockfile="<lockfile>"   # fetches whole databases
 ```
 
 Offline with no cached database for an ecosystem, osv-scanner 2.8.0 prints an error, exits 127 and still shows a "0 vulnerabilities" summary. Treat that as not scanned.
@@ -63,27 +62,47 @@ Offline with no cached database for an ecosystem, osv-scanner 2.8.0 prints an er
 
 **Ignore files** in the repository (`osv-scanner.toml`, `.trivyignore`) hide results. List each entry with its reason under Not Checked, or disable them with `--config=<empty file>` (osv-scanner) and `--ignorefile=` (trivy).
 
-**Untrusted repository:** scan those inputs, manifests with `--no-resolve`, with osv-scanner only, from outside the repository. Do not run npm, pip-audit, govulncheck, Gradle, Maven or other ecosystem tools in it: they read project configuration and some build or download packages. Pass your own empty config:
-
-```bash
-empty=$(mktemp)
-osv-scanner scan source --config="$empty" --no-resolve --lockfile=<path> --format=json
-```
+**Untrusted repository:** scan those inputs, manifests with `--no-resolve`, with osv-scanner only, from outside the repository. Do not run npm, pip-audit, govulncheck, Gradle, Maven or other ecosystem tools in it: they read project configuration and some build or download packages. Add `--config="$empty" --no-resolve` to the OSV command below, with `empty` pointing to a fresh empty file outside the repository.
 
 **Commands.** Use osv-scanner first; add an ecosystem tool where it adds evidence. Set `out=$(mktemp)` and keep reports out of the repository.
 
 **osv-scanner** (multi-ecosystem; repeat `--lockfile` for several files):
 
 ```bash
-osv-scanner scan source --lockfile=<lockfile> --format=json --output-file="$out"
-jq -r '.results[].packages[] | .package as $p | . as $e | .groups[] as $g
-  | [$p.name, $p.version, ($g.ids|join(",")), ($g.aliases|join(",")), ($g.max_severity | if . == "" then "unrated" else . end),
-     ([$e.vulnerabilities[] | select(.id as $i | $g.ids | index($i)) | .affected[]
-       | select(.package.name==$p.name) | .ranges[]? | select(.type!="GIT") | .events[].fixed // empty] | unique | join(","))]
-  | @tsv' "$out"
+(
+  : > "$out" || exit 1
+  status=0
+  osv-scanner scan source --lockfile="<lockfile>" --all-packages --format=json --output-file="$out" || status=$?
+  case "$status" in
+    0|1) ;;
+    *) printf 'OSV scan incomplete (exit %s); reconcile inputs under Not Checked.\n' "$status" >&2; exit 1 ;;
+  esac
+  if ! jq -es 'length == 1 and (.[0].results | type == "array" and length > 0 and
+      all(.[]; (.source.path | type == "string") and (.packages | type == "array" and
+        all(.[]; (.package.name | type == "string" and length > 0)))) and
+      any(.[]; .packages | length > 0))' "$out" >/dev/null; then
+    printf 'OSV scan incomplete (missing or invalid package inventory).\n' >&2
+    exit 1
+  fi
+
+  printf 'Package inventory (source, ecosystem, name, version, status)\n'
+  jq -r '.results[] | .source.path as $source | .packages[] | .package
+    | [$source, .ecosystem, .name, (.version // ""),
+       (if (.version // "") == "" then "Not Checked (no version)" else "version reported" end)]
+    | @tsv' "$out" || exit 1
+
+  printf 'Advisory groups\n'
+  jq -r '.results[].packages[] | .package as $p | . as $e | .groups[]? as $g
+    | [$p.name, $p.version, ($g.ids|join(",")), ($g.aliases|join(",")), ($g.max_severity | if . == "" then "unrated" else . end),
+       ([$e.vulnerabilities[] | select(.id as $i | $g.ids | index($i)) | .affected[]
+         | select(.package.name==$p.name) | .ranges[]? | select(.type!="GIT") | .events[].fixed // empty] | unique | join(","))]
+    | @tsv' "$out"
+)
 ```
 
-Columns: package, installed version, advisory ID, aliases, CVSS score, fixed versions. Several fixed versions belong to different release branches: take the one for the installed branch. Exit 0: nothing found. 1: vulnerabilities found. 128: no packages found, so nothing was scanned. Any other code: error.
+Advisory columns: package, installed version, advisory ID, aliases, CVSS score, fixed versions. Several fixed versions belong to different release branches: take the one for the installed branch. Exit 0 means no findings for versions checked. Exit 1 means findings, 128 means no packages found, and other codes mean errors.
+
+Compare the inventory with **every input file**, including referenced requirements and lockfiles for the selected build. Use the scanner diagnostics to identify local, unsupported or otherwise skipped packages. Put each missing or unversioned package and its source under **Not Checked**, along with any inputs or packages whose coverage cannot be established. A version in the inventory is extraction evidence, so confirm that the scanner could look it up and that it represents the resolved version before claiming coverage.
 
 **npm audit** (Node.js):
 
@@ -107,15 +126,15 @@ List every skipped package under Not Checked: it does not make the run fail. Exi
 **govulncheck** (Go; reads the source, so it also answers reachability):
 
 ```bash
-govulncheck -format json ./... > "$out"
-jq -rs '[.[] | select(.finding) | .finding] | group_by(.osv)[] | . as $g
+govulncheck -format json ./... > "$out" &&
+jq -rs '[.[] | select(.finding) | .finding] | group_by([.osv, .trace[0].module])[] | . as $g
   | ([$g[] | select(.trace[0].function)] | first) as $c | ($c // $g[0]) as $f
   | [$f.osv, $f.trace[0].module, $f.trace[0].version, ($f.fixed_version // "-"),
      (if $c then "reachable" else "not reachable" end), ($c.trace[0].function // "-"),
      ($c.trace[-1].position // null | if . then "\(.filename):\(.line)" else "-" end)] | @tsv' "$out"
 ```
 
-govulncheck emits module, package and symbol findings for one advisory, so group by ID: it is `reachable` if any of them has a function. Columns: advisory ID, module, installed version, fixed version, state, affected function, call site. CVE and GHSA aliases are in the `.osv.aliases` of the matching record. With `-format json` the exit code is 0 even with findings; in text mode 3 means vulnerabilities in called code.
+govulncheck emits module, package and symbol findings for one advisory, so group by advisory ID and affected module. A module row is `reachable` if any of its findings has a function. If you summarize across modules, report an advisory as reachable when any module row is reachable and retain every affected module and fixed version. Columns: advisory ID, module, installed version, fixed version, state, affected function, call site. CVE and GHSA aliases are in the `.osv.aliases` of the matching record. Record a nonzero JSON-mode exit under Not Checked. With `-format json` the exit code is 0 even with findings; in text mode 3 means vulnerabilities in called code.
 
 **trivy** (multi-ecosystem, also images; excludes development dependencies unless `--include-dev-deps`):
 
@@ -144,7 +163,7 @@ For each vulnerability:
    | `not reachable` | The affected function is known and no call to it exists; cite the search or tool output, including calls made inside other dependencies |
    | `unknown` | Anything else, including an import with no function-level data |
 
-   `unknown` never lowers severity. For Go, use the govulncheck state per advisory; `not reachable` holds only for the scanned build, not for calls through reflection, behind other build tags or only from tests (`-test`).
+   `unknown` never lowers severity. For Go, use the govulncheck state per advisory and module; `not reachable` holds only for the scanned build, not for calls through reflection, behind other build tags or only from tests (`-test`).
 2. **Set severity**: start from the advisory's rating. If it has none, use the rating of its CVE or GHSA alias; if there is none, rate from the advisory text, mark it `unrated by source` and never omit it. Move a rating only for a stated reason about this deployment, such as the input the affected function receives or a `not reachable` result.
 3. **Identify the fix**: the fixed version, whether it is a major bump, and whether a direct dependency or a transitive one must change.
 
