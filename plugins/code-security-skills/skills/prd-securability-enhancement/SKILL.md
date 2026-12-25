@@ -1,6 +1,6 @@
 ---
 name: prd-securability-enhancement
-description: Enhance PRDs, feature specs, user stories, or product briefs with explicit OWASP ASVS coverage and FIASSE v1.0.4 SSEM implementation guidance — before code is written. Trigger on "harden the PRD/spec", "choose ASVS level", "map features to ASVS", "find missing security requirements", "add NFRs for security", "make these requirements securable", "security-review my product brief". For code review use securability-engineering-review; for code generation use securability-engineering.
+description: Rewrites a PRD, spec, user stories or product brief so each feature has testable security requirements from OWASP ASVS 5.0 and FIASSE v1.0.4 guidance, before code is written. Use when asked to harden a spec, find missing security requirements, choose an ASVS level, map features to ASVS or add security acceptance criteria to stories. Not for reviewing code (securability-engineering-review), writing it (securability-engineering) or looking up requirements while implementing one feature (security-guidance).
 license: CC-BY-4.0
 ---
 

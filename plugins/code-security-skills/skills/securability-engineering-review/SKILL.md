@@ -1,6 +1,6 @@
 ---
 name: securability-engineering-review
-description: Score a codebase, file, or merge request against the FIASSE v1.0.4 SSEM model — 0-10 per attribute, equal-weighted pillars, evidence-backed strengths and weaknesses, prioritized recommendations, 50-item checklist appendix. Trigger on "review/score/audit securability", "SSEM scorecard", "FIASSE/SSEM compliance", "where would I start hardening this?", "is this audit-ready?", "security posture baseline" — including phrasings that don't say SSEM explicitly. For requirements use prd-securability-enhancement; for new code use securability-engineering.
+description: Scores a codebase, file or merge request against the FIASSE v1.0.4 SSEM model, 0-10 per attribute, with evidence and prioritized recommendations. Use when asked to rate or score securability, for an SSEM scorecard or FIASSE compliance check, for a baseline of how maintainable, trustworthy and reliable code is, where to start hardening it, or whether it is audit-ready. For vulnerability findings use code-review-security. For requirements use prd-securability-enhancement; for new code use securability-engineering.
 license: CC-BY-4.0
 ---
 
