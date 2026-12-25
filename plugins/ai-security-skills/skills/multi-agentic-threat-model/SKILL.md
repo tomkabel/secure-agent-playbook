@@ -1,12 +1,12 @@
 ---
 name: multi-agentic-threat-model
-description: Comprehensive threat modeling for multi-agent systems using CSA MAESTRO 7-layer framework and OWASP Multi-Agentic System Threat Modeling Guide v1.0. Systematically analyzes threats across all architectural layers from foundation models to agent ecosystems.
+description: Comprehensive threat modeling for multi-agent systems using CSA MAESTRO 7-layer framework and OWASP Multi-Agentic System Threat Modeling Guide v1.0. Systematically analyzes threats across all architectural layers from foundation models to agent ecosystems. Use when threat modeling a system in which several AI agents communicate, delegate work or share tools and memory.
 license: CC-BY-4.0
 ---
 
 # Multi-Agentic System Threat Modeling
 
-Conduct comprehensive threat modeling for multi-agent systems using the Cloud Security Alliance (CSA) MAESTRO framework's 7-layer architecture and OWASP Multi-Agentic System Threat Modeling Guide v1.0.
+Conduct comprehensive threat modeling for multi-agent systems using the Cloud Security Alliance (CSA) MAESTRO framework's 7-layer architecture and OWASP Multi-Agentic System Threat Modeling Guide v1.0. Follow the full procedure in [plays/multi-agentic-threat-model.md](../../plays/multi-agentic-threat-model.md).
 
 ## Steps
 
