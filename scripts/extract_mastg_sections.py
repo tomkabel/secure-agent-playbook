@@ -22,6 +22,7 @@ PRIVACY directory fallback:
 Usage:
     extract_mastg_sections.py <upstream-mastg-root> [<output-dir>]
 """
+import posixpath
 import re
 import sys
 from pathlib import Path
@@ -192,6 +193,14 @@ def get_v2_path(mastg_root: Path, test_id: str) -> Path | None:
     return matches[0] if matches else None
 
 
+def absolutize_links(body: str, upstream_path: str, upstream_tag: str) -> str:
+    """Point links to other upstream files at GitHub; those files are not copied here."""
+    def replace(match):
+        target = posixpath.normpath(posixpath.join(posixpath.dirname(upstream_path), match[1]))
+        return f"](https://github.com/OWASP/mastg/blob/{upstream_tag}/{target}"
+    return re.sub(r"\]\(((?:\.\./)+[^)#\s]+)", replace, body)
+
+
 def render_output_file(record: dict, mastg_root: Path, upstream_tag: str,
                        covers_masvs: list[str]) -> tuple[str, str]:
     """Return (filename, file_content) for one extracted test."""
@@ -217,6 +226,7 @@ def render_output_file(record: dict, mastg_root: Path, upstream_tag: str,
         covers_masvs=covers_masvs,
     )
     yaml_text = yaml.safe_dump(fm, sort_keys=False, allow_unicode=True)
+    body = absolutize_links(body, rel_path, upstream_tag)
     return f"{test_id}.md", f"---\n{yaml_text}---\n{body}"
 
 
