@@ -31,11 +31,11 @@ Default to source review. Send requests to a running system only with the owner'
 
 ### 3. Assess each risk
 
-For each category give a status: `Finding`, `No finding`, `N/A` or `Not tested` (with a reason). A finding needs a location, the input or caller that triggers it and the missing control. The CWE lines group each category; tag each finding with the most specific CWE.
+For each category give a status: `Finding`, `No finding`, `N/A` or `Not tested` (with a reason). A finding needs a location, the input or caller that triggers it and the missing control. The CWE lines are examples, not the full official lists; tag each finding with the most specific CWE.
 
 #### A01: Broken access control
 
-> CWE-22, CWE-200, CWE-201, CWE-352, CWE-639, CWE-862, CWE-863
+> CWE-22, CWE-200, CWE-201, CWE-284, CWE-285, CWE-352, CWE-425, CWE-601, CWE-639, CWE-862, CWE-863
 
 | Check | Finding when |
 |-------|--------------|
@@ -45,12 +45,13 @@ For each category give a status: `Finding`, `No finding`, `N/A` or `Not tested` 
 | Path traversal | Input forms a file path that can leave the intended directory |
 | CSRF | A state-changing request with cookie or other ambient authentication has no anti-forgery control |
 | CORS | The origin is reflected or loosely matched, above all with credentials |
+| Redirects (CWE-601) | Input chooses a redirect to another host without an allowlist (v5.0.0-3.7.2) |
 
 Active: with two test accounts, repeat each sensitive request without a session, as the other user and as a lower role. Each must be refused.
 
 #### A02: Cryptographic failures
 
-> CWE-261, CWE-296, CWE-319, CWE-326, CWE-327, CWE-916
+> CWE-261, CWE-296, CWE-319, CWE-321, CWE-326, CWE-327, CWE-338, CWE-916
 
 | Check | Finding when |
 |-------|--------------|
@@ -64,11 +65,12 @@ Active: check the certificate, protocol versions and redirect behavior of the te
 
 #### A03: Injection
 
-> CWE-74, CWE-78, CWE-79, CWE-89, CWE-91, CWE-564, CWE-943
+> CWE-74, CWE-78, CWE-79, CWE-88, CWE-89, CWE-90, CWE-91, CWE-94, CWE-564, CWE-643, CWE-917
 
 | Check | Finding when |
 |-------|--------------|
-| Interpreters (SQL, NoSQL, OS shell, LDAP, XPath) | Input becomes part of the command or query text, or a JSON operator object is accepted where a value is expected |
+| Interpreters (SQL, NoSQL, ORM, OS shell, LDAP, XPath) | Input becomes part of the command or query text, or a JSON operator object is accepted where a value is expected (NoSQL: CWE-943, not in the official A03 list) |
+| Code and expression evaluation (CWE-94, CWE-95, CWE-917) | Input reaches `eval`, a script engine or an EL or OGNL expression |
 | Templates | Input is compiled as a server-side template |
 | XSS | Input reaches HTML, script or URL context without encoding for it; a Content Security Policy is a second layer, not the fix |
 | Headers and logs | CR or LF from input reaches a header or log line unencoded |
@@ -77,7 +79,7 @@ Active: send harmless marker payloads to each input and confirm how they are int
 
 #### A04: Insecure design
 
-> CWE-73, CWE-183, CWE-209, CWE-213, CWE-235, CWE-256, CWE-257, CWE-266, CWE-269, CWE-280, CWE-434, CWE-444, CWE-501, CWE-522, CWE-697, CWE-799, CWE-807, CWE-841, CWE-927, CWE-1021, CWE-1173, CWE-1174
+> CWE-73, CWE-183, CWE-209, CWE-213, CWE-235, CWE-256, CWE-257, CWE-266, CWE-269, CWE-280, CWE-434, CWE-444, CWE-501, CWE-522, CWE-799, CWE-807, CWE-841, CWE-927, CWE-1021, CWE-1173
 
 | Check | Finding when |
 |-------|--------------|
@@ -92,14 +94,14 @@ Active: replay and reorder the steps of high-value flows.
 
 #### A05: Security misconfiguration
 
-> CWE-11, CWE-13, CWE-15, CWE-209, CWE-250, CWE-260, CWE-312, CWE-497, CWE-538, CWE-540, CWE-541, CWE-547, CWE-611, CWE-614, CWE-756, CWE-942
+> CWE-11, CWE-13, CWE-15, CWE-260, CWE-315, CWE-520, CWE-526, CWE-537, CWE-541, CWE-547, CWE-611, CWE-614, CWE-756, CWE-776, CWE-942, CWE-1004, CWE-1032, CWE-1174
 
 Work through the settings in step 5, plus:
 
 | Check | Finding when |
 |-------|--------------|
 | XML external entities | A parser resolves external entities or DTDs for untrusted XML (CWE-611) |
-| Error handling | Stack traces, queries or internal paths reach the client |
+| Error handling (CWE-537, CWE-756) | Stack traces, queries or internal paths reach the client; a CWE-209 message is tagged A04 |
 | Unused surface | Sample applications, debug or admin endpoints or unneeded HTTP methods are exposed |
 
 Active: trigger error cases, request debug and default paths, and inspect response headers. Search source and configuration for XML parser construction and check each one.
@@ -108,7 +110,7 @@ Active: trigger error cases, request debug and default paths, and inspect respon
 
 > CWE-1104
 
-Run the sca-audit skill, or record that no SCA scan was run. Also a finding: a framework, runtime, OS image or database past end of support, or a build that ignores its lockfile.
+Run the sca-audit skill, or record that no SCA scan was run; without a scan the status is `Not tested` unless a check here fails. Also a finding: a framework, runtime, OS image or database past end of support, component versions (including client-side copies) that are unknown or past the patch time frame, or a build that ignores its lockfile.
 
 #### A07: Identification and authentication failures
 
@@ -116,14 +118,14 @@ Run the sca-audit skill, or record that no SCA scan was run. Also a finding: a f
 
 | Check | Finding when |
 |-------|--------------|
-| Password policy | Minimum length is under 8 characters (v5.0.0-6.2.1; 15 is recommended), new passwords are not checked against common (v5.0.0-6.2.4) or breached (v5.0.0-6.2.12) passwords, or composition rules are imposed (v5.0.0-6.2.5) |
+| Password policy | Minimum length is under 8 characters (v5.0.0-6.2.1; 15 is recommended), new passwords are not checked against common (v5.0.0-6.2.4) or breached (v5.0.0-6.2.12, L2) passwords, or composition rules are imposed (v5.0.0-6.2.5) |
 | Credential stuffing and brute force | Login, reset and MFA endpoints have no rate limit or equivalent defence (v5.0.0-6.3.1) |
 | MFA | Sensitive accounts can sign in with one factor, or a fallback path skips the second |
-| Sessions | No new token at login (v5.0.0-7.2.4), no invalidation at logout (v5.0.0-7.4.1), no expiry, or cookies without `Secure` and `HttpOnly` |
+| Sessions | No new token at login (v5.0.0-7.2.4), no invalidation at logout (v5.0.0-7.4.1), no expiry, the session identifier appears in a URL, or cookies without `Secure` and `HttpOnly` |
 | Recovery | Reset tokens are predictable, reusable or long-lived, or an email change takes effect unverified |
 | Tokens | Signature, algorithm allowlist, expiry, issuer or audience is not verified |
 
-Credential stuffing is a source check of these defences. Do not try breached credentials. Active: a small number of failed logins against a test account to confirm the limit; reuse of a session after logout.
+Credential stuffing is a source check of these defences. Do not try breached credentials. Active: read the threshold from code or documentation and confirm it with failed logins on a test account only if it fits the agreed request count (no block below the threshold proves nothing); reuse of a session after logout.
 
 #### A08: Software and data integrity failures
 
@@ -133,7 +135,7 @@ Credential stuffing is a source check of these defences. Do not try breached cre
 |-------|--------------|
 | Deserialization | Untrusted data reaches a deserializer that can create arbitrary types |
 | Client-held data | A cookie or token drives a security decision without integrity verification |
-| Code and updates | Scripts, plugins or updates are loaded without a signature, digest or Subresource Integrity |
+| Code and updates | Third-party or externally hosted scripts, plugins or updates are loaded without a signature, digest or Subresource Integrity |
 | CI/CD | Untrusted contributions can run with secrets or deploy rights, or third-party build steps are unpinned |
 | Dependency confusion | An internal package name can resolve from a public registry |
 
@@ -143,9 +145,9 @@ Credential stuffing is a source check of these defences. Do not try breached cre
 
 | Check | Finding when |
 |-------|--------------|
-| Events | Authentication results, authorization failures or sensitive actions are not logged with who, what, when and where |
+| Events | Authentication results, authorization failures, sensitive actions, errors or warnings are not logged, or the entry lacks who, what, when and where |
 | Content | Passwords, tokens or personal data are logged |
-| Integrity | Input can forge log entries, or the application's identity can alter or delete stored logs |
+| Integrity | Input can forge log entries, logs are stored only on the host that writes them, or the application's identity can alter or delete them |
 | Alerting | No rule or owner reacts to repeated authentication or authorization failures. `Not tested` if monitoring is outside the material you have |
 
 #### A10: Server-side request forgery
@@ -157,6 +159,7 @@ Credential stuffing is a source check of these defences. Do not try breached cre
 | Destination | Input sets a URL or host the server fetches, with no allowlist of scheme, host and port |
 | Bypass | Redirects are followed, the name is resolved again after validation, or validator and HTTP client parse the URL differently |
 | Reach | State what is reachable: loopback, private services, cloud metadata (169.254.169.254), `file:` and other schemes |
+| Response | The raw fetched response or error is returned to the caller |
 
 Active: point the parameter at a listener you control; test internal addresses only if the authorization covers them.
 
@@ -181,11 +184,11 @@ Check the production values. A setting you cannot see is `Not tested`, not a pas
 
 | Setting | Expected |
 |---------|----------|
-| `Strict-Transport-Security` | Present on all HTTPS responses |
-| `Content-Security-Policy` | Present; restricts script sources; `frame-ancestors` limits framing |
+| `Strict-Transport-Security` | Present on all HTTPS responses with `max-age` of at least one year |
+| `Content-Security-Policy` | `object-src 'none'`, `base-uri 'none'` and a script allowlist, nonces or hashes (v5.0.0-3.4.3); `*` or an effective `'unsafe-inline'` as script source is no allowlist; `frame-ancestors` set |
 | `X-Content-Type-Options` | `nosniff` |
 | Session cookies | `Secure`, `HttpOnly`, a `SameSite` value that fits the login flow |
-| CORS allowed origins | A fixed list; no reflected origin with credentials |
+| CORS allowed origins | A fixed value or a validated allowlist; `*` only where responses hold nothing sensitive |
 | TLS | 1.2 or 1.3 only |
 | Debug and error output | Off in production; generic error responses |
 | Directory listing, `.git`, backup files | Not served |
@@ -233,6 +236,6 @@ Use [templates/finding.md](../templates/finding.md) for every finding, and its s
 ## References
 
 - [OWASP Top 10 (2021)](https://owasp.org/Top10/)
-- OWASP ASVS v5.0, bundled in `data/asvs/V<section>.md`: V3.4 Browser Security Mechanism Headers, V3.5 Browser Origin Separation, V6.2 Password Security, V8.2 General Authorization Design, V13.4 Unintended Information Leakage
+- OWASP ASVS v5.0, bundled in `data/asvs/V<section>.md`: V3.4 Browser Security Mechanism Headers, V3.5 Browser Origin Separation, V6.2 Password Security, V6.3 General Authentication Security, V7.2 Fundamental Session Management Security, V7.4 Session Termination, V8.2 General Authorization Design, V13.4 Unintended Information Leakage
 - OWASP Web Security Testing Guide (WSTG)
 - OWASP Cheat Sheet Series

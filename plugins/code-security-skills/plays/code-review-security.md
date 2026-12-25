@@ -47,31 +47,35 @@ Record the tool, version, ruleset and exit code. If no scanner ran, write "SAST 
 
 ### 3. Systematic review by weakness class
 
-Work through the groups in this order. In each, a finding needs the file and line of the flaw, the path from attacker-controlled input or unauthenticated caller to it, and the control you looked for and did not find. The CWE in a heading names the group; tag each finding with the most specific CWE.
+Work through the groups in this order. If an ASVS level is given, open the cited `data/asvs/V<section>.md` files, check each requirement up to that level (third column) and list the results under Coverage. In each, a finding needs the file and line of the flaw, the path from attacker-controlled input or unauthenticated caller to it, and the control you looked for and did not find. The CWE in a heading names the group; tag each finding with the most specific CWE.
 
 #### A. Injection (A03:2021, CWE-74)
 
 > OpenCRE: [161-451](https://www.opencre.org/cre/161-451) Output encoding and injection prevention
-> ASVS: V1.2 Injection Prevention, V1.3 Sanitization, V1.4 Memory, String, and Unmanaged Code, V1.5 Safe Deserialization, V2.2 Input Validation, V5.3 File Storage; chapter V1 also has V1.1 Encoding and Sanitization Architecture
+> ASVS: V1.1 Encoding and Sanitization Architecture, V1.2 Injection Prevention, V1.3 Sanitization, V1.4 Memory, String, and Unmanaged Code, V1.5 Safe Deserialization, V2.2 Input Validation, V5.3 File Storage
 
 | Check | Finding when |
 |-------|--------------|
-| SQL, NoSQL, LDAP, XPath (CWE-89, CWE-90) | Untrusted data becomes part of the query text, including ORM raw-query and dynamic identifier or sort-order APIs |
+| SQL, NoSQL, LDAP, XPath (CWE-89, CWE-90, CWE-643, CWE-943) | Untrusted data becomes part of the query text, including ORM raw-query and dynamic identifier or sort-order APIs |
 | OS command (CWE-78) | Untrusted data reaches a shell, or becomes an argument that the called program reads as an option |
 | XSS (CWE-79) | Untrusted data reaches an HTML, attribute, URL or script context without encoding for that context, including framework escape hatches |
 | Server-side template (CWE-1336) | Untrusted data is compiled as a template, not passed to one as a value |
-| Header and log (CWE-113, CWE-117) | CR or LF from input reaches a response header or a log line unencoded |
+| Code and expression evaluation (CWE-94, CWE-95) | Untrusted data reaches `eval`, `exec`, a script or expression engine, or dynamic class or module loading (v5.0.0-1.3.2) |
+| File upload (CWE-434, A04:2021) | Type and content are not checked on the server (v5.0.0-5.2.2), or an uploaded file can be executed or served as active content (v5.0.0-5.3.1) |
+| Response header (CWE-113) | CR or LF from input reaches a response header unencoded |
+
+CWE-943 and CWE-1336 are not in the official A03:2021 list.
 
 #### B. Authentication and session (A07:2021, CWE-287)
 
 > OpenCRE: [633-428](https://www.opencre.org/cre/633-428) Authentication
-> ASVS: V6 Authentication (V6.2 Password Security, V6.3 General Authentication Security, V6.4 Authentication Factor Lifecycle and Recovery and the rest of V6.1–V6.8), V7 Session Management (V7.1–V7.6), V9.1 Token Source and Integrity, V9.2 Token Content
+> ASVS: V6 Authentication (V6.2 Password Security, V6.3 General Authentication Security, V6.4 Authentication Factor Lifecycle and Recovery), V7 Session Management, V9.1 Token Source and Integrity, V9.2 Token Content
 
 | Check | Finding when |
 |-------|--------------|
 | Route coverage | A route or handler that acts on user data is reachable without the authentication its siblings require |
 | Credentials in code (CWE-798) | A usable password, key or token is in source, tests shipped with the build, or configuration. Report the location and type, never the value |
-| Session lifecycle | No new session token at authentication, or logout, password change or account disable leaves sessions valid |
+| Session lifecycle | No new session token at authentication, or logout or account disable leaves sessions valid, or a password or factor change offers no way to end the other sessions |
 | Self-contained tokens | Signature, algorithm allowlist, expiry, issuer or audience is not checked where the token is accepted |
 | Abuse of login and recovery | No limit on attempts, or reset tokens that are predictable, reusable or long-lived |
 
@@ -86,7 +90,7 @@ Work through the groups in this order. In each, a finding needs the file and lin
 | Object and tenant level (CWE-639) | A record is read or changed by a caller-supplied identifier with no ownership or tenant condition in the check or the query |
 | Writable fields | Request data is bound to an object so that a caller can set role, owner, price or similar fields |
 | Path traversal (CWE-22) | Untrusted data forms a file path and the resolved path is not confirmed to stay under the intended directory |
-| CSRF (CWE-352) | A state-changing request authenticated by cookie or other ambient credential has no anti-forgery token or equivalent origin check, or uses a safe method such as GET |
+| CSRF (CWE-352) | A state-changing request authenticated by cookie or other ambient credential has no anti-forgery token, origin check or required non-safelisted header, or uses a safe method such as GET |
 
 #### D. Cryptography (A02:2021, CWE-327)
 
@@ -102,20 +106,21 @@ Work through the groups in this order. In each, a finding needs the file and lin
 
 #### E. Data exposure (A01:2021, CWE-200)
 
-> OpenCRE: [126-668](https://www.opencre.org/cre/126-668) Secure data storage
-> ASVS: V14 Data Protection (V14.1–V14.3), V16 Security Logging and Error Handling (V16.1–V16.5), V13.4 Unintended Information Leakage
+> OpenCRE: use the CRE returned for the finding's CWE ([templates/finding.md](../templates/finding.md))
+> ASVS: V14 Data Protection (V14.1–V14.3), V16 Security Logging and Error Handling (V16.5 for errors), V13.4 Unintended Information Leakage
 
 | Check | Finding when |
 |-------|--------------|
 | Responses | The serialized object carries fields this caller must not see |
-| Errors | Stack traces, queries or internal paths reach the client |
-| Logs and URLs | Credentials, session tokens or personal data are written to logs, query strings or client storage |
-| Security events | Login, authorization failure or a sensitive action leaves no log entry |
+| Errors (CWE-209, A04:2021) | Stack traces, queries or internal paths reach the client |
+| URLs and client storage | Credentials, session tokens or personal data are placed in query strings or client storage |
+
+Tag each finding in this group with the Top 10 category of its own CWE.
 
 #### F. Security misconfiguration (A05:2021)
 
 > OpenCRE: [233-748](https://www.opencre.org/cre/233-748) Configuration hardening
-> ASVS: V13 Configuration (V13.1–V13.4), V3.4 Browser Security Mechanism Headers
+> ASVS: V13 Configuration (V13.1–V13.4), V3.3 Cookie Setup, V3.4 Browser Security Mechanism Headers, v5.0.0-1.5.1 (XML parsers)
 
 Evidence is the setting and the file or environment that applies it in production. A development-only value is not a finding unless it can reach production.
 
@@ -146,6 +151,16 @@ Evidence is the setting and the file or environment that applies it in productio
 | Destination | Untrusted data sets or completes a URL or host that the server fetches (webhooks, imports, previews, image or PDF rendering) and no allowlist limits scheme, host and port |
 | Validation versus connection | The address is checked, then resolved again for the connection, or redirects are followed without the same check |
 | Reach | State what the server can reach from there: loopback, private ranges, cloud metadata (169.254.169.254) |
+
+#### I. Security logging (A09:2021, CWE-778)
+
+> ASVS: V16 Security Logging and Error Handling (V16.1–V16.5)
+
+| Check | Finding when |
+|-------|--------------|
+| Security events | Login, authorization failure or a sensitive action leaves no log entry |
+| Log content (CWE-532) | Credentials, session tokens or personal data are written to logs |
+| Log injection (CWE-117) | CR or LF from input reaches a log line unencoded |
 
 ### 4. Framework-specific checks
 
@@ -188,7 +203,7 @@ Use [templates/finding.md](../templates/finding.md) for every finding, and its s
 ### Coverage
 | Group | Status | Note |
 |-------|--------|------|
-| A Injection ... H SSRF (one row each) | Finding / No finding / N/A / Not tested | [finding IDs, or reason] |
+| A Injection ... I Logging (one row each), and ASVS requirements if a level was given | Finding / No finding / N/A / Not tested | [finding IDs, or reason] |
 
 ### Findings
 [One templates/finding.md block per issue, sorted by severity]
