@@ -1,10 +1,10 @@
 # Examples
 
-This directory holds two kinds of artifacts: **sample reports** (skill outputs) and **review fixtures** (skill inputs). Both are synthetic but realistic.
+This directory holds two kinds of artifacts: **sample reports** (skill outputs) and **review fixtures** (skill inputs). Both are synthetic.
 
 ## Sample Reports
 
-Skill outputs — demonstrate the format and level of detail each skill produces. Built on the standard [finding template](../templates/finding.md) and [report template](../templates/report.md).
+A skill output in the format of the [finding template](../plugins/code-security-skills/templates/finding.md) and [report template](../plugins/code-security-skills/templates/report.md). The application in it is invented; the advisory data is from a real scan of the listed versions.
 
 | Example | Skill Used | Target |
 |---------|-----------|--------|
@@ -12,7 +12,7 @@ Skill outputs — demonstrate the format and level of detail each skill produces
 
 ## Review Fixtures
 
-Skill inputs — small, intentionally vulnerable source trees used to verify agent output shape and exercise rules end-to-end. Point the relevant agent or skill at the fixture directory.
+Skill inputs: small, intentionally vulnerable source trees for trying a skill by hand. Point the relevant agent or skill at the fixture directory.
 
 | Fixture | Skill | Platform | Contents |
 |---------|-------|----------|----------|
