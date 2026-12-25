@@ -22,9 +22,9 @@ MASVS-CODE covers code-level hygiene that affects security: the platform version
 
 ## Controls
 
-- `MASVS-CODE-1` — the app runs on a current, supported platform OS / API level
-- `MASVS-CODE-2` — the app enforces installation of available updates
-- `MASVS-CODE-3` — third-party software components are free of known CVEs
-- `MASVS-CODE-4` — untrusted inputs are validated and sanitized at trust boundaries
+- `MASVS-CODE-1` — The app requires an up-to-date platform version.
+- `MASVS-CODE-2` — The app has a mechanism for enforcing app updates.
+- `MASVS-CODE-3` — The app only uses software components without known vulnerabilities.
+- `MASVS-CODE-4` — The app validates and sanitizes all untrusted inputs.
 
-See individual control files for `when_to_use`, `threats`, `static_signals`, and `mastg_tests`.
+See the individual control files for the description and `mastg_tests`.

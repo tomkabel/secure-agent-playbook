@@ -248,5 +248,24 @@ class TestExtractAll(unittest.TestCase):
             self.assertFalse((dst_dir / "README.md").exists())
 
 
+class TestGroupOverviews(unittest.TestCase):
+    """The hand-written group overviews must quote each control file's statement."""
+
+    def test_overview_statements_match_control_files(self):
+        import re
+
+        data = Path(__file__).resolve().parent.parent / "plugins/code-security-skills/data/masvs"
+        overviews = sorted(p for p in data.glob("MASVS-*.md") if not p.stem[-1].isdigit())
+        self.assertEqual(len(overviews), 8)
+        for overview in overviews:
+            listed = dict(re.findall(r"^- `(MASVS-[A-Z]+-\d+)` \S+ (.+)$",
+                                     overview.read_text(encoding="utf-8"), re.MULTILINE))
+            controls = {
+                p.stem: parse_upstream_control(p.read_text(encoding="utf-8"))["summary"]
+                for p in data.glob(f"{overview.stem}-*.md")
+            }
+            self.assertEqual(listed, controls, overview.name)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -16,7 +16,7 @@ Read [plays/secrets-scan.md](../../plays/secrets-scan.md) first and follow it. I
 - **Severity**: Use the scale in [templates/finding.md](../../templates/finding.md). Rate what an attacker can reach in this deployment, not the weakness class. State the assumption when the context is unknown.
 - **Disprove**: Before you report a finding, reopen the cited lines and look for an existing control, an unreachable path or test-only code. Drop or downgrade what does not hold.
 - **Not checked**: End with the files, checks and tests you skipped, and why. After a fix, repeat the check that found the issue.
-- **Secrets**: Never print a secret or raw scanner output. Show the type, file:line and at most the first 4 characters. Verifying a credential against its provider needs the owner's agreement.
+- **Secrets**: Never print a secret or raw scanner output. Show the type and file:line only, never any part of the value, and do not open a hit with a file-read tool. Verifying a credential against its provider needs the owner's agreement.
 
 ## Steps
 

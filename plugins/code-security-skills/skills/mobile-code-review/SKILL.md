@@ -21,7 +21,7 @@ Read [plays/mobile-code-review.md](../../plays/mobile-code-review.md) first and 
 
 1. **Scope and context**: languages, platform, app type, sensitive data, exposure.
 2. **Platform detection**: Android, iOS, or a cross-platform shell (partial coverage).
-3. **Systematic review by MASVS group**: optional scanner pass, then the 8 groups with each control's bundled MASTG tests. A control with an empty `mastg_tests:` list is assessed against its Description and the play's signal table, with confidence capped at MEDIUM and listed as not covered by a MASTG test.
+3. **Systematic review by MASVS group**: optional scanner pass, then the 8 groups with each control's bundled MASTG tests. A control with an empty `mastg_tests:` list or no usable test is assessed against its Description and the play's signal table, with confidence capped at MEDIUM and listed as not covered by a MASTG test.
 4. **Diff-specific analysis** (for PRs).
 5. **Produce findings**, then run the play's Verification section.
 

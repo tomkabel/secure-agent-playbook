@@ -30,42 +30,64 @@ Scanner output can contain the secrets themselves. Write it to a temporary file 
 
 ```bash
 report=$(mktemp)
-gitleaks git --redact --report-format=json --report-path="$report" "<repo>"    # history of a git repository
-jq -r '.[] | [.RuleID, .File, .StartLine, .Commit] | @tsv' "$report"
+git -C "<repo>" rev-parse --git-dir && \
+  gitleaks git --redact --log-opts="--all -m" --report-format=json --report-path="$report" "<repo>"    # history, merge commits included
+jq -r '.[] | [.RuleID, .File, .StartLine, .Commit, .Date] | @tsv' "$report"
 gitleaks dir --redact --report-format=json --report-path="$report" "<path>"    # files on disk, including untracked ones
 jq -r '.[] | [.RuleID, .File, .StartLine] | @tsv' "$report"
 rm -f "$report"
 ```
 
-Exit 1 means leaks were found (or the run failed: check the log), 0 means none.
+Exit 1 means leaks were found or the run failed. Exit 0 means none only if the log has no `ERR` line: a failed history scan can exit 0 with an empty report.
 
 **trufflehog** (its JSON contains the raw values, so always filter):
 
 ```bash
 report=$(mktemp)
 filter='select(.DetectorName) | (.SourceMetadata.Data.Git // .SourceMetadata.Data.Filesystem) as $m
-  | [.DetectorName, $m.file, $m.line, ($m.commit // "-"), .Verified] | @tsv'
-trufflehog git "file://<absolute_repo_path>" --no-verification --json > "$report"    # history
+  | [.DetectorName, $m.file, $m.line, ($m.commit // "-"), ($m.timestamp // "-"), .Verified] | @tsv'
+trufflehog git "file://<absolute_repo_path>" --no-verification --no-update --fail-on-scan-errors --json > "$report"    # history
 jq -r "$filter" "$report"
-trufflehog filesystem "<path>" --no-verification --json > "$report"                 # files on disk
+trufflehog filesystem "<path>" --no-verification --no-update --fail-on-scan-errors --json > "$report"                 # files on disk
 jq -r "$filter" "$report"
 rm -f "$report"
 ```
 
-The exit code is 0 even with findings unless `--fail` is set; a non-zero code without it is an error, so read the log. `filesystem` also reads `.git/objects`; a hit there is a history finding, so get its commit from the `git` run.
+Findings leave the exit code at 0 unless `--fail` is set; a non-zero code here means the scan was incomplete. `--no-update` stops trufflehog replacing its own binary; omit it if a packaged wrapper already passes it (repeating it is an error). `filesystem` reads loose git objects only and does not replace the `git` run; a hit under `.git/objects` is a history finding.
 
 `--no-verification` matters: without it, trufflehog sends each candidate credential to its provider to test it. Turn verification on only with the owner's agreement. With it off, `Verified` is always `false` and says nothing about whether the credential works.
 
-**Suppressions in an untrusted repository:** `.gitleaks.toml`, `.gitleaksignore`, `gitleaks:allow` and `trufflehog:ignore` can hide findings. Look for them, and rescan with `--ignore-gitleaks-allow` and your own `--config` (gitleaks) or `--no-ignore-tag` (trufflehog).
+**Untrusted repository:** `.gitleaks.toml`, `.gitleaksignore`, `gitleaks:allow` and `trufflehog:ignore` can hide findings, and `.gitleaksignore` stays in force under your own config. Scan a bare clone and a copy without that file, from outside the repository:
+
+```bash
+tmp=$(mktemp -d)
+printf '[extend]\nuseDefault = true\n' > "$tmp/default.toml"    # an empty config has no rules
+git clone -q --bare "<repo>" "$tmp/history.git"
+mkdir "$tmp/files" && cp -a "<repo>/." "$tmp/files" && rm -rf "$tmp/files/.git"
+find "$tmp/files" -name .gitleaksignore -delete
+cd "$tmp"
+gitleaks git --redact --ignore-gitleaks-allow --config=default.toml --log-opts="--all -m" --report-format=json --report-path=history.json history.git
+gitleaks dir --redact --ignore-gitleaks-allow --config=default.toml --report-format=json --report-path=files.json files
+jq -r '.[] | [.RuleID, .File, .StartLine, .Commit] | @tsv' history.json files.json
+cd - >/dev/null && rm -rf "$tmp"
+```
+
+With trufflehog, add `--no-ignore-tag`.
 
 ### 2. Fallback: pattern search when no scanner is installed
 
-Skip this step when a scanner ran. Print locations only:
+Skip this step when a scanner ran. Print locations only; put one expression from the table between the `EOF` lines (there, write `|` without the backslash):
 
 ```bash
-grep -rnIE -e '<regex>' "<path>" | cut -d: -f1,2                       # files
-git -C "<repo>" log --all -G'<regex>' --format='%h' --name-only        # history
+re=$(cat <<'EOF'
+<regex>
+EOF
+)
+grep -rnIE -e "$re" "<path>" | cut -d: -f1,2                      # files
+git -C "<repo>" log --all -E -G"$re" --format='%h' --name-only     # history
 ```
+
+Add `-i` to both commands for the last two rows.
 
 | Secret | Regex |
 |--------|-------|
@@ -73,18 +95,24 @@ git -C "<repo>" log --all -G'<regex>' --format='%h' --name-only        # history
 | Anthropic API key | `sk-ant-[A-Za-z0-9_-]{20,}` |
 | OpenAI API key | `sk-(proj-)?[A-Za-z0-9_-]{32,}` |
 | GitHub token | `(gh[pousr]_[A-Za-z0-9]{36}\|github_pat_[A-Za-z0-9_]{22,})` |
-| Slack token | `xox[bps]-[A-Za-z0-9-]{10,}` |
+| Slack token | `(xox[abeprs]\|xapp)-[A-Za-z0-9-]{10,}` |
+| Google API key | `AIza[0-9A-Za-z_-]{35}` |
 | SendGrid API key | `SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}` |
 | Stripe secret or restricted key | `(sk\|rk)_live_[A-Za-z0-9]{16,}` |
+| JSON Web Token | `eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}` |
 | Private key | `BEGIN [A-Z ]*PRIVATE KEY` |
-| Connection string | `://[^/: ]+:[^@/ ]+@` |
-| Assignments | `(PASSWORD\|PASSWD\|SECRET\|TOKEN\|MONGO_URI\|DATABASE_URL)[A-Z_]*[[:space:]]*[:=]` |
+| Connection string | `://[^/: ]*:[^@/ $<{][^@/ ]*@` |
+| Assignment | `(PASSWORD\|PASSWD\|SECRET\|TOKEN\|API_?KEY\|MONGO_URI\|DATABASE_URL)[A-Z0-9_]*["']?[[:space:]]*(:=\|[:=])[[:space:]]*(["'][^"'$<{[:space:]][^"']*["']\|[^"'$<{[:space:]][^[:space:]]*[[:space:]]*($\|#))` |
 
-In the commands, write `|` without the backslash. Check these files even when the patterns miss: `.env*`, config and settings directories, `docker-compose*.yml`, `*.tfvars`, `terraform.tfstate`, kubeconfig files, `credentials*.json`, `service-account*.json`, `.npmrc`, `.pypirc`, `pip.conf`, CI workflow files.
+The list is partial: report a fallback result as partial coverage, not as a clean scan. Check these files even when the patterns miss: `.env*`, config and settings directories, `docker-compose*.yml`, `*.tfvars`, `terraform.tfstate`, kubeconfig files, `credentials*.json`, `service-account*.json`, `.npmrc`, `.pypirc`, `pip.conf`, CI workflow files.
 
 ### 3. Set status and severity
 
-Drop placeholders (`CHANGE_ME`, `<token>`) and format-only matches such as encoded data. For every other hit, record what the credential reaches, what it may do, how long it has been exposed, and one status:
+Drop placeholders (`CHANGE_ME`, `<token>`) and format-only matches such as encoded data. For every other hit, record what the credential reaches, what it may do, how long it has been exposed (from the commit date), and one status. To see the context of a hit, do not open it with a file-read tool; print the name only (for history, pipe `git show <commit>:<file>` into the same `sed`):
+
+```bash
+sed -nE '<line>{s/^([[:space:]]*(export[[:space:]]+)?["'\'']?[A-Za-z_][A-Za-z0-9_.-]{0,39}["'\'']?[[:space:]]*[:=]).*/\1 <redacted>/;t p;s/.*/<redacted line>/;:p;p;}' "<file>"
+```
 
 | Status | Evidence | Severity |
 |--------|----------|----------|
@@ -106,12 +134,12 @@ Cite the file that shows each control, or report it missing:
 
 ## Verification
 
-- Reopen each location (without echoing the value) and look for evidence that it is a placeholder, a fixture or already revoked.
+- Recheck each location with the masked command in step 3 and look for evidence that it is a placeholder, a fixture or already revoked.
 - After remediation: rotate or revoke first, then rerun the same scan. Rewriting git history does not undo exposure and breaks clones, so it is the repository owner's decision.
 
 ## Output Format
 
-Use [templates/finding.md](../templates/finding.md) for each secret. Show the type, the location and at most the first 4 characters of the value.
+Use [templates/finding.md](../templates/finding.md) for each secret. Show the type and the location only, never any part of the value.
 
 ```markdown
 ## Secrets Scan: [Repository/Directory]
@@ -137,7 +165,7 @@ Use [templates/finding.md](../templates/finding.md) for each secret. Show the ty
 [Rotation steps for active and unknown credentials]
 
 ### Not Scanned
-[For example history, submodules, binaries, archives, with reasons]
+[For example history, merge-only changes (trufflehog), submodules, binaries, archives, with reasons]
 ```
 
 Example finding (fake project):
@@ -151,7 +179,7 @@ Example finding (fake project):
 - **OWASP Ref**: Top 10 A07:2021
 - **Location**: deploy/acme-demo.env:3
 - **Impact**: Anyone who can read the repository or an old clone can call the payment account's API with this key's permissions.
-- **Evidence**: gitleaks `stripe-access-token`, commit `0000000`, value `sk_l****` (rest not shown). Status: unknown (treat as active); verification was not run.
+- **Evidence**: gitleaks `stripe-access-token`, commit `0000000`, value not shown. Status: unknown (treat as active); verification was not run.
 - **Remediation**: Roll the key in the Stripe dashboard, load the new one from the deployment's secret store, rerun the scan.
 - **Checked against**: No revocation record in the repository; `.gitignore` has no `*.env` entry; searched `tests/` for a use of this file and found none.
 - **Confidence**: MEDIUM
