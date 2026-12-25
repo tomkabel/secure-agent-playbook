@@ -16,11 +16,12 @@ Read [plays/multi-agentic-threat-model.md](../../plays/multi-agentic-threat-mode
 - **Severity**: Use the scale in [templates/finding.md](../../templates/finding.md). Rate what an attacker can reach in this deployment, not the weakness class. State the assumption when the context is unknown.
 - **Disprove**: Before you report a finding, reopen the cited lines and look for an existing control, an unreachable path or test-only code. Drop or downgrade what does not hold.
 - **Not checked**: End with the files, checks and tests you skipped, and why. After a fix, repeat the check that found the issue.
+- **Rating**: The play's likelihood and impact matrix sets severity here, and findings use its result.
 
 ## Steps
 
 1. Map agents, principals and credentials, tools, shared memory, message channels and who can write to each.
-2. Check all seven MAESTRO layers against artefacts, then the cross-layer chains, the added delegation threats and the architecture pattern.
+2. Check all seven MAESTRO layers against artifacts, then the cross-layer chains, the added delegation threats and the architecture pattern.
 3. Rate each threat from recorded likelihood and impact facts with the play's lookup table.
 4. Write the threat register; mark threats backed only by a document as assumptions.
 5. Disprove each finding, then report. Retest after a mitigation.

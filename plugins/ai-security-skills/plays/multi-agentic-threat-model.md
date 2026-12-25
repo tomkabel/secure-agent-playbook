@@ -1,6 +1,6 @@
 # Play: Multi-Agentic System Threat Modeling
 
-Produce a threat model of a system of cooperating agents in which every entry is tied to an artefact, rated from recorded facts and given a mitigation. Layers and layer threat names follow the Cloud Security Alliance (CSA) MAESTRO framework; rows and sections marked "added" are this playbook's additions to it.
+Produce a threat model of a system of cooperating agents in which every entry is tied to an artifact, rated from recorded facts and given a mitigation. Layers and layer threat names follow the Cloud Security Alliance (CSA) MAESTRO framework; rows and sections marked "added" are this playbook's additions to it.
 
 Contents: [Trigger conditions](#trigger-conditions) · [Inputs](#inputs) · [Procedure](#procedure) · [Verification](#verification) · [Not checked](#not-checked) · [Output](#output) · [References](#references)
 
@@ -14,9 +14,9 @@ Use this play when two or more agents communicate, delegate work, or share memor
 - Tool, MCP and agent-to-agent configuration; identity and access policy
 - Deployment manifests, IaC, dependency lockfiles, image names and digests
 - Logging, tracing and evaluation configuration, with a sample of real logs
-- Architecture documents, used where no artefact exists
+- Architecture documents, used where no artifact exists
 
-Ask for what is missing. A threat that rests only on a document is marked as an assumption.
+Ask for what is missing. A threat seen only in a document is a `Finding`: rate it, keep the `Assumption:` prefix and give it confidence LOW.
 
 ## Procedure
 
@@ -32,20 +32,21 @@ Draw a trust boundary wherever "who can write to it" includes a less trusted par
 
 ### 2. Analyse each layer
 
-For each row below, inspect the artefact and record a register entry (step 7) when the result matches. Record `No finding` with the same evidence when it does not, `N/A` when the component is absent, and `Not tested` with the reason when you could not see the artefact.
+For each row below, inspect the artifact and record a register entry (step 7) when the result matches. Record `No finding` with the same evidence when it does not, `N/A` when the component is absent, and `Not tested` with the reason when neither an artifact nor a document lets you judge it.
 
 #### Layer 7: Agent Ecosystem
 
 | Threat | Inspect | Threat entry if | Evidence |
 |--------|---------|-----------------|----------|
 | Compromised Agents; Agent Impersonation; Agent Identity Attack | Code and config that accept a message or registration from an agent | The sender's identity comes from a name or field in the payload, one secret is shared by several agents, or an unvetted party can add an agent | Handler file:line, credential config |
-| Agent Tool Misuse | Tool bindings per agent | An agent holds a tool or scope that its role does not call | Binding list against role definition |
+| Agent Tool Misuse | Tool bindings per agent | An agent holds a tool or scope that its role does not call, or untrusted input can drive a tool it needs with arguments or effects beyond the task and no control outside the model | Binding list against role definition |
 | Agent Goal Manipulation | Paths from user input, retrieved content and peer messages into prompts | Such text is placed in the system or instruction part, or can replace the task, and a state-changing tool is reachable afterwards | Prompt assembly file:line |
 | Integration Risks | API and SDK endpoints that connect agents to other systems | An endpoint accepts calls without authentication or does not validate the arguments | Route or client definition |
 | Repudiation | Action logs | A state-changing action cannot be traced to one agent, the requesting user and the arguments | Log sample, logging call file:line |
 | Inaccurate Agent Capability Description | Agent cards or descriptions that the router reads | The description claims less or more than the bound tools, and routing or trust depends on it | Description next to tool list |
-
-Only with a marketplace or public registry: Marketplace Manipulation, Compromised Agent Registry, Malicious Agent Discovery and Agent Pricing Model Manipulation; check who can publish, rank and price entries, and what verifies them. Only with industry-specific packaged agents: Horizontal/Vertical Solution Vulnerabilities.
+| Compromised Agent Registry; Malicious Agent Discovery (any registry or discovery service, internal or public) | Who can add, edit and rank entries, and what verifies them | An unvetted party can add, alter, promote or hide an entry | Registry code and access policy |
+| Marketplace Manipulation; Agent Pricing Model Manipulation (marketplace only) | Rating, ranking and pricing inputs | One party can forge ratings or set the values that decide selection or charges | Marketplace code |
+| Horizontal/Vertical Solution Vulnerabilities (industry or function agents only) | Domain rules the agent must enforce | A domain limit or approval exists only in the prompt | Rule source, prompt and dispatcher |
 
 #### Layer 6: Security and Compliance
 
@@ -58,8 +59,9 @@ CSA calls this a vertical layer that cuts across the others, and its threats con
 | Lack of Explainability in Security AI Agents | Records of its allow and deny decisions | A decision is stored without its input and the rule or reason | Log sample |
 | Regulatory Non-Compliance by AI Security Agents | Data it reads and keeps, against the stated obligations | It stores or sends personal data that the obligations do not permit | Config, data flow, obligation section |
 | Missing authorization at execution (added) | Tool dispatch code | A tool call runs on the model's decision alone, with no check of the requesting user's rights outside the model | Dispatcher file:line |
-
-Only where a security agent learns from data or is exposed as a service: Security Agent Data Poisoning, Bias in Security AI Agents and Model Extraction of AI Security Agents.
+| Security Agent Data Poisoning (learning agents only) | Write paths into the data the security agent learns from | A monitored party can write it | Ingestion code, access rules |
+| Bias in Security AI Agents (learning agents only) | Coverage and error rates per protected system or user group | Some are excluded or never evaluated | Policy scope, evaluation results |
+| Model Extraction of AI Security Agents (exposed as a service only) | Who can query it and how often | Unauthenticated or unlimited queries return its verdicts | Endpoint config |
 
 #### Layer 5: Evaluation and Observability
 
@@ -69,8 +71,7 @@ Only where a security agent learns from data or is exposed as a service: Securit
 | Poisoning Observability Data; Compromised Observability Tools | Who can write, edit or delete logs; how the monitoring agent or plugin is installed | An agent can alter or delete its own records, or monitoring code is loaded unpinned | IAM policy, sink config, lockfile |
 | Evasion of Detection | Alert rules against the tool list | A destructive or outbound action produces no event that a rule reads | Rule files, event schema |
 | Manipulation of Evaluation Metrics | Who can change test sets, graders and release thresholds | The evaluated agent or its author can change them without review | Repository rules, CI config |
-
-Only where evaluation or monitoring gates actions at run time: Denial of Service on Evaluation Infrastructure; check whether the action proceeds when the gate is unavailable.
+| Denial of Service on Evaluation Infrastructure | Behavior of releases and actions when evaluation or monitoring is unavailable or disrupted | A release or action proceeds anyway | Gate code, CI config |
 
 #### Layer 4: Deployment and Infrastructure
 
@@ -81,6 +82,7 @@ Only where evaluation or monitoring gates actions at run time: Denial of Service
 | Lateral Movement | Network policy and secrets mounted per workload | An agent can reach services or hold secrets that its role does not use | Policy and manifest |
 | Infrastructure-as-Code (IaC) Manipulation | Who can change and apply IaC | Changes apply without review, or modules are unpinned | Branch rules, pipeline, module source |
 | Denial of Service (DoS) Attacks; Resource Hijacking | Limits on compute, concurrency, agent steps and spend | A request can start work with no upper bound on steps, spawned agents or cost | Orchestrator config, manifest limits |
+| Communication Channel Attack (CSA multi-agent pattern) | Connection and protocol config of agent-to-agent channels (HTTP, agent-to-agent, MCP) | Messages cross a network without authenticated encryption, or a weaker mode is accepted | Client and server config |
 
 Scan each image that you are allowed to pull:
 
@@ -98,8 +100,7 @@ A non-zero exit means the scan did not complete: record `Not tested` with the er
 | Input Validation Attacks | Code that turns model output into tool arguments | Arguments reach a shell, query, path, template or URL without schema and allow-list checks | Source file:line |
 | Framework Evasion | Where framework guards, step limits and approvals are enforced | Some path calls a tool without passing them | Both call paths |
 | Denial of Service on Framework APIs | Exposed framework endpoints | They accept unauthenticated or unlimited requests | Server config |
-
-Only where a component's source or behaviour is suspect: Backdoor Attacks; compare the installed package with the published source for that version.
+| Backdoor Attacks (suspect component only) | Installed package against the published source for that version | They differ without explanation | Hashes, diff |
 
 #### Layer 2: Data Operations
 
@@ -109,18 +110,18 @@ Only where a component's source or behaviour is suspect: Backdoor Attacks; compa
 | Data Tampering | Write rights and transport on stores and queues | An agent or network peer can change records that others trust, with no integrity check or author field | Schema, connection config |
 | Data Exfiltration | Query scope of each agent's data credential, and its outbound paths | An agent can read more rows or collections than its task needs and can send data out | Grants, egress rules |
 | Context leakage between users or agents (added) | Keys used to store and fetch memory, cache and history | The key or filter omits the user or tenant, or a sub-agent receives the full parent context without need | Query code file:line |
-
-Only where the data store is shared with untrusted load: Denial of Service on Data Infrastructure.
+| Denial of Service on Data Infrastructure (store shared with untrusted load only) | Query, write and connection limits | One party can exhaust the store that agents depend on | Store and client config |
 
 #### Layer 1: Foundation Models
 
 | Threat | Inspect | Threat entry if | Evidence |
 |--------|---------|-----------------|----------|
-| Adversarial Examples (includes prompt injection) | Untrusted content that reaches each model, and what the model's output can trigger | Injected text can lead to a state-changing or outbound action with no control outside the model | Data flow, dispatcher file:line |
+| Adversarial Examples (here including prompt injection, added) | Untrusted content that reaches each model, and what its output can trigger or decide | Injected text can lead to a state-changing or outbound action, or a decision others act on, with no control outside the model | Data flow, dispatcher file:line |
 | Denial of Service (DoS) Attacks | Token, request and loop limits on model calls | One user or one loop can consume the shared quota or budget | Gateway or client config |
 | Model Stealing | Who can call the model endpoint | A privately hosted or tuned model is callable without authentication or rate limit | Endpoint config |
-
-Only where you train, tune or host weights: Backdoor Attacks, Data Poisoning (Training Phase) and Membership Inference Attacks; check the provenance and hash of weights and the access to training data. Only where a general model is reachable with the system's credential for other tasks: Reprogramming Attacks.
+| Backdoor Attacks; Data Poisoning (Training Phase) (own or hosted weights only) | Source and hash of weights; write access to training data | No recorded source and hash, or training data changes without review | Model record, access policy |
+| Membership Inference Attacks (trained or tuned on private data only) | Who can query the model and what scores it returns | Untrusted callers get confidence scores or log probabilities | Endpoint config |
+| Reprogramming Attacks (general model behind the system's credential only) | What tasks a caller can make the model perform | Callers can use it for unrelated tasks | Prompt assembly, gateway config |
 
 ### 3. Trace cross-layer chains
 
@@ -146,28 +147,30 @@ These five threats are this playbook's additions to MAESTRO; the CSA page does n
 | Goal Drift in Delegated Chains | How the original request and its constraints travel | A later agent receives only a paraphrase, with no original request, limits or depth count | Delegation payload |
 | Trust Misuse Between Legitimate Agents: a valid agent misreports | How success and confidence are accepted | An agent's claim of completion or approval triggers the next action without checking the system of record | Orchestrator file:line |
 
-### 5. Check the architecture pattern
+### 5. Check the architecture pattern (added)
 
-Apply the rows for each pattern that the map shows.
+Apply the rows for each pattern that the map shows. Hierarchical, distributed ecosystem, human in the loop and self-learning are CSA patterns; the supervisor row and all the checks are this playbook's.
 
 | Pattern | Inspect | Threat entry if | Evidence |
 |---------|---------|-----------------|----------|
 | Supervisor | Supervisor inputs and rights; worker registration | Untrusted text reaches the supervisor's routing, or any process can register as a worker | Router prompt, registry code |
 | Hierarchical | Rights passed down each level; stop path | A child gets the parent's full credential, or a top-level stop does not halt descendants | Spawn code |
-| Peer-to-peer | Membership and voting or consensus rules | One party can create several identities, or a result is decided by unauthenticated or uncounted votes | Join and decision code |
+| Distributed agent ecosystem (peer-to-peer) | Membership and voting or consensus rules | One party can create several identities, or a result is decided by unauthenticated or uncounted votes | Join and decision code |
 | Human in the loop | Approval request and the call that follows it | The approver sees an agent's summary instead of the actual action and arguments, or the arguments can change after approval | Approval UI and execution code |
+| Human in the loop: manipulation of human input or feedback | Who can write approvals, ratings and corrections that change later behavior | Feedback changes behavior for others without authentication, review or an audit trail | Feedback store and update code |
+| Self-learning and adaptive | What the agent learns from and how an update is accepted | Untrusted interactions change its behavior or training data with no validation or rollback | Training or memory update code |
 
-### 6. Rate each threat
+### 6. Rate each threat (added scale)
 
-Likelihood starts from who can supply the triggering input. Lower it one level for each further precondition (another compromise, an approval or operator action, a non-default setting, a timing window), not below Low.
+Pick the likelihood row by who can supply the triggering input before any compromise. Lower it one level for each further precondition (a required compromise, counted once; an approval or operator action; a non-default setting; a timing window), not below Low.
 
 | Likelihood | Who can supply the input |
 |------------|--------------------------|
 | High | An unauthenticated or external party, including authors of web pages, mail or documents that an agent reads, or any ordinary user |
-| Medium | A user with a specific role, a partner, or the publisher of a selected source or component |
-| Low | An operator or administrator, or a party that already controls a component |
+| Medium | A user with a specific role, a partner, or the publisher of a selected software component |
+| Low | An operator or administrator |
 
-Impact is the worst data or action that the evidence shows is reached.
+Impact is the worst data or action that the evidence shows is reached. Take the highest row that applies.
 
 | Impact | Data or action reached |
 |--------|------------------------|
@@ -181,13 +184,13 @@ Impact is the worst data or action that the evidence shows is reached.
 | Medium | HIGH | MEDIUM | LOW |
 | Low | LOW | LOW | LOW |
 
-The words mean what they mean in [templates/finding.md](../templates/finding.md). Every assessor must record the facts behind each level: supplier, preconditions, and data or action reached. Two assessors with the same facts get the same rating; if their ratings differ, settle the facts from the artefacts.
+This matrix sets severity in this play. It weighs likelihood, so it can differ from the criteria in [templates/finding.md](../templates/finding.md); findings use the matrix result. Every assessor must record the facts behind each level: supplier, preconditions, and data or action reached. Two assessors with the same facts get the same rating; if their ratings differ, settle the facts from the artifacts.
 
 Worked example: a mail-reading agent hands requests to a billing agent that can issue refunds without approval. Any sender can supply the text and nothing else is needed, so likelihood is High. A refund moves money, so impact is High. Rating: CRITICAL. If a person must approve each refund and sees the amount and payee, that approval is one precondition: likelihood Medium, rating HIGH.
 
 ### 7. Write the threat register
 
-One row per threat. Mitigations name a change to a component in the map, preferably a control outside the model (authorization at dispatch, scoped credential, authenticated channel, pinned component) over a prompt instruction.
+One row per threat. Use `cross` in the Layer column for rows from steps 3 to 5. Mitigations name a change to a component in the map, preferably a control outside the model (authorization at dispatch, scoped credential, authenticated channel, pinned component) over a prompt instruction.
 
 | ID | Layer | Component | Threat | Evidence source (file:line or document section) | Likelihood facts | Impact facts | Rating | Existing control | Mitigation | Status |
 |----|-------|-----------|--------|-------------------------------------------------|------------------|--------------|--------|------------------|------------|--------|
@@ -196,12 +199,12 @@ One row per threat. Mitigations name a change to a component in the map, prefera
 ## Verification
 
 - Before reporting a row as `Finding`, reopen the cited lines and look for a control at another layer, an unreachable path or test-only code. Drop or re-rate what does not hold.
-- Check that each link of a chain has evidence and that no document-only row is presented as observed.
+- Check that each link of a chain has evidence and that every document-only row keeps the `Assumption:` prefix and confidence LOW.
 - After a mitigation, repeat the same check and record the new result. Rate residual risk from the new facts.
 
 ## Not checked
 
-List layers, components, images and chains that were not examined, the reason for each, and the artefact that would be needed.
+List layers, components, images and chains that were not examined, the reason for each, and the artifact that would be needed.
 
 ## Output
 
@@ -224,7 +227,7 @@ List layers, components, images and chains that were not examined, the reason fo
 [One entry per register row with status Finding, using the finding template]
 
 ### Not checked
-[Item, reason, artefact needed]
+[Item, reason, artifact needed]
 ```
 
 Findings use [templates/finding.md](../templates/finding.md) and keep the register ID in the title.
