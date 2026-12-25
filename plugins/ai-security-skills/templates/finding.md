@@ -8,7 +8,7 @@ Use this structure for all security findings produced by skills.
 - **ID**: NDC-YYYY-NNN (auto-incrementing)
 - **CWE**: CWE-XXX (if applicable)
 - **CVE**: CVE-YYYY-NNNNN (if applicable)
-- **OpenCRE**: [CRE-ID](https://www.opencre.org/cre/CRE-ID) — requirement name (see data/opencre/)
+- **OpenCRE**: [CRE-ID](https://www.opencre.org/cre/CRE-ID) — requirement name
 - **OWASP Ref**: Top 10 A01, ASVS V4.1.1, MASVS-STORAGE-1, MASWE-0001, MASTG-TEST-0200, LLM01, etc.
 - **Location**: file_path:line_number or component name
 - **Impact**: What an attacker can achieve (1-2 sentences)
@@ -27,7 +27,7 @@ GET https://www.opencre.org/rest/v1/standard/CWE/sectionid/{cwe-number}
 
 This returns the CRE ID and linked standards (ASVS, WSTG, NIST 800-53, cheat sheets). Include the CRE link in findings to give readers one-click access to all related standards and remediation guidance.
 
-Common mappings are pre-populated in `data/opencre/README.md`.
+If the API is unavailable, omit the OpenCRE line. Do not guess an ID.
 
 ## Severity Definitions
 
