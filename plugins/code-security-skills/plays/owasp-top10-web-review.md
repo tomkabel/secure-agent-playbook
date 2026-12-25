@@ -151,6 +151,7 @@ Document the attack surface: entry points, data flows, trust boundaries.
 - [ ] **Outdated software** — Old framework versions, unpatched components
 - [ ] **Cloud misconfigurations** — Exposed S3 buckets, open security groups, public databases
 - [ ] **Missing hardening** — Default SSL/TLS settings, unnecessary HTTP methods enabled
+- [ ] **XML external entities (XXE)** — XML parsers with external entity processing enabled
 
 **Testing Approach:**
 1. Review configuration files (nginx.conf, .htaccess, application.yml)
@@ -190,7 +191,7 @@ Document the attack surface: entry points, data flows, trust boundaries.
 
 **What to Look For:**
 
-- [ ] **Weak password policy** — No minimum length, no complexity requirements, common passwords allowed
+- [ ] **Weak password policy** — No minimum length, no check against common or breached passwords, common passwords allowed
 - [ ] **Credential stuffing** — No protection against automated login attempts using breached credentials
 - [ ] **Brute force** — No rate limiting or account lockout on authentication endpoints
 - [ ] **Session vulnerabilities** — Predictable session IDs, session fixation, missing HttpOnly/Secure flags
@@ -221,7 +222,6 @@ Document the attack surface: entry points, data flows, trust boundaries.
 - [ ] **Dependency confusion** — Internal packages with names matching public packages
 - [ ] **Unsigned commits** — No signature verification on code commits
 - [ ] **Tamper-evident logs** — No integrity protection for audit logs
-- [ ] **XML external entities (XXE)** — XML parsers with external entity processing enabled
 
 **Testing Approach:**
 1. Search for deserialization functions with user-controlled input
@@ -234,7 +234,7 @@ Document the attack surface: entry points, data flows, trust boundaries.
 
 #### A09: Security Logging and Monitoring Failures
 
-> CWE-117, CWE-223, CWE-532, CWE-778, CWE-1175
+> CWE-117, CWE-223, CWE-532, CWE-778
 
 **What to Look For:**
 
