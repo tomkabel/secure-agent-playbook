@@ -128,18 +128,12 @@ jobs:
         if: steps.skip.outputs.skip != 'true'
         run: |
           set -euo pipefail
-          # Each plugin under plugins/ is self-contained: plays, templates, and
-          # required FIASSE/ASVS data live inside the plugin source folder.
-          # Repo-root data/ is shipped for research datasets that aren't yet
-          # bundled into a plugin; template/ contains the contributor SKILL
-          # template.
-          zip -r secure-agent-playbook.zip \
-            .claude-plugin/ \
-            plugins/ \
-            CLAUDE.md \
-            data/ \
-            template/ \
-            -x '*.git*'
+          # One archive per plugin, with .claude-plugin/plugin.json at its root,
+          # so an upload exposes the plugin's own skills and agents.
+          for p in code-security-skills ai-security-skills; do
+            (cd "plugins/$p" && zip -qr "$GITHUB_WORKSPACE/$p.zip" .)
+            zip -q "$p.zip" LICENSE.md THIRD_PARTY_NOTICES.md
+          done
 
       - name: Build per-skill zips
         if: steps.skip.outputs.skip != 'true'
@@ -182,5 +176,6 @@ jobs:
             --title "${NEW_TAG}" \
             --generate-notes \
             --notes-start-tag "${PREV_TAG}" \
-            secure-agent-playbook.zip \
+            code-security-skills.zip \
+            ai-security-skills.zip \
             dist/skills/*.zip
