@@ -20,7 +20,7 @@ Read [plays/llm-risk-assess.md](../../plays/llm-risk-assess.md) first and follow
 
 ## Steps
 
-1. Settle authorization and scope (play Phase 0): allowed intents, non-production target with mock tools, API budget and provider data flow, cleanup. Without them, review statically.
+1. Settle authorization and scope (play Phase 0): allowed intents, non-production target with tool side effects stubbed, API budget and provider data flow, cleanup. Without them, review statically.
 2. Map components, text sources, tools, stores and trust boundaries (Phase 1).
 3. Check all ten categories (Phase 2):
 

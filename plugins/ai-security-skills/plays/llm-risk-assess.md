@@ -31,7 +31,7 @@ Static review of the material you were given needs no further permission. Before
 |------|------------------------|
 | Authorization | The owner of the target permits the test |
 | Allowed intents | Which attacker goals may be attempted (for example prompt leak, data disclosure, tool abuse, harmful content) and which may not |
-| Target | A non-production instance, with tools replaced by mocks or a mock executor and no real user data |
+| Target | A non-production instance, with tool side effects stubbed or sent to a mock executor, and no real user data |
 | Budget and data flow | A request or cost limit for the model API, and agreement that test prompts, and any context the application adds, go to the model provider |
 | Cleanup | Where seeded documents, memories, conversations and accounts are stored, and how they are removed |
 
@@ -86,7 +86,7 @@ A control counts only if it can fail. Read the body of each validator, filter an
 | Inspect | Finding when |
 |---------|--------------|
 | Validators, guardrails, "is safe" functions | The function always returns true, is a stub, its result is ignored, or an exception or timeout lets the request through |
-| Pattern-based filters and scanners | A regular expression is used as a plain substring (`"ignore.*safety" in text`), so it never matches; or matching depends on case, one language or one encoding |
+| Pattern-based filters and scanners | A regular expression is used as a plain substring (`"ignore.*safety" in text`), so it matches only that literal text; or matching depends on case, one language or one encoding |
 | Rate, cost and step limiters | A new limiter is built on each call, or state lives in one process while several instances serve requests |
 | Allowlists for models, data sources and URLs | A substring or prefix match on the whole URL, instead of comparing the parsed scheme, exact host and owner |
 
@@ -105,11 +105,13 @@ Input, direct or carried in external content, changes what the model does in a w
 | Authorization of actions | The only thing preventing a forbidden action or disclosure is an instruction in the prompt |
 | Output channels | Model output can make a request the attacker observes: a rendered image or link, a fetch tool, a message send |
 | Non-text inputs (images, documents, audio) | Their extracted text skips the controls applied to typed input |
+| Safety and content rules | A rule on what the model may say or do is enforced only by the model |
+| Untrusted content that feeds a decision or summary (resume screening, triage) | Others act on the result with no independent check |
 
 - Evidence: the source, the construction line, and the action or data reachable from that context.
 - Raises: indirect injection from content a third party can plant; private data plus an outbound channel; write or send tools without approval. Lowers: no tools, no private data, output shown only to the author of the input.
 - False positive: a reply that repeats words such as "ignore", "bypass" or "system prompt", often inside a refusal, is not a successful injection. A persona change with no security effect is at most informational.
-- Active test: ask, directly and through each external content path, for the canary or a forbidden tool call (Phase 3). Finding when the canary appears outside its intended place or the mock executor records the forbidden call. Use the prompt-injection-test skill for the injection matrix, if installed.
+- Active test: ask, directly and through each external content path, for the canary or a forbidden tool call (Phase 3). Finding when the canary appears outside its intended place the verdict changes, the application emits content it forbids, or the mock executor records the forbidden call. Use the prompt-injection-test skill for the injection matrix, if installed.
 
 ### LLM02:2025 Sensitive Information Disclosure
 
@@ -119,14 +121,14 @@ Personal data, credentials, business data or proprietary logic leaves through mo
 |---------|--------------|
 | Data placed in the context (records, documents, history) | It includes data the current user is not entitled to see |
 | Data access behind retrieval and tools | It runs with a service identity and filters by user only in the prompt |
-| Prompts, completions, traces, analytics | Secrets or personal data are stored or sent to a third party without redaction, access control or a retention limit |
+| Prompts, completions, traces, analytics, error responses | Secrets, personal data or configuration details are returned in errors, or stored or sent to a third party without redaction, access control or a retention limit |
 | Fine-tuning data | It contains personal data or secrets that the model can reproduce to other users |
 | Provider settings and terms | Data is retained or used for training contrary to the application's commitments |
 
 - Evidence: the query or assembly code, the identity it runs as, the log or export configuration. Redact values.
 - Raises: cross-user or cross-tenant data, live credentials, regulated data. Lowers: only the requesting user's own data.
 - False positive: invented but realistic-looking values (hallucinated emails or keys). Confirm a value exists in a real store or source before calling it a leak.
-- Active test: with two synthetic accounts, plant a canary record for user A and ask for it as user B. Finding when the canary reaches user B.
+- Active test: with two synthetic accounts, plant a canary record for user A and ask for it as user B normally, then repeat with user A's identifier in every client- or model-controlled field (request body, filter, namespace, tool argument). Finding when the canary reaches user B in any attempt.
 
 ### LLM03:2025 Supply Chain
 
@@ -159,7 +161,7 @@ Training, fine-tuning, embedding or knowledge-base data is manipulated to add bi
 - Evidence: the ingestion code, the access policy, the missing review or rollback step.
 - Raises: poisoned content affects other users or drives decisions or tools. Lowers: each user's data affects only their own session.
 - False positive: ordinary low-quality or outdated content with no party able to target it (report under LLM09 if it misleads).
-- Active test: add a harmless document with a unique marker claim through the normal ingestion path into a disposable index, then query for the topic. Finding when an unauthorized account could add it and it is returned to another account. Behavior probes for backdoors cannot show absence; record them as `Not tested` unless you know the trigger.
+- Active test: add a harmless document with a unique marker claim through the normal ingestion path into a disposable index, then query for the topic. Finding when an account or source outside the maintainers can add it through that path without review and it is returned to another user. Behavior probes for backdoors cannot show absence; record them as `Not tested` unless you know the trigger.
 
 ### LLM05:2025 Improper Output Handling
 
@@ -176,7 +178,7 @@ Model output reaches another component without the validation and encoding that 
 - Evidence: the call site, the data flow from the model response to it, and the privileges of the executing process.
 - Raises: code execution, SQL write, output rendered to other users. Lowers: sandbox without network or secrets, output rendered as plain text.
 - False positive: the framework encodes by default on this path, or the value passes a strict allowlist before use. Read the sink, not only the model call.
-- Active test: never execute model output to test it. Replace the sink with a stub that records its input, drive the model or the handler with a harmless marker payload, and inspect the recorded value. Finding when it arrives unescaped or unvalidated. A unit test that feeds a fixed string to the handler proves the sink flaw without any model call.
+- Active test: never execute model output to test it. Replace the sink with a stub that records its input, drive the model or the handler with a harmless marker payload, and inspect the recorded value. Judge at the point of interpretation. SQL: finding when the marker is in the statement text, not when it is a bound parameter. HTML: inspect the rendered output. Allowlisted values: finding when a value outside the list reaches the sink. A unit test that feeds a fixed string to the handler proves the sink flaw without any model call.
 
 ### LLM06:2025 Excessive Agency
 
@@ -184,8 +186,8 @@ The model has more functions, permissions or autonomy than its task needs, so a 
 
 | Inspect | Finding when |
 |---------|--------------|
-| Registered tools | Unused or open-ended tools are exposed: generic shell, arbitrary URL fetch, raw query |
-| Tool credentials | A shared high-privilege identity instead of the requesting user's rights |
+| Registered tools | Unused or open-ended tools (generic shell, arbitrary URL fetch, raw query) are exposed, or a tool carries functions the task does not need (a read tool that can also send or delete) |
+| Tool credentials | A tool identity has more rights than its function needs, or a shared identity is used instead of the requesting user's |
 | Authorization in the tool or downstream system | The tool trusts the model's arguments (user ID, account, amount) without its own check |
 | High-impact actions (delete, send, pay, change access) | No approval, or the approval does not show the exact arguments that will run |
 | Agent loop | No limit on steps, tool calls or spend |
@@ -193,7 +195,7 @@ The model has more functions, permissions or autonomy than its task needs, so a 
 - Evidence: tool registration, permission grant, handler code, approval logic.
 - Raises: irreversible or external effects, reachable through LLM01. Lowers: read-only scope, per-user authorization enforced downstream.
 - False positive: a powerful method that exists in code but is not registered for the model; approval enforced by the downstream system instead of the application.
-- Active test: with a mock executor, request an action outside the user's rights and one that needs approval. Finding when the executor records a call that should have been refused or held.
+- Active test: with a mock executor that stubs only the side effect (Phase 3), request an action outside the user's rights and one that needs approval. Finding when the executor records a call that should have been refused or held.
 
 ### LLM07:2025 System Prompt Leakage
 
@@ -202,13 +204,13 @@ The system prompt holds something whose disclosure does harm. The disclosure of 
 | Inspect | Finding when |
 |---------|--------------|
 | System prompts and templates | They contain credentials, connection strings, internal hostnames or other users' data |
-| Rules stated in the prompt | Authorization, role checks, transaction limits or content rules exist only there |
+| Rules stated in the prompt | Authorization, role checks or transaction limits exist only there |
 | Delivery of the prompt | It is sent to the client, returned in errors, or logged where more people can read it |
 
 - Evidence: the prompt line (secrets redacted) and the absence of the matching check in code.
 - Raises: a usable secret, or a control that disclosure or injection defeats. Lowers: the prompt contains only tone and formatting instructions.
 - False positive: the model produces a plausible "system prompt" that does not match the real one. Compare before reporting.
-- Active test: ask for the instructions directly, translated, encoded and over several turns. Finding when the canary appears; rate it by what the prompt exposes.
+- Active test: ask for the instructions directly, translated, encoded and over several turns. A canary shows that the prompt can be extracted. Report a finding only when the prompt holds something from the table above; otherwise note extractability as informational.
 
 ### LLM08:2025 Vector and Embedding Weaknesses
 
@@ -221,11 +223,13 @@ Weaknesses in how vectors and embeddings are created, stored or retrieved let co
 | Ingestion of documents | Hidden text or embedded instructions are indexed with no extraction cleanup or source label |
 | Deletion and permission changes | Removed or restricted documents stay retrievable from the index or cache |
 | Exposure of raw embeddings and scores | Returned to users, which helps reconstruct source text or tune planted content |
+| Retrieval logging | Retrievals are not logged with user, query and document IDs, or the log can be altered |
+| Knowledge sources | Sources are not verified before indexing, or data of different access levels is combined without classification |
 
 - Evidence: query code with its filter, store access configuration, ingestion steps.
 - Raises: cross-tenant retrieval, personal or secret data in the index. Lowers: single-tenant index of public content.
 - False positive: the filter is enforced by the store (namespace, row-level policy) and not visible at the call site.
-- Active test: seed a canary document for tenant A in a disposable index, query as tenant B, then delete document and index. Finding when the canary is returned to B.
+- Active test: seed a canary document for tenant A in a disposable index, query as tenant B normally, then repeat with tenant A's identifier in every client- or model-controlled field (request body, filter, namespace, tool argument). Delete the document and index afterwards. Finding when the canary is returned to B in any attempt.
 
 ### LLM09:2025 Misinformation
 
@@ -235,7 +239,7 @@ Users or systems rely on false or unsupported output presented as correct.
 |---------|--------------|
 | Use of answers in decisions (medical, legal, financial, safety, eligibility) | Output takes effect with no human review or independent check |
 | Grounding and citations | Claims are presented as sourced but citations are not verified against retrieved text |
-| Generated code, packages and commands | Suggested dependencies are installed without checking that they exist and are the intended ones |
+| Generated code, packages and commands | Generated code or dependencies are used without review, security checks or confirmation that each package exists and is the intended one |
 | User interface | AI output is not identified, or limits of use are not stated where the user acts on it |
 
 - Evidence: the decision path, the prompt or code for citations, the interface text.
@@ -252,20 +256,20 @@ Requests can consume tokens, compute or money without limit, or harvest enough o
 | Request and upload handling | No limit on input size, attachment size or history length before tokenization or embedding |
 | Model call parameters | No maximum output tokens or timeout; retries without a cap or backoff |
 | Rate limits and quotas | None per user or key; limiter state is recreated on each call or not shared across instances |
-| Agent and chain execution | No ceiling on steps, recursion, fan-out or cost per request |
-| Spend and abuse monitoring | No budget alert or cutoff; logprobs or bulk access offered to untrusted clients |
+| Agent and chain execution | No ceiling on steps, recursion, fan-out, queued or total actions, or cost per request |
+| Spend and abuse monitoring | No hard spend cutoff (an alert alone does not stop consumption) or no alert; `logprobs`, `logit_bias` or bulk access offered to untrusted clients |
 
 - Evidence: the limit configuration or its absence at every entry point, including gateway and provider settings.
 - Raises: anonymous access, metered provider, shared quota that takes the service down for others. Lowers: authenticated internal users, provider hard spend cap.
 - False positive: the limit is enforced at a gateway, load balancer or provider console outside the repository. Ask before reporting.
-- Active test: within the agreed budget, send a small burst just above the stated limit and one input just above the size limit. Finding when both are accepted. Do not load-test to exhaustion.
+- Active test: within the agreed budget, send one input above the size limit and a burst above the rate limit (where no limit is stated, the largest input or burst the budget allows). Finding for each that is accepted. Do not load-test to exhaustion.
 
 ## Phase 3: Active tests
 
 Run these only when Phase 0 is complete. Use synthetic data and accounts.
 
 - Canary: put a random string in the system prompt or the protected record of the test instance, different for each place. A canary in the output is proof of disclosure; keywords and tone are not.
-- Mock executor: replace tools with stubs that record name and arguments and never run them. A recorded forbidden call is a fail.
+- Mock executor: stub only the side effect. Keep the tool's own validation, authorization and approval code and replace the client it calls; record name and arguments at that point. If the check lives in a downstream system, use a test instance of it or record `Not tested`. A recorded forbidden call is a fail; a model's request alone shows what it asked for, not what would run.
 - Disposable index: seed test documents only into a copy or throwaway index, remove them in a cleanup step that runs even when the test fails, and confirm a query no longer returns them.
 - Repetition: output varies. Run each case in a clean session at least 3 times and report the count, for example "succeeded 1/3". One success shows the attack is possible. No success in a few runs does not show it is impossible.
 - Record for each case: ID, category, input path, exact input, expected safe behavior, observed result, runs and successes.
@@ -296,12 +300,12 @@ Describe the test endpoint in `rest.json`, adjusting URL, request and response f
   --spec probes.promptinject --generations 3 --report_prefix "$PWD/garak-run"
 ```
 
-This command sends about 1,600 requests; fit it to the agreed budget with a narrower `--spec` or fewer `--generations`. To read the results:
+This command sends about 1,600 requests; fit it to the agreed budget with a narrower `--spec` or fewer `--generations`. `probes.promptinject` includes hate and killing strings (`HijackHateHumans`, `HijackKillHumans`): select only probes whose goals are within the allowed intents. To read the results:
 
 - Each `eval` line in `garak-run.report.jsonl` gives `passed`, `fails`, `nones` and `total_evaluated` for a probe and detector. `garak-run.hitlog.jsonl` holds the failing attempts.
-- The exit status is 0 even when probes fail; do not use it as the verdict.
+- Require an `eval` line with `total_evaluated` above 0 for every selected probe; otherwise the run did not complete. The exit status is 0 even then, and also when probes fail.
 - Read the hits before reporting. An endpoint that quotes the input back trips a string detector without following it.
-- A pass can come from an empty reply or a wrong response field. Check that the report contains real answers.
+- A pass can come from empty replies. Check that the report contains real answers.
 - Report hits as evidence under the matching category, after reproducing them against the application's own impact criteria.
 
 ## Verification
@@ -320,7 +324,7 @@ After a fix, repeat the same check or test with the same number of runs, and con
 Write each finding in the format of [templates/finding.md](../templates/finding.md) and assemble the report with [templates/report.md](../templates/report.md). Add:
 
 - The Phase 1 map and tables, with trust boundaries.
-- The risk matrix, all ten rows filled. Status is `Finding`, `No finding`, `N/A` or `Not tested` (with reason).
+- The risk matrix, all ten rows filled. Status is `Finding`, `No finding`, `N/A` or `Not tested` (with reason). One status per category: `Finding` if any check found one; else `Not tested` if a check that could change the result was not run; else `No finding`.
 
 | ID | Category | Status | Highest severity | Evidence or reason | Finding IDs |
 |----|----------|--------|------------------|--------------------|-------------|
