@@ -27,7 +27,7 @@ summary: "SQL injection occurs when untrusted data is sent to a database interpr
 | CRE ID | CRE Name | Link |
 |--------|----------|------|
 | 064-808 | Encode output context-specifically | [opencre.org/cre/064-808](https://www.opencre.org/cre/064-808) |
-| 732-873 | Lock/precompile queries (parameterization) | [opencre.org/cre/732-873](https://www.opencre.org/cre/732-873) |
+| 732-873 | Lock/precompile queries (parameterization) to avoid injection attacks | [opencre.org/cre/732-873](https://www.opencre.org/cre/732-873) |
 
 ## Cross-Standard References
 

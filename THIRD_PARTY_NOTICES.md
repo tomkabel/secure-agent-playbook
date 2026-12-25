@@ -22,7 +22,7 @@ This project incorporates or references material from the following third-party 
 
 - **Source**: [opencre.org](https://www.opencre.org)
 - **License**: Apache 2.0
-- **Used in**: `data/opencre/`, cross-standard references in all findings
+- **Used in**: `data/opencre/`, the OpenCRE links that review findings ask for
 - **Usage**: CRE ID mappings for cross-standard traceability (CWE, ASVS, WSTG, NIST 800-53)
 
 ## OWASP Standards
@@ -31,7 +31,7 @@ The following OWASP standards are referenced throughout this project:
 
 | Standard | License | Usage |
 |----------|---------|-------|
-| [OWASP Top 10 (2021)](https://owasp.org/www-project-top-ten/) | CC BY-SA 4.0 | Risk classification in all plays |
+| [OWASP Top 10 (2021)](https://owasp.org/www-project-top-ten/) | CC BY-SA 4.0 | Risk classification in plays |
 | [OWASP API Security Top 10 (2023)](https://owasp.org/API-Security/) | CC BY-SA 4.0 | API security review play |
 | [OWASP Top 10 for LLM Applications](https://genai.owasp.org) | CC BY-SA 4.0 | LLM risk assessment play |
 | [OWASP Top 10 for Agentic Applications (2026)](https://genai.owasp.org) | CC BY-SA 4.0 | Agentic AI risk assessment play |
@@ -44,7 +44,7 @@ The following OWASP standards are referenced throughout this project:
 
 ## SecCodePrompts
 
-- **Source**: [theJonMccoy/SecCodePrompts](https://github.com/theJonMccoy/SecCodePrompts)
+- **Source**: the SecCodePrompts repository of GitHub user theJonMccoy (no longer available at its published address)
 - **Author**: Jon McCoy and contributors
 - **License**: MIT
 - **Used in**: `plugins/code-security-skills/data/secure-code-prompts/` (Terraform, Kubernetes, CloudFormation, API design prompts)
