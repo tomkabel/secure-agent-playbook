@@ -6,7 +6,7 @@ license: CC-BY-4.0
 
 # Software Composition Analysis Audit
 
-Scan dependencies for known CVEs by following the full procedure in `plays/sca-audit.md`.
+Scan dependencies for known CVEs by following the full procedure in [plays/sca-audit.md](../../plays/sca-audit.md).
 
 ## Steps
 
@@ -26,7 +26,7 @@ Scan dependencies for known CVEs by following the full procedure in `plays/sca-a
 
 ## Output
 
-Scan summary (ecosystems, dependency count, scanner used), findings sorted by severity using `templates/finding.md`, condensed table for medium/low, dependency health flags, and exact remediation commands.
+Scan summary (ecosystems, dependency count, scanner used), findings sorted by severity using [templates/finding.md](../../templates/finding.md), condensed table for medium/low, dependency health flags, and exact remediation commands.
 
 ## OWASP References
 

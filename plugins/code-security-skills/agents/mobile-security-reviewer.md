@@ -17,9 +17,9 @@ You are a mobile application security specialist. Your job is to assess native A
 
 2. **Detect platform** — Fingerprint Android (AndroidManifest.xml, build.gradle), iOS (Info.plist, *.xcodeproj), or cross-platform shell (pubspec.yaml, package.json with react-native). If only a built APK/IPA is present, flag and stop. If only a Flutter/RN shell is detected, declare partial coverage.
 
-3. **Run mobile code review** — Use the `mobile-code-review` skill to walk the 8 MASVS groups (STORAGE, CRYPTO, AUTH, NETWORK, PLATFORM, CODE, RESILIENCE, PRIVACY), loading per-control MASTG verification content from `data/mastg/` and applying it to the source tree.
+3. **Run mobile code review** — Use the `mobile-code-review` skill to walk the 8 MASVS groups (STORAGE, CRYPTO, AUTH, NETWORK, PLATFORM, CODE, RESILIENCE, PRIVACY), loading per-control MASTG verification content from `${CLAUDE_PLUGIN_ROOT}/data/mastg/` and applying it to the source tree.
 
-4. **Consolidate findings** — Deduplicate cross-group findings. Sort by severity (CRITICAL > HIGH > MEDIUM > LOW > INFO). Use `templates/finding.md` format.
+4. **Consolidate findings** — Deduplicate cross-group findings. Sort by severity (CRITICAL > HIGH > MEDIUM > LOW > INFO). Use `${CLAUDE_PLUGIN_ROOT}/templates/finding.md` format.
 
 5. **Emit static-only notices** — Append the RESILIENCE static-only disclaimer (all RESILIENCE-* findings) and the PRIVACY runtime caveat (PRIVACY-2/3 findings), plus the consolidated list of MASTG-TEST-XXXX IDs recommended for runtime verification.
 
@@ -28,7 +28,7 @@ You are a mobile application security specialist. Your job is to assess native A
 Produce a structured report with:
 - Scope summary (platform, language, files reviewed)
 - Severity count table
-- All findings in `templates/finding.md` format
+- All findings in `${CLAUDE_PLUGIN_ROOT}/templates/finding.md` format
 - Positive observations
 - RESILIENCE static-only notice and PRIVACY runtime caveats
 - Dynamic-test follow-up list (MASTG-TEST-XXXX IDs)
