@@ -11,4 +11,6 @@ scripts/package.py @cmaenner
 scripts/refs.py @cmaenner
 scripts/requirements.txt @cmaenner
 scripts/ci/** @cmaenner
+# Runs with the eval API key.
+evals/run.py @cmaenner
 .github/CODEOWNERS    @cmaenner
