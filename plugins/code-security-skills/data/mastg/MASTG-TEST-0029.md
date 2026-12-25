@@ -15,7 +15,7 @@ masvs_v2_id:
 
 ## Overview
 
-To test for [sensitive functionality exposure through IPC](https://github.com/OWASP/mastg/blob/31cec00/Document/0x05h-Testing-Platform-Interaction.md#sensitive-functionality-exposure-through-ipc "Sensitive Functionality Exposure Through IPC") mechanisms you should first enumerate all the IPC mechanisms the app uses and then try to identify whether sensitive data is leaked when the mechanisms are used.
+To test for [sensitive functionality exposure through IPC](https://github.com/OWASP/mastg/blob/31cec00/knowledge/android/MASVS-PLATFORM/MASTG-KNOW-0020.md "Sensitive Functionality Exposure Through IPC") mechanisms you should first enumerate all the IPC mechanisms the app uses and then try to identify whether sensitive data is leaked when the mechanisms are used.
 
 ## Static Analysis
 

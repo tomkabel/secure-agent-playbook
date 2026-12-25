@@ -16,7 +16,7 @@ status_note: V1 test; no V2 successor authored upstream yet — content may be o
 
 ## Overview
 
-To test for [JavaScript execution in WebViews](https://github.com/OWASP/mastg/blob/31cec00/Document/0x05h-Testing-Platform-Interaction.md#javascript-execution-in-webviews "JavaScript Execution in WebViews") check the app for WebView usage and evaluate whether or not each WebView should allow JavaScript execution. If JavaScript execution is required for the app to function normally, then you need to ensure that the app follows the all best practices.
+To test for [JavaScript execution in WebViews](https://github.com/OWASP/mastg/blob/31cec00/knowledge/android/MASVS-PLATFORM/MASTG-KNOW-0018.md#javascript-execution-in-webviews "JavaScript Execution in WebViews") check the app for WebView usage and evaluate whether or not each WebView should allow JavaScript execution. If JavaScript execution is required for the app to function normally, then you need to ensure that the app follows the all best practices.
 
 ## Static Analysis
 

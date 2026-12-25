@@ -193,12 +193,48 @@ def get_v2_path(mastg_root: Path, test_id: str) -> Path | None:
     return matches[0] if matches else None
 
 
+# Upstream moved these sections out of the old chapter files.
+MOVED_SECTIONS = {
+    "Document/0x05h-Testing-Platform-Interaction.md#implicit-intents":
+        "knowledge/android/MASVS-PLATFORM/MASTG-KNOW-0025.md",
+    "Document/0x05h-Testing-Platform-Interaction.md#url-loading-in-webviews":
+        "knowledge/android/MASVS-PLATFORM/MASTG-KNOW-0018.md#url-loading-in-webviews",
+    "Document/0x05h-Testing-Platform-Interaction.md#deep-links":
+        "knowledge/android/MASVS-PLATFORM/MASTG-KNOW-0019.md",
+    "Document/0x05h-Testing-Platform-Interaction.md#sensitive-functionality-exposure-through-ipc":
+        "knowledge/android/MASVS-PLATFORM/MASTG-KNOW-0020.md",
+    "Document/0x05h-Testing-Platform-Interaction.md#pending-intents":
+        "knowledge/android/MASVS-PLATFORM/MASTG-KNOW-0024.md",
+    "Document/0x05h-Testing-Platform-Interaction.md#javascript-execution-in-webviews":
+        "knowledge/android/MASVS-PLATFORM/MASTG-KNOW-0018.md#javascript-execution-in-webviews",
+    "Document/0x05h-Testing-Platform-Interaction.md#enforced-updating":
+        "knowledge/android/MASVS-PLATFORM/MASTG-KNOW-0023.md",
+    "Document/0x05h-Testing-Platform-Interaction.md#webview-local-file-access-settings":
+        "knowledge/android/MASVS-PLATFORM/MASTG-KNOW-0018.md#webview-local-file-access-settings",
+    "Document/0x06j-Testing-Resiliency-Against-Reverse-Engineering.md#emulator-detection":
+        "knowledge/ios/MASVS-RESILIENCE/MASTG-KNOW-0088.md",
+    "Document/0x06j-Testing-Resiliency-Against-Reverse-Engineering.md#common-jailbreak-detection-checks":
+        "knowledge/ios/MASVS-RESILIENCE/MASTG-KNOW-0084.md#common-jailbreak-detection-checks",
+    "Document/0x05e-Testing-Cryptography.md#random-number-generation":
+        "knowledge/android/MASVS-CRYPTO/MASTG-KNOW-0013.md",
+    "Document/0x05g-Testing-Network-Communication.md#default-configurations":
+        "knowledge/android/MASVS-NETWORK/MASTG-KNOW-0014.md#default-configurations",
+    "Document/0x05i-Testing-Code-Quality-and-Build-Settings.md#strictmode":
+        "knowledge/android/MASVS-CODE/MASTG-KNOW-0009.md",
+}
+
+
 def absolutize_links(body: str, upstream_path: str, upstream_tag: str) -> str:
-    """Point links to other upstream files at GitHub; those files are not copied here."""
+    """Point links to nonbundled upstream content at GitHub."""
     def replace(match):
         target = posixpath.normpath(posixpath.join(posixpath.dirname(upstream_path), match[1]))
-        return f"](https://github.com/OWASP/mastg/blob/{upstream_tag}/{target}"
-    return re.sub(r"\]\(((?:\.\./)+[^)#\s]+)", replace, body)
+        fragment = match[2] or ""
+        target += fragment
+        if (upstream_path.endswith("/ios/MASVS-RESILIENCE/MASTG-TEST-0089.md")
+                and target == "Document/0x05j-Testing-Resiliency-Against-Reverse-Engineering.md#anti-debugging"):
+            target = "knowledge/ios/MASVS-RESILIENCE/MASTG-KNOW-0085.md"
+        return f"](https://github.com/OWASP/mastg/blob/{upstream_tag}/{MOVED_SECTIONS.get(target, target)}"
+    return re.sub(r"\]\(((?:\.\./)+[^)#\s]+)(#[^)\s]*)?", replace, body)
 
 
 def render_output_file(record: dict, mastg_root: Path, upstream_tag: str,

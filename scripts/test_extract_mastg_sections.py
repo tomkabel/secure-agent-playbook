@@ -27,6 +27,24 @@ class TestAbsolutizeLinks(unittest.TestCase):
                              "tests/android/MASVS-CODE/T.md", "abc"),
             "[a](https://github.com/OWASP/mastg/blob/abc/Document/x.md#y) [b](https://e.org) [c](#d)")
 
+    def test_moved_heading_keeps_fragment_and_link_title(self):
+        self.assertEqual(
+            absolutize_links(
+                '[loading](../../../Document/0x05h-Testing-Platform-Interaction.md'
+                '#url-loading-in-webviews "URL loading")',
+                "tests/android/MASVS-CODE/MASTG-TEST-0027.md", "31cec00"),
+            '[loading](https://github.com/OWASP/mastg/blob/31cec00/knowledge/android/'
+            'MASVS-PLATFORM/MASTG-KNOW-0018.md#url-loading-in-webviews "URL loading")')
+
+    def test_ios_antidebugging_link_uses_ios_guidance(self):
+        self.assertEqual(
+            absolutize_links(
+                "[Anti-Debugging Detection](../../../Document/"
+                "0x05j-Testing-Resiliency-Against-Reverse-Engineering.md#anti-debugging)",
+                "tests/ios/MASVS-RESILIENCE/MASTG-TEST-0089.md", "31cec00"),
+            "[Anti-Debugging Detection](https://github.com/OWASP/mastg/blob/31cec00/"
+            "knowledge/ios/MASVS-RESILIENCE/MASTG-KNOW-0085.md)")
+
     def test_bundled_files_have_no_relative_links(self):
         data = Path(__file__).resolve().parent.parent / "plugins/code-security-skills/data/mastg"
         for path in data.glob("MASTG-TEST-*.md"):

@@ -24,7 +24,7 @@ The app should respond in some way. For example by:
 - Securely wiping any sensitive data stored on the device.
 - Reporting to a backend server, e.g, for fraud detection.
 
-Try to hook or reverse engineer the app using the methods from section ["Anti-Debugging Detection"](https://github.com/OWASP/mastg/blob/31cec00/Document/0x05j-Testing-Resiliency-Against-Reverse-Engineering.md#anti-debugging).
+Try to hook or reverse engineer the app using the methods from section ["Anti-Debugging Detection"](https://github.com/OWASP/mastg/blob/31cec00/knowledge/ios/MASVS-RESILIENCE/MASTG-KNOW-0085.md).
 
 Next, work on bypassing the detection and answer the following questions:
 
