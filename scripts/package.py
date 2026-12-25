@@ -200,14 +200,19 @@ def check_links(entries):
             relative = ref.target.startswith("../") or ref.target.startswith(refs.ROOT_VAR)
             if ref.kind == "path" and not relative:
                 continue
-            target = ref.target.split("#")[0].replace(refs.ROOT_VAR, "/")
-            if not target or refs.PLACEHOLDER.search(target):
+            target, _, fragment = ref.target.partition("#")
+            target = target.replace(refs.ROOT_VAR, "/")
+            if refs.PLACEHOLDER.search(target):
                 continue
             base = "" if target.startswith("/") else posixpath.dirname(name)
-            path = posixpath.normpath(posixpath.join(base, target.lstrip("/")))
+            path = posixpath.normpath(posixpath.join(base, target.lstrip("/"))) if target else name
             path = "" if path == "." else path
             if path not in entries and path not in folders:
                 broken.append(f"{name}:{ref.line}: {ref.target}")
+            elif (ref.kind == "link" and fragment and path in entries
+                  and path.lower().endswith(".md")
+                  and not refs.has_anchor(entries[path].decode("utf-8"), fragment)):
+                broken.append(f"{name}:{ref.line}: {ref.target} (no heading)")
     if broken:
         raise PackagingError("links that do not resolve in the zip:\n  " + "\n  ".join(broken))
 

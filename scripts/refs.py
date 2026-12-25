@@ -11,6 +11,7 @@ import os
 import re
 from pathlib import Path
 from typing import NamedTuple
+from urllib.parse import unquote
 
 ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}/"
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
@@ -146,3 +147,9 @@ def anchors(text):
             seen[name] = count + 1
             result.add(f"{name}-{count}" if count else name)
     return result
+
+
+def has_anchor(text, fragment):
+    """Check a Markdown heading fragment, allowing the standard top-of-page link."""
+    anchor = unquote(fragment)
+    return anchor.lower() == "top" or anchor in anchors(text)

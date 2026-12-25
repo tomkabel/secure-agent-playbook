@@ -95,6 +95,7 @@ class RuleTest(unittest.TestCase):
         self.write(f"{CODE}/skills/demo/references/index.md", "[one](../../../data/asvs/V1.1.md)\n")
         self.replace(SKILL, "## Steps\n", "## Steps\n\nSee `references/index.md`.\n"
                      "```\n[not a link](../../../../nowhere.md)\n```\n")
+        self.replace(SKILL, "## Steps\n", "## Steps\n\n[play](../../plays/demo.md#play)\n")
         self.assert_passes("R4")
         for text, fragment in (
             ("[x](../../plays/gone.md)", "does not exist"),
@@ -102,6 +103,7 @@ class RuleTest(unittest.TestCase):
             ("See templates/gone.md for it.", "does not exist"),
             ("[x](../../../../data/aisvs/C1.1.md)", "outside the plugin"),
             ("[x](#no-such-heading)", "no heading"),
+            ("[x](../../plays/demo.md#no-such-heading)", "no heading"),
         ):
             with self.subTest(text):
                 self.write(SKILL, SKILL_TEXT + text + "\n")

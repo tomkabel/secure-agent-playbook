@@ -138,15 +138,15 @@ def references_resolve(repo):
         for path in docs:
             doc, text = repo.root / path, repo.read(path)
             for ref in refs.find_refs(text):
-                if ref.kind == "link" and ref.target.startswith("#"):
-                    if ref.target[1:] not in refs.anchors(text):
-                        yield path, ref.line, f"no heading for anchor {ref.target}"
-                    continue
                 target = refs.resolve(doc, base, ref)
                 if not target.is_relative_to(base) or not refs.inside(target, base):
                     yield path, ref.line, f"{ref.target} is outside the plugin"
                 elif not target.exists():
                     yield path, ref.line, f"{ref.target} does not exist in the plugin"
+                elif ref.kind == "link" and target.suffix.lower() == ".md" and target.is_file():
+                    _, _, fragment = ref.target.partition("#")
+                    if fragment and not refs.has_anchor(target.read_text(encoding="utf-8"), fragment):
+                        yield path, ref.line, f"no heading for anchor {ref.target}"
 
 
 @rule("R5")

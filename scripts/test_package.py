@@ -21,12 +21,12 @@ FILES = {
     SKILL: ("[play](../../plays/demo.md) and `references/index.md`; files are under "
             "`../../data/`. [ref](../../references/linked.md)\n"),
     f"{PLUGIN}/skills/demo/references/index.md": "[one](../../../data/asvs/V1.1.md)\n",
-    PLAY: ("[other](other.md) [shared](../references/shared.md) "
+    PLAY: ("# Procedure\n\n[other](other.md) [shared](../references/shared.md) "
            "[skill](../skills/demo/SKILL.md)\n"),
     f"{PLUGIN}/plays/other.md": "[template](../templates/finding.md) `data/mastg/`\n",
     f"{PLUGIN}/plays/unused.md": "unused\n",
     f"{PLUGIN}/references/shared.md": "`data/masvs/MASVS-<GROUP>.md`\n",
-    f"{PLUGIN}/references/linked.md": "[back](../plays/demo.md#top)\n",
+    f"{PLUGIN}/references/linked.md": "[back](../plays/demo.md#procedure)\n",
     f"{PLUGIN}/templates/finding.md": "finding\n",
     f"{PLUGIN}/data/asvs/V1.1.md": "section\n",
     f"{PLUGIN}/data/asvs/README.md": "not cited\n",
@@ -71,7 +71,7 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(files["demo/SKILL.md"],
                          "[play](plays/demo.md) and `references/index.md`; files are under "
                          "`data/`. [ref](references/linked.md)\n")
-        self.assertEqual(files["demo/references/linked.md"], "[back](../plays/demo.md#top)\n")
+        self.assertEqual(files["demo/references/linked.md"], "[back](../plays/demo.md#procedure)\n")
         self.assertEqual(files["demo/references/index.md"], "[one](../data/asvs/V1.1.md)\n")
         self.assertIn("[skill](../SKILL.md)", files["demo/plays/demo.md"])
         self.assertIn("(https://github.com/OWASP/mastg/blob/v1/Document/a.md#b)",
@@ -111,6 +111,11 @@ class PackageTest(unittest.TestCase):
     def test_fails_on_link_that_does_not_resolve_in_the_zip(self):
         self.write(f"{PLUGIN}/data/asvs/V1.1.md", "[x](gone.md)\n")
         self.assert_fails("do not resolve")
+
+    def test_fails_on_missing_heading_in_packaged_markdown(self):
+        self.write(f"{PLUGIN}/references/linked.md",
+                   "[back](../plays/demo.md#missing-heading)\n")
+        self.assert_fails("demo.md#missing-heading")
 
     def test_fails_over_the_file_limit(self):
         for number in range(package.LIMIT):
