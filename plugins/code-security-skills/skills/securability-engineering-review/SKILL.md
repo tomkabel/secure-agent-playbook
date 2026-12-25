@@ -48,7 +48,7 @@ Each attribute is scored **0-10**. Pillar scores are simple averages of their at
 **Pillar score** = average of its attribute scores.
 **Overall SSEM score** = (Maintainability + Trustworthiness + Reliability) / 3.
 
-Equal weighting reflects FIASSE v1.0.4's stance that no SSEM attribute is intrinsically more important than another — context-specific severity is captured in *findings*, not in the rubric.
+The 0-10 scores, the anchors and the equal weighting are defined by this playbook. FIASSE v1.0.4 has no scoring method. Use the scores to compare runs of this skill, not as a statement of assurance; severity belongs in *findings*.
 
 ### Scoring Rubric (Anchor Points)
 
@@ -181,7 +181,7 @@ For full-report scaffold, use [templates/report.md](../../templates/report.md).
 
 ### Part 3: Appendix A — Evaluation Checklist (50 items)
 
-The official checklist:
+The checklist (defined by this playbook):
 
 - **Maintainability (20 items)**: Analyzability (5), Modifiability (5), Testability (5), Observability (5)
 - **Trustworthiness (15 items)**: Confidentiality (5), Accountability (5), Authenticity (5)
