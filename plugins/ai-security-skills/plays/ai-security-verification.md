@@ -1,6 +1,8 @@
 # Play: AI Security Verification Standard (AISVS)
 
-Comprehensive security verification of AI-driven applications using the OWASP AI Security Verification Standard (AISVS) framework's 13-category structured checklist.
+Comprehensive security verification of AI-driven applications using the OWASP AI Security Verification Standard (AISVS) as background and a 13-topic checklist.
+
+The checklist below predates AISVS 1.01 and does not follow its numbering. AISVS 1.01 has 12 chapters: C1 Training Data Integrity & Traceability; C2 Input Validation; C3 Model Lifecycle Management & Change Control; C4 Infrastructure, Configuration & Deployment Security; C5 Access Control & Identity for AI Components & Users; C6 Supply Chain Security for Models; C7 Model Behavior, Output Control & Safety Assurance; C8 Memory, Embeddings & Vector Database Security; C9 Orchestration & Agentic Security; C10 Model Context Protocol (MCP) Security; C11 Adversarial Robustness; C12 Monitoring, Logging & Anomaly Detection. Do not report AISVS compliance or a chapter status from this checklist.
 
 ## Trigger Conditions
 
@@ -430,11 +432,10 @@ Prioritize findings based on severity and impact:
 ## AI Security Verification Assessment: [Application Name]
 
 ### Executive Summary
-- **Overall AISVS Compliance**: [X/13 categories fully compliant]
+- **Topics checked**: [X/13, and which were not checked]
 - **Critical Findings**: [Number of critical security gaps]
-- **Compliance Status**: [Ready/Not Ready for production]
 
-### AISVS Category Assessment
+### Topic Assessment
 
 #### 1. Training Data Governance & Bias Management
 - **Status**: [Compliant/Partial/Non-Compliant]
