@@ -1,152 +1,180 @@
 # Play: Security Code Review
 
-A security code review identifies vulnerabilities in application logic, authentication, authorization, cryptography, and data handling. This play structures the review around OWASP weakness classes (injection, auth, crypto, etc.) and is applicable to any language or framework. Reviews can target full codebases, pull request diffs, or specific modules, and findings are mapped to OWASP standards and OpenCRE for multi-framework traceability.
+This play reviews a codebase, pull request diff or module for vulnerabilities in injection handling, authentication, authorization, cryptography, data handling and configuration, in any language, and maps each finding to CWE, OWASP (Top 10 2021, ASVS 5.0) and OpenCRE.
 
-Review code changes or codebases for security vulnerabilities, mapping findings to OWASP standards and OpenCRE cross-references for multi-framework traceability.
+Contents: [Trigger conditions](#trigger-conditions) · [Inputs](#inputs) · [Procedure](#procedure) · [Verification](#6-verification) · [Output format](#output-format) · [References](#references)
 
-## Trigger Conditions
+## Trigger conditions
 
-Use this skill when:
 - Reviewing a pull request or diff for security issues
-- A user asks for a security review of their code
-- Auditing a specific file, module, or feature for vulnerabilities
-- Performing a pre-merge security gate check
+- A request for a security review of code
+- Auditing a file, module or feature
+- A pre-merge security gate
 
 ## Inputs
 
-- Code diff (PR), specific files, or entire codebase to review
-- (Optional) Language and framework context
-- (Optional) ASVS level to verify against (L1, L2, or L3)
-- (Optional) Specific concern areas to focus on
+- Diff, files or codebase to review
+- (Optional) Language and framework
+- (Optional) ASVS level to verify against (L1, L2 or L3)
+- (Optional) Areas of concern
 
 ## Procedure
 
-### 1. Scope & Context
+### 1. Scope and context
 
-Before diving in, establish:
-- **Language/Framework**: Determines which vulnerability classes are relevant
-- **Trust boundary**: Is this server-side, client-side, library, CLI, infrastructure code?
-- **Data sensitivity**: Does this code handle PII, credentials, financial data, health data?
-- **Exposure**: Is this internet-facing, internal, or local-only?
+Record language and framework, the trust boundary of the code (server, client, library, CLI, infrastructure), the data it handles (PII, credentials, financial, health) and its exposure (internet, internal, local). These set the severity of everything below.
 
-### 2. Systematic Review by Vulnerability Class
+### 2. Scanner pass
 
-Review in priority order — highest-impact classes first:
+Run a SAST scan before reading, with the output written outside the reviewed tree:
 
-#### A. Injection (CWE-74, OWASP A03, [OpenCRE 161-451](https://www.opencre.org/cre/161-451))
+```bash
+semgrep scan --metrics=off --config p/owasp-top-ten --json --output <temp file> <path>
+# opengrep takes the same arguments, but has no --metrics option:
+opengrep scan --config p/owasp-top-ten --json --output <temp file> <path>
+```
 
-> ASVS refs: `data/asvs/V1.2.md` (Injection Prevention), `data/asvs/V1.3.md` (Sanitization), `data/asvs/V2.2.md` (Input Validation), `data/asvs/V5.3.md` (File Storage)
+`p/owasp-top-ten` is a registry ruleset: the scanner contacts semgrep.dev to download it. Where that is not allowed or there is no network, point `--config` at a local rule folder.
 
-| Subtype | What to Look For |
-|---------|-----------------|
-| SQL Injection | String concatenation in queries, missing parameterization, ORM raw queries |
-| Command Injection | User input in exec/spawn/system calls, unsanitized shell arguments |
-| XSS | User input rendered without output encoding, unsafe DOM manipulation, unescaped template output |
-| SSTI | User input in template strings that get evaluated server-side |
-| LDAP Injection | User input in LDAP filters without escaping |
-| Path Traversal | User input in file paths without canonicalization, `../` not blocked |
-| Header Injection | User input in HTTP headers (CRLF injection) |
-| Log Injection | User input written to logs without sanitization |
+Read the result before using it:
 
-#### B. Authentication & Session (CWE-287, OWASP A07, [OpenCRE 633-428](https://www.opencre.org/cre/633-428))
+- Exit 0 means the scan ran, with or without hits. With `--error`, exit 1 means hits. Any other non-zero exit is a failed scan.
+- `errors` lists rules or files that could not be processed, and `paths.scanned` lists what was read. Files in scope but not scanned go to Not checked.
+- Each entry in `results` has `check_id`, `path`, `start.line` and `extra.message`. It is a lead: read the code path and report it only if it holds.
+- A clean result does not clear any group below. Search the scope for `nosemgrep`, which hides hits.
 
-> ASVS refs: `data/asvs/V6.1.md`–`V6.8.md` (Authentication), `data/asvs/V7.1.md`–`V7.6.md` (Session Management), `data/asvs/V9.1.md`–`V9.2.md` (Self-contained Tokens)
+Record the tool, version, ruleset and exit code. If no scanner ran, write "SAST not run" and the reason under Not checked. For Go code, `govulncheck ./...` reports known vulnerabilities in dependencies; full dependency review is the sca-audit skill.
 
-- Hardcoded credentials or API keys
-- Missing authentication on endpoints
-- Weak password requirements
-- Session tokens in URLs or logs
-- Missing session invalidation on logout/password change
-- JWT issues: none algorithm, missing expiry, weak signing key, secrets in payload
-- Missing MFA enforcement for sensitive operations
+### 3. Systematic review by weakness class
 
-#### C. Authorization (CWE-862, OWASP A01, [OpenCRE 724-770](https://www.opencre.org/cre/724-770))
+Work through the groups in this order. In each, a finding needs the file and line of the flaw, the path from attacker-controlled input or unauthenticated caller to it, and the control you looked for and did not find. The CWE in a heading names the group; tag each finding with the most specific CWE.
 
-> ASVS refs: `data/asvs/V8.1.md`–`V8.4.md` (Authorization)
+#### A. Injection (A03:2021, CWE-74)
 
-- Missing authorization checks on endpoints or functions
-- IDOR: object references without ownership validation
-- Horizontal privilege escalation (accessing other users' data)
-- Vertical privilege escalation (accessing admin functions)
-- Missing RBAC/ABAC enforcement
-- Direct database queries that don't filter by user/tenant
+> OpenCRE: [161-451](https://www.opencre.org/cre/161-451) Output encoding and injection prevention
+> ASVS: V1.2 Injection Prevention, V1.3 Sanitization, V1.4 Memory, String, and Unmanaged Code, V1.5 Safe Deserialization, V2.2 Input Validation, V5.3 File Storage; chapter V1 also has V1.1 Encoding and Sanitization Architecture
 
-#### D. Cryptography (CWE-327, OWASP A02, [OpenCRE 742-431](https://www.opencre.org/cre/742-431))
+| Check | Finding when |
+|-------|--------------|
+| SQL, NoSQL, LDAP, XPath (CWE-89, CWE-90) | Untrusted data becomes part of the query text, including ORM raw-query and dynamic identifier or sort-order APIs |
+| OS command (CWE-78) | Untrusted data reaches a shell, or becomes an argument that the called program reads as an option |
+| XSS (CWE-79) | Untrusted data reaches an HTML, attribute, URL or script context without encoding for that context, including framework escape hatches |
+| Server-side template (CWE-1336) | Untrusted data is compiled as a template, not passed to one as a value |
+| Header and log (CWE-113, CWE-117) | CR or LF from input reaches a response header or a log line unencoded |
 
-> ASVS refs: `data/asvs/V11.1.md`–`V11.7.md` (Cryptography), `data/asvs/V12.1.md`–`V12.3.md` (Secure Communication)
+#### B. Authentication and session (A07:2021, CWE-287)
 
-- Weak algorithms: MD5, SHA1 for passwords, DES, RC4
-- ECB mode usage
-- Hardcoded encryption keys or IVs
-- Missing encryption at rest for sensitive data
-- Missing TLS enforcement
-- Custom crypto implementations (don't roll your own)
-- Insufficient key lengths (RSA < 2048, AES < 128)
+> OpenCRE: [633-428](https://www.opencre.org/cre/633-428) Authentication
+> ASVS: V6 Authentication (V6.2 Password Security, V6.3 General Authentication Security, V6.4 Authentication Factor Lifecycle and Recovery and the rest of V6.1–V6.8), V7 Session Management (V7.1–V7.6), V9.1 Token Source and Integrity, V9.2 Token Content
 
-#### E. Data Exposure (CWE-200, OWASP A01, [OpenCRE 126-668](https://www.opencre.org/cre/126-668))
+| Check | Finding when |
+|-------|--------------|
+| Route coverage | A route or handler that acts on user data is reachable without the authentication its siblings require |
+| Credentials in code (CWE-798) | A usable password, key or token is in source, tests shipped with the build, or configuration. Report the location and type, never the value |
+| Session lifecycle | No new session token at authentication, or logout, password change or account disable leaves sessions valid |
+| Self-contained tokens | Signature, algorithm allowlist, expiry, issuer or audience is not checked where the token is accepted |
+| Abuse of login and recovery | No limit on attempts, or reset tokens that are predictable, reusable or long-lived |
 
-> ASVS refs: `data/asvs/V14.1.md`–`V14.3.md` (Data Protection), `data/asvs/V16.1.md`–`V16.5.md` (Security Logging and Error Handling)
+#### C. Authorization and request forgery (A01:2021, CWE-862)
 
-- Sensitive data in error messages or stack traces
-- Verbose logging of requests/responses containing PII
-- Credentials or tokens in source code, configs, or URLs
-- Missing response headers (X-Content-Type-Options, etc.)
-- API responses including more fields than necessary
-- Debug mode enabled in production configs
+> OpenCRE: [724-770](https://www.opencre.org/cre/724-770) Technical application access control
+> ASVS: V8 Authorization (V8.1–V8.4, mainly V8.2 General Authorization Design and V8.3 Operation Level Authorization), V3.5 Browser Origin Separation
 
-#### F. Security Misconfiguration (OWASP A05, [OpenCRE 233-748](https://www.opencre.org/cre/233-748))
+| Check | Finding when |
+|-------|--------------|
+| Function-level (CWE-862, CWE-863) | A privileged action is not restricted on the server, or is restricted only in the client or the UI route |
+| Object and tenant level (CWE-639) | A record is read or changed by a caller-supplied identifier with no ownership or tenant condition in the check or the query |
+| Writable fields | Request data is bound to an object so that a caller can set role, owner, price or similar fields |
+| Path traversal (CWE-22) | Untrusted data forms a file path and the resolved path is not confirmed to stay under the intended directory |
+| CSRF (CWE-352) | A state-changing request authenticated by cookie or other ambient credential has no anti-forgery token or equivalent origin check, or uses a safe method such as GET |
 
-> ASVS refs: `data/asvs/V13.1.md`–`V13.4.md` (Configuration), `data/asvs/V3.4.md` (Browser Security Mechanism Headers)
+#### D. Cryptography (A02:2021, CWE-327)
 
-- Default credentials or configurations
-- Unnecessary features enabled (debug endpoints, admin panels)
-- Missing security headers
-- Overly permissive CORS
-- Directory listing enabled
-- Missing rate limiting on sensitive endpoints
+> OpenCRE: [002-801](https://www.opencre.org/cre/002-801) Use approved cryptographic algorithms for generation, seeding and verification
+> ASVS: V11 Cryptography (V11.1–V11.7), V12 Secure Communication (V12.1–V12.3)
 
-#### G. Deserialization & Data Integrity (CWE-502, OWASP A08, [OpenCRE 831-563](https://www.opencre.org/cre/831-563))
+| Check | Finding when |
+|-------|--------------|
+| Purpose of each primitive | A broken algorithm or mode (MD5, SHA-1, DES, RC4, ECB) protects something. A checksum with no security role is not a finding |
+| Password storage | Passwords are not stored with a password key derivation function (Argon2id, scrypt, bcrypt, PBKDF2) with current work factors |
+| Keys, IVs, nonces | Hardcoded, reused where the mode requires uniqueness, or from a non-cryptographic random generator |
+| Transport | Certificate or host name verification is disabled, or sensitive data can travel without TLS |
 
-> ASVS refs: `data/asvs/V1.5.md` (Safe Deserialization)
+#### E. Data exposure (A01:2021, CWE-200)
 
-- Deserializing untrusted data (unsafe deserialization in any language — Python, Java, PHP, Ruby, .NET)
-- Missing integrity checks on data from untrusted sources
-- Unsigned cookies or tokens
-- Missing CSRF protection on state-changing operations
+> OpenCRE: [126-668](https://www.opencre.org/cre/126-668) Secure data storage
+> ASVS: V14 Data Protection (V14.1–V14.3), V16 Security Logging and Error Handling (V16.1–V16.5), V13.4 Unintended Information Leakage
 
-### 3. Framework-Specific Checks
+| Check | Finding when |
+|-------|--------------|
+| Responses | The serialized object carries fields this caller must not see |
+| Errors | Stack traces, queries or internal paths reach the client |
+| Logs and URLs | Credentials, session tokens or personal data are written to logs, query strings or client storage |
+| Security events | Login, authorization failure or a sensitive action leaves no log entry |
 
-Apply checks specific to the detected framework:
+#### F. Security misconfiguration (A05:2021)
 
-| Framework | Key Checks |
-|-----------|-----------|
-| React/Next.js | XSS via unsafe HTML rendering, SSRF in server-side data fetching, exposed API routes |
-| Express/Node | Missing helmet, no rate limiting, prototype pollution, regex DoS |
-| Django | Raw SQL, CSRF exemptions, DEBUG=True, SECRET_KEY exposure |
-| Flask | Jinja2 autoescape disabled, unsafe session serialization, debug mode |
-| Spring | SpEL injection, actuator exposure, mass assignment |
-| Rails | Mass assignment, render user input, SQL fragments |
-| Go net/http | Missing timeouts, TOCTOU in file operations, integer overflow |
+> OpenCRE: [233-748](https://www.opencre.org/cre/233-748) Configuration hardening
+> ASVS: V13 Configuration (V13.1–V13.4), V3.4 Browser Security Mechanism Headers
 
-### 4. Diff-Specific Analysis (for PR reviews)
+Evidence is the setting and the file or environment that applies it in production. A development-only value is not a finding unless it can reach production.
 
-When reviewing a diff rather than a full codebase:
-- Focus on changed lines and their immediate context
-- Check if security controls in surrounding (unchanged) code are preserved
-- Verify that new endpoints have auth/authz matching existing patterns
-- Check if new dependencies introduce vulnerabilities (cross-reference with sca-audit)
-- Look for removed security controls (deleted validation, removed auth checks)
+| Check | Finding when |
+|-------|--------------|
+| Debug and admin surface | Debug mode, debug endpoints or default accounts are active |
+| CORS | The request origin is reflected or loosely matched, above all with credentials allowed |
+| Browser headers and cookies | A header or cookie attribute that the application needs is set neither in code nor by the proxy |
+| XML parsing (CWE-611) | External entities or DTDs are resolved for untrusted XML |
 
-### 5. Produce Findings
+#### G. Deserialization and data integrity (A08:2021, CWE-502)
 
-For each issue:
-- Cite the specific code location (file:line)
-- Show the vulnerable code snippet
-- Explain the attack scenario concretely
-- Provide a fixed code snippet
-- Rate confidence (HIGH if confirmed path, MEDIUM if contextual, LOW if heuristic)
+> OpenCRE: [831-563](https://www.opencre.org/cre/831-563) Avoid deserialization logic
+> ASVS: V1.5 Safe Deserialization, V9.1 Token Source and Integrity
 
-## Output Format
+| Check | Finding when |
+|-------|--------------|
+| Deserialization | Untrusted bytes reach a deserializer that can create arbitrary types or run code, with no type allowlist |
+| Integrity of client-held data | Cookies, tokens, webhooks or downloaded code are trusted without a verified signature or digest |
+
+#### H. Server-side request forgery (A10:2021, CWE-918)
+
+> OpenCRE: [657-084](https://www.opencre.org/cre/657-084) (SSRF) When depending on internal server input, use validation sanitization and whitelisting
+> ASVS: V1.3 Sanitization (v5.0.0-1.3.6), V13.2 Backend Communication Configuration (v5.0.0-13.2.4, 13.2.5), V15.3 Defensive Coding (v5.0.0-15.3.2)
+
+| Check | Finding when |
+|-------|--------------|
+| Destination | Untrusted data sets or completes a URL or host that the server fetches (webhooks, imports, previews, image or PDF rendering) and no allowlist limits scheme, host and port |
+| Validation versus connection | The address is checked, then resolved again for the connection, or redirects are followed without the same check |
+| Reach | State what the server can reach from there: loopback, private ranges, cloud metadata (169.254.169.254) |
+
+### 4. Framework-specific checks
+
+| Framework | Look for |
+|-----------|----------|
+| React/Next.js | `dangerouslySetInnerHTML`, server actions and API routes without their own authorization, request data in server-side `fetch` |
+| Express/Node | Deep merge of request bodies (prototype pollution), user-controlled regular expressions, missing body size limits |
+| Django | `raw()`, `extra()`, `mark_safe`, `csrf_exempt`, `DEBUG`, `SECRET_KEY` |
+| Flask | `render_template_string`, `\|safe`, client-side session trusted with a weak key, debugger enabled |
+| Spring | SpEL on input, exposed actuator endpoints, entity binding from requests, disabled CSRF with cookie sessions |
+| Rails | `params.permit!`, `html_safe`, string conditions in `where`, `render` with a user-chosen template |
+| Go net/http | Server and client timeouts, `text/template` used for HTML, check-then-use on files, integer conversion before allocation or bounds checks |
+
+### 5. Diff-specific analysis (pull requests)
+
+- Read changed lines with their callers and the control that protects them.
+- Treat every removed or loosened check, validator, middleware, decorator or config value as a lead.
+- Compare each new route, job or consumer with its siblings for authentication, authorization and validation.
+- For a new dependency, run the sca-audit skill or record it under Not checked.
+- Report pre-existing flaws outside the diff separately, so that they do not block the merge by accident.
+
+### 6. Verification
+
+1. For each finding, reopen the source-to-sink path and look for what defeats it: a framework default, middleware, validator, the only caller, a build that excludes the file. Drop or downgrade what does not hold, and set confidence from what you confirmed.
+2. After a fix, repeat the check that found the issue (same scanner command, same code path or test) and record the result. Confirm that the fix covers sibling call sites.
+
+## Output format
+
+Use [templates/finding.md](../templates/finding.md) for every finding, and its severity and confidence definitions. Exposure, required privileges and the sensitivity of the reachable data move a rating up or down.
 
 ```markdown
 ## Security Code Review: [Target]
@@ -155,12 +183,18 @@ For each issue:
 - **Files reviewed**: [count or list]
 - **Language/Framework**: [detected]
 - **Review type**: Full | PR diff | Targeted
+- **SAST**: [tool, version, ruleset, exit code] | SAST not run: [reason]
+
+### Coverage
+| Group | Status | Note |
+|-------|--------|------|
+| A Injection ... H SSRF (one row each) | Finding / No finding / N/A / Not tested | [finding IDs, or reason] |
 
 ### Findings
-[Standard finding template for each issue, sorted by severity]
+[One templates/finding.md block per issue, sorted by severity]
 
-### Positive Observations
-[Security controls that ARE in place — acknowledge good practices]
+### Positive observations
+[Controls that are in place, with location]
 
 ### Summary
 | Severity | Count |
@@ -169,36 +203,37 @@ For each issue:
 | HIGH | N |
 | MEDIUM | N |
 | LOW | N |
-| INFO | N |
+| INFORMATIONAL | N |
+
+### Not checked
+[Files, groups, scanners and runtime behavior not examined, and why]
 ```
 
-## Tools & Resources
+### Example finding
 
-### Static Analysis Tools
-- **Semgrep** — Multi-language pattern-based SAST; highly customizable rules
-- **CodeQL (GitHub)** — Query-based code analysis for Java, C++, C#, Go, Python, TypeScript, JavaScript, Ruby
-- **SonarQube** — Code quality and security scanning with OWASP Top 10 mappings
-- **Checkmarx/CxSAST** — Enterprise SAST with custom rule authoring
-- **Snyk Code** — Developer-first SAST integrated into IDEs and CI/CD
+The target and values are fictitious.
 
-### Language-Specific
-- **Bandit** (Python) — Finds common security issues in Python code
-- **Brakeman** (Ruby) — Scans Rails apps for OWASP risks
-- **go-vuln-check** (Go) — Detects known vulnerabilities in Go code
-- **ShiftLeft/Taint** (Java, Python, Go) — Data flow analysis for injection detection
+```markdown
+### [HIGH] SQL injection in order search
 
-### Code Review Checkers
-- **OWASP Cheat Sheet Series** — Per-vulnerability quick guides and remediation
-- **CWE Top 25** — Prioritized list of most dangerous weakness patterns
-- **ASVS Interactive** — Maps review items to ASVS verification levels (L1/L2/L3)
+- **ID**: F-01
+- **CWE**: CWE-89
+- **CVE**: none (first-party code)
+- **OpenCRE**: [732-873](https://www.opencre.org/cre/732-873) — Lock/precompile queries (parameterization) to avoid injection attacks
+- **OWASP Ref**: Top 10 A03:2021, ASVS v5.0.0-1.2.4
+- **Location**: shop-example/api/orders.py:42
+- **Impact**: Any signed-in customer can read other customers' orders.
+- **Evidence**: `db.execute("SELECT * FROM orders WHERE ref = '" + request.args["ref"] + "'")`
+- **Remediation**: `db.execute("SELECT * FROM orders WHERE ref = %s AND owner_id = %s", (request.args["ref"], user.id))`
+- **Checked against**: no input validator or query wrapper on this route (shop-example/api/orders.py:30-48, shop-example/api/middleware.py:1-60)
+- **Confidence**: HIGH
+```
 
 ## References
 
-- OWASP Top 10 (2021): A01-A10
-- OWASP ASVS v5.0 (for verification-level mapping)
+- OWASP Top 10 (2021)
+- OWASP ASVS v5.0, bundled in `data/asvs/V<section>.md`
 - OWASP Code Review Guide
-- OWASP Cheat Sheet Series (per-topic)
-- OWASP Proactive Controls
-- [OpenCRE](https://www.opencre.org) — Cross-standard requirement mappings (CWE, ASVS, WSTG, NIST 800-53, ISO 27001)
-- [CWE](https://cwe.mitre.org) v4.19 — Common Weakness Enumeration
-- ASVS 5.0 reference data in `data/asvs/` — sourced from [OWASP Agent Skills Project](https://github.com/eoftedal/owasp-agent-skills-project)
+- OWASP Cheat Sheet Series
+- [OpenCRE](https://www.opencre.org)
+- [CWE](https://cwe.mitre.org)
