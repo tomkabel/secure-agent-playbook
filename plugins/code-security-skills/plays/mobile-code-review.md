@@ -269,6 +269,6 @@ Report-level rules:
 - [OWASP MASVS v2.1.0](https://mas.owasp.org/MASVS/) — Mobile Application Security Verification Standard
 - [OWASP MASTG](https://mas.owasp.org/MASTG/) — Mobile Application Security Testing Guide (forward references only)
 - [OWASP MAS Checklist](https://mas.owasp.org/checklists/)
-- [OWASP ASVS v5.0](https://owasp.org/www-project-application-security-verification-standard/) — overlapping items (V6 Cryptography, V14 Communications)
+- [OWASP ASVS v5.0](https://owasp.org/www-project-application-security-verification-standard/) — overlapping items (V11 Cryptography, V12 Secure Communication)
 - CWE-312, CWE-327, CWE-295, CWE-926, CWE-749, CWE-200
 - [OpenCRE](https://www.opencre.org) — cross-standard linking for findings
