@@ -48,6 +48,8 @@ Comprehensive evaluation of LLM applications against OWASP Top 10 for LLM Applic
 
 ## Output
 
+Write each finding in the format of [templates/finding.md](../../templates/finding.md) and assemble them with [templates/report.md](../../templates/report.md).
+
 Comprehensive LLM security report:
 - Architecture diagram with trust boundaries
 - Risk matrix (all 10 categories with severity/status)
