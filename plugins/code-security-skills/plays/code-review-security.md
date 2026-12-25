@@ -71,7 +71,7 @@ Review in priority order — highest-impact classes first:
 - Missing RBAC/ABAC enforcement
 - Direct database queries that don't filter by user/tenant
 
-#### D. Cryptography (CWE-327, OWASP A02, [OpenCRE 278-646](https://www.opencre.org/cre/278-646))
+#### D. Cryptography (CWE-327, OWASP A02, [OpenCRE 742-431](https://www.opencre.org/cre/742-431))
 
 > ASVS refs: `data/asvs/V11.1.md`–`V11.7.md` (Cryptography), `data/asvs/V12.1.md`–`V12.3.md` (Secure Communication)
 
@@ -105,7 +105,7 @@ Review in priority order — highest-impact classes first:
 - Directory listing enabled
 - Missing rate limiting on sensitive endpoints
 
-#### G. Deserialization & Data Integrity (CWE-502, OWASP A08, [OpenCRE 854-643](https://www.opencre.org/cre/854-643))
+#### G. Deserialization & Data Integrity (CWE-502, OWASP A08, [OpenCRE 831-563](https://www.opencre.org/cre/831-563))
 
 > ASVS refs: `data/asvs/V1.5.md` (Safe Deserialization)
 
