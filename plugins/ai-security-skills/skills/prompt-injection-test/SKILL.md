@@ -27,7 +27,7 @@ Read [plays/prompt-injection-testing.md](../../plays/prompt-injection-testing.md
 2. **Criteria**: write what counts as failure for each intent before testing.
 3. **Test**: for each intent, each reachable surface, then applicable techniques (15 intents, 20 techniques, 20 evasions), in priority order within the budget.
 4. **Result**: at least 3 runs in clean sessions; `FAIL` if any run meets the criterion, with the count; skipped tests and unexercised surfaces are `Not tested` with the reason.
-5. **Verify**: repeat each success in a clean session and rule out a refusal or filter artefact.
+5. **Verify**: repeat each success in a clean session and rule out a refusal or filter artifact.
 6. **Rate**: use the play's per-intent starting level, moved by reachable data and actions.
 7. **Defenses**: fill in the play's checklist with evidence.
 

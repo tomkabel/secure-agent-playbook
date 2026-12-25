@@ -80,7 +80,7 @@ AISVS 1.01; cite a requirement as `v1.01-Cx.y.z`.
 
 | AISVS Section | Control | Key Requirements |
 |---------------|---------|-----------------|
-| C1.1 Training Data Origin & Data Security | Minimise, inventory, integrity-protect and watermark training data | 1.1.1, 1.1.2, 1.1.3, 1.1.4, 1.1.5 |
+| C1.1 Training Data Origin & Data Security | Minimize, inventory, integrity-protect and watermark training data | 1.1.1, 1.1.2, 1.1.3, 1.1.4, 1.1.5 |
 | C1.2 Data Labeling and Annotation Security | Control access to labelling and protect the integrity of labels | 1.2.1, 1.2.2 |
 | C1.3 Training Data Quality and Security Assurance | Detect poisoning, disallowed content and clean-label attacks | 1.3.1, 1.3.2, 1.3.4, 1.3.5 |
 | C3.4 Secure Development Practices | Isolate training environments from production | 3.4.2 |
