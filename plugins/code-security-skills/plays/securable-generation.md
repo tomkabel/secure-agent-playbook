@@ -1,7 +1,5 @@
 # Securable Generation — Full Loop Play
 
-> **Status:** Stub. This play is referenced by the `securability-engineering` skill in **Full Loop Mode**. Real content is deferred to a follow-up PR.
-
 ## Intent
 
 End-to-end securable code delivery loop: **PRD-enhance → generate → review → enhance → report**.
@@ -12,17 +10,18 @@ In **Default Mode**, the `securability-engineering` skill alone handles single-s
 
 ## Procedure
 
-TODO — formalize the loop. High-level shape:
+Requires the sibling skills `prd-securability-enhancement` and `securability-engineering-review`. If either is missing, stop and say so.
 
-1. **PRD enhancement** — invoke `prd-securability-enhancement` to add explicit ASVS controls and SSEM acceptance criteria to the incoming feature/spec.
-2. **Generation** — invoke `securability-engineering` (Default Mode) with the enhanced PRD as input. Apply SSEM constraints and emit a Securability Notes block.
-3. **Review** — invoke `securability-engineering-review` to score the generated code against the SSEM rubric and produce findings.
-4. **Enhancement pass** — feed review findings back to `securability-engineering` for a remediation iteration. Bounded retries (default: 1 pass).
-5. **Report** — emit a consolidated artifact: enhanced PRD + final code + SSEM scorecard + remediation diff.
+1. **PRD enhancement**: run `prd-securability-enhancement` on the feature or spec. Keep the coverage matrix.
+2. **Generation**: run `securability-engineering` in Default Mode with the enhanced PRD as input.
+3. **Review**: run `securability-engineering-review` on the generated code. Record the findings and the score.
+4. **Enhancement pass**: fix the findings, at most one pass unless the user asks for more.
+5. **Re-review**: run step 3 again on the changed code. A finding is closed only if this run no longer reports it.
+6. **Report**: emit the output below. List every finding that is still open.
 
 ## Output
 
-TODO — define the consolidated report shape. Likely a single markdown bundle with sections: Requirements (post-enhancement), Generated Code, SSEM Scorecard, Remediation Notes.
+One markdown document with these sections: Requirements (enhanced PRD), Generated Code, Review Before and After, Remediation Diff, Open Findings, Not Checked.
 
 ## References
 
