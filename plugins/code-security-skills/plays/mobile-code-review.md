@@ -165,7 +165,7 @@ MASVS refs: `data/masvs/MASVS-NETWORK.md`, `MASVS-NETWORK-1.md`, `MASVS-NETWORK-
 
 | Check | Android signal | iOS signal |
 |---|---|---|
-| Cleartext traffic | NSC permits cleartext; `usesCleartextTraffic="true"` with no NSC; no NSC and `targetSdk` 27 or lower | `NSAllowsArbitraryLoads` or a per-domain `NSExceptionAllowsInsecureHTTPLoads` true |
+| Cleartext traffic | NSC permits cleartext; `usesCleartextTraffic="true"` with no NSC; no NSC, no `usesCleartextTraffic` attribute, and `targetSdk` 27 or lower | `NSAllowsArbitraryLoads` or a per-domain `NSExceptionAllowsInsecureHTTPLoads` true |
 | Trust-all | Custom `TrustManager` accepting all | `URLSessionDelegate` accepts all `URLAuthenticationChallenge` |
 | Pinning missing (domains the developer controls) | No `CertificatePinner`, NSC `<pin-set>` or custom validator | No `NSPinnedDomains` or custom `URLSession` validator |
 | Mixed content | `WebView.setMixedContentMode(MIXED_CONTENT_ALWAYS_ALLOW)` | `WKWebView` configured to load mixed content |
