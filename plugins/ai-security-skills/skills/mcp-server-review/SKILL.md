@@ -20,14 +20,14 @@ Read [plays/mcp-server-review.md](../../plays/mcp-server-review.md) first and fo
 
 ## Steps
 
-1. **Transport and authentication**: authentication, token handling, TLS, Origin validation, bind address, CORS.
+1. **Transport, authentication and authorization**: authentication, per-caller authorization, token and OAuth proxy handling, TLS, Origin validation, bind address, CORS, protocol-revision checks.
 2. **Tool permissions**: claimed versus actual capability, from source.
-3. **Tool metadata**: names, descriptions, schemas and results that address the model are findings; check that the client pins or re-approves changed definitions.
-4. **Input validation**: command, path, SQL, SSRF and template injection in each handler.
-5. **Data exposure**: resources, outputs, errors and logs.
+3. **Tool metadata**: text that steers the model beyond the tool's stated purpose is a finding (ordinary usage guidance is not); record whether the client pins or re-approves changed definitions.
+4. **Input validation**: command, path, SQL, SSRF and template injection in tool parameters, resource URIs and prompt arguments.
+5. **Data exposure**: resources, outputs, errors, logs and elicitation.
 6. **Scope and sandboxing**: file system, network, process rights, limits.
 7. **Supply chain**: source, pinning, updates, and `osv-scanner scan source -r <dir>` with the play's fallback.
-8. **Client configuration**: launch command, environment variables, auto-approved tools.
+8. **Client configuration**: launch and helper commands, secrets and variable expansion, auto-approved tools.
 9. **Verify**: confirm each finding in the handler source or client config.
 
 ## Output

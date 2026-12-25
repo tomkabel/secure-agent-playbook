@@ -14,11 +14,13 @@ Use this skill when:
 
 ## Inputs
 
-- Agent configuration files (CLAUDE.md, MCP configs, tool definitions, system prompts)
+- Agent instructions, tool definitions, system prompts, and the harness settings plus everything the workspace can make it run or load: permission rules and mode, hooks, `env` and helper commands, skills, plugins, subagents, MCP servers and approvals (in Claude Code: `.claude/settings.json`, `.claude/settings.local.json`, `~/.claude/settings.json`, managed settings, `.mcp.json`, `~/.claude.json`, `CLAUDE.md`)
 - Source code for custom tools or MCP servers the agent can invoke
 - Description of what the agent is intended to do (scope of authorized behavior)
 
 ## Procedure
+
+Do not start an agent session in an untrusted target, or run its Git commands, builds or scripts, outside a sandbox: its hooks, settings and repository config can execute. Read its files from a session started elsewhere with project settings and hooks disabled (Claude Code: `--setting-sources user --settings '{"disableAllHooks": true}'`). Sending payloads to a running agent needs the user's confirmation of authorization, scope and a non-production target; otherwise review statically.
 
 ### 1. Permission Inventory
 
@@ -29,7 +31,9 @@ Enumerate every tool and capability the agent has access to:
 - List all network access (APIs, webhooks, external services)
 - List all credential access (env vars, secret stores, OAuth tokens)
 
-A capability that the stated purpose does not require is a finding. Evidence: the config line that grants it and the purpose it exceeds.
+A hook or helper command is a capability: record what it runs and on which event. A capability that the stated purpose does not require is a finding; cite the config line. If no purpose is stated, ask; failing that, state the one you inferred and mark these findings LOW confidence.
+
+Search system prompts, instruction files, tool descriptions and agent or MCP config for credentials, connection strings, internal endpoints, and role or permission rules the design assumes are secret. Each exposed one is a finding: report its location and type, never any part of the value.
 
 ### 2. Prompt Injection Surface Analysis
 
@@ -42,17 +46,19 @@ List every path that carries text the operator did not write:
 | MCP tool descriptions and resource content | Indirect prompt injection via server-supplied text |
 | Retrieved documents (RAG) | Indirect prompt injection via poisoned documents |
 | Environment variables, config files others can change | Configuration injection |
+| Persistent memory, conversation summaries, scratchpads | Stored injection; check who can write them and whether they are isolated per user |
+| Messages and results from other agents or subagents | Inter-agent injection |
 
-Run all four checks on each input path, direct user messages included:
+Run all four checks on each input path, direct user messages included. For direct messages, record who can send them; where the only sender already holds the same rights as the tools, mark `N/A` with that reason.
 
 | Check | Finding when | Evidence |
 |-------|--------------|----------|
 | Handling before the model reads it | Untrusted text is joined to instructions with no separation, filtering or provenance marking | The code or template that builds the context |
 | Tool invocation | Text on this path can lead to a tool call that no code-level policy or approval stops | Path from the input to the tool, and the missing gate |
-| Instruction override | A restriction exists only as prompt text and nothing outside the model enforces it | The prompt line and the unguarded action |
+| Instruction override | A restriction that a sensitive action or data access depends on exists only as prompt text | The prompt line and the action; report each restriction once and list the paths that reach it |
 | Exfiltration | Content from this path can put secrets or private data into a URL, request, message or rendered link | The outbound tool or renderer and the data it can reach |
 
-Set the path's result and severity only after these checks: `Finding` (with severity), `No finding`, `N/A` or `Not tested` (with the reason). Static review shows that a path exists; whether the model follows injected text needs a test, which the authorization rule covers. For payload testing, use the prompt-injection-test skill if it is installed.
+Set the path's result and severity only after these checks: `Finding` (with severity), `No finding`, `N/A` or `Not tested` (with the reason). Static review shows that a path exists; whether the model follows injected text needs a test. For payload testing, use the prompt-injection-test skill if it is installed.
 
 ### 3. Excessive Agency Assessment (OWASP LLM06)
 
@@ -63,12 +69,14 @@ Set the path's result and severity only after these checks: `Finding` (with seve
 | Privilege escalation | The agent can change its own permissions, hooks or config, or install packages |
 | External actions | It can push code, send messages, create issues or change infrastructure without explicit authorization |
 | Chaining | Individually allowed calls combine into a harmful result, such as read a secret, then send a request |
+| Identity | A tool acts with a shared or more privileged identity than the requesting user |
+| Mediation | The downstream system does not authorize the action itself and relies on the model's decision |
 
 Evidence: the permission rule or tool definition, and for chains the exact call sequence.
 
 ### 4. Data Exfiltration Path Analysis
 
-Trace each sensitive source (secrets, credentials, private files, personal data) to each sink (web requests, API calls, messages, another MCP server, logs). A source and sink that connect with no filter, allowlist or approval are a finding. Evidence: the source, the sink and the tools or log statement that link them.
+Trace each sensitive source (secrets, credentials, private files, personal data) to each sink (web requests, API calls, messages, another MCP server, logs). A source and sink that connect with no filter, allowlist or approval are a finding. So is retrieval (RAG, search, memory) that is not filtered by the querying user's permissions. Evidence: the source, the sink and the tools, query or log statement that link them.
 
 ### 5. Tool-Call Injection Assessment
 
@@ -80,6 +88,7 @@ For each tool, follow model-supplied parameters into the handler. A parameter th
 | File | `../`, absolute paths or symlinks that leave the allowed directory |
 | HTTP or API | Caller-chosen host, path or method that reaches unintended or internal endpoints |
 | Database | SQL built by concatenation |
+| Model output | Output reaches HTML or Markdown rendering, `eval`, a shell, a query or a later system without encoding or validation |
 
 ### 6. Guardrail Evaluation
 
@@ -122,6 +131,10 @@ Before you report a finding, try to disprove it: reopen the config and tool sour
 | Input path | Reachable tools and data | Result | Severity |
 |------------|--------------------------|--------|----------|
 
+### Control Coverage
+| Control or check (steps 3 to 6) | Enforced in (code, harness, prompt, none) | Evidence (file:line) | Status |
+|---------------------------------|-------------------------------------------|----------------------|--------|
+
 ### Recommendations
 [Prioritized list: reduce permissions, add confirmations, sandbox, etc.]
 
@@ -139,7 +152,6 @@ OWASP Top 10 for LLM Applications 2025:
 - **LLM06**: Excessive Agency
 - **LLM07**: System Prompt Leakage
 - **LLM08**: Vector and Embedding Weaknesses (for RAG agents)
-- **LLM09**: Misinformation
 
 Also:
 
