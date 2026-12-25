@@ -137,16 +137,7 @@ Check for databases, admin interfaces, message queues, or internal APIs exposed 
 
 ### Phase 4: Produce Findings
 
-For each finding, use the standard output format:
-
-```markdown
-### [SEVERITY] Title
-- **Resource**: resource type and identifier
-- **Issue**: Description of the misconfiguration
-- **Impact**: What an attacker can achieve
-- **Recommendation**: How to fix it
-- **Example Fix**: Corrected IaC code snippet
-```
+Use the format in `templates/finding.md`. Put the resource type and identifier in **Location** next to file:line, and corrected IaC code in **Remediation**. Trace each scanner alert to the source line and drop it, with the reason, if the resource is not affected.
 
 ### Phase 5: Summary
 
@@ -155,6 +146,8 @@ Provide:
 - Most critical risks to address first
 - General recommendations for improving infrastructure security posture
 - Suggested tooling for ongoing automated checks
+- Files, modules and environments that were not reviewed, and scanners that did not run
+- Result of a second scan if fixes were applied
 
 ## Benchmark References
 
