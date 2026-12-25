@@ -63,19 +63,21 @@ CWE-639, CWE-862 · ASVS v5.0.0-8.2.2, v5.0.0-8.4.1 · [Example](../references/a
 
 #### API2:2023 Broken authentication
 
-CWE-287, CWE-307, CWE-347, CWE-521 · ASVS V6, V7, V9, V10 · [Example](../references/api-security-examples.md#api22023-broken-authentication)
+CWE-287, CWE-307, CWE-347, CWE-521 · ASVS V6, V7, V9, V10, V11 · [Example](../references/api-security-examples.md#api22023-broken-authentication)
 
 | Check | Finding when | Evidence |
 |-------|--------------|----------|
 | Token signature and algorithm (v5.0.0-9.1.1, 9.1.2, 9.1.3) | Claims used without verification, `none` accepted, algorithm or key taken from the token header without an allowlist | Verification call and its options |
 | Token claims (v5.0.0-9.2.1, 9.2.3) | Expiry or audience not enforced; issuer not pinned | Verification options; absence in middleware |
 | Signing secrets | Symmetric secret is short, default or committed to the repository | Configuration or source line, value redacted |
-| Logout and revocation (v5.0.0-7.4.1) | A session or refresh token still works after logout, password change or account disable | Logout handler and token lookup |
+| Logout and revocation (v5.0.0-7.4.1, 7.4.2, 7.4.3) | A session or refresh token works after logout or account disable, or there is no option to end other sessions after a password or factor change | Logout, disable and credential-change handlers; token lookup |
 | Login, recovery, OTP and token endpoints (v5.0.0-6.3.1) | No rate limit, delay or lockout on password or code guessing | Route middleware and gateway plugin configuration |
 | Password rules (v5.0.0-6.2.1, 6.2.4, 6.2.5) | Minimum below 8 characters (15 is recommended), no check against common passwords, or any composition rule | Validator configuration |
+| Password storage (v5.0.0-11.4.2) | Plain, reversible or fast unsalted hash | Hashing call and parameters |
+| Sensitive account changes (v5.0.0-7.5.1) | Email, password, phone or MFA change without re-authentication | Change handlers |
 | OAuth (v5.0.0-10.2.1, 10.4.1, 10.4.6) | No PKCE with the code grant, redirect URI not matched exactly, client has no CSRF protection on the callback | Authorization server and client configuration |
 | Credential transport (v5.0.0-14.2.1) | Token or API key accepted in a URL | Parameter binding |
-| Cookie flags (v5.0.0-3.3.1, 3.3.2, 3.3.4) | Session cookie lacks `Secure`, `HttpOnly` or a suitable `SameSite` value | Cookie configuration or `Set-Cookie` header |
+| Cookie flags (v5.0.0-3.3.1, 3.3.2, 3.3.4) | Session cookie lacks `Secure`, the `__Host-` or `__Secure-` name prefix, `HttpOnly` or a suitable `SameSite` value | Cookie configuration or `Set-Cookie` header |
 
 **Common false positive**: verification, lockout or rate limiting is done by the gateway or identity provider, not the application. Check that the application cannot be reached around it.
 
@@ -104,8 +106,9 @@ CWE-770 · ASVS v5.0.0-2.4.1, v5.0.0-4.3.1, v5.0.0-5.2.1, v5.0.0-15.2.2 · [Exam
 | Rate limit per client on each costly or public operation | None in application or gateway, or keyed on a value the client controls | Middleware and gateway configuration |
 | Body, upload and decompressed size | No maximum, or far above what the operation needs | Parser and proxy settings |
 | Page size and batch length | Client value used without an upper bound | Handler line |
-| GraphQL depth, aliases, batching and cost | No depth, amount or cost limit | Server setup |
+| GraphQL depth, aliases, batching and cost | No query allowlist, depth limit, amount limit or cost analysis; or aliases or batching repeat a guarded operation in one request | Server setup |
 | Timeouts and concurrency for queries, outbound calls and jobs | Unlimited | Client, pool and worker configuration |
+| Memory, process and file-descriptor limits | None set for the runtime | Container, serverless or service unit configuration |
 | Paid downstream actions (email, SMS, model or third-party calls) | No per-account quota or spending cap | Call site and provider configuration |
 
 **Common false positive**: the limit is enforced by a CDN, WAF or gateway outside the repository. Ask for that configuration; report `Not tested` if you cannot see it.
@@ -125,11 +128,11 @@ CWE-862, CWE-863 · ASVS v5.0.0-8.2.1, v5.0.0-8.3.1 · [Example](../references/a
 
 **Common false positive**: authorization is applied to a route group, controller class or filter chain, not the handler. Resolve the effective chain.
 
-**Safe active check**: with an ordinary test user, send one read-only request to an administrator route; the response must be 401 or 403.
+**Safe active check**: with an ordinary test user, send one read-only request to an administrator route; the call must be refused (401, 403 or 404) with no administrator data or effect.
 
 #### API6:2023 Unrestricted access to sensitive business flows
 
-CWE-799, CWE-837 · ASVS v5.0.0-2.3.2, v5.0.0-2.4.1, v5.0.0-2.4.2 · [Example](../references/api-security-examples.md#api62023-unrestricted-access-to-sensitive-business-flows)
+CWE-799, CWE-837 · ASVS v5.0.0-2.3.2, v5.0.0-2.3.3, v5.0.0-2.3.4, v5.0.0-2.4.1, v5.0.0-2.4.2 · [Example](../references/api-security-examples.md#api62023-unrestricted-access-to-sensitive-business-flows)
 
 First name the flows where automation causes harm: purchase, reservation, voucher, referral, sign-up, posting, bulk scraping. Ask the user for the business limits.
 
@@ -161,15 +164,18 @@ CWE-918 · ASVS v5.0.0-1.3.6, v5.0.0-13.2.4, v5.0.0-13.2.5 · [Example](../refer
 
 #### API8:2023 Security misconfiguration
 
-CWE-942, CWE-209, CWE-489 · ASVS v5.0.0-3.4.2, v5.0.0-12.1.1, v5.0.0-13.4.2, v5.0.0-16.5.1 · [Example](../references/api-security-examples.md#api82023-security-misconfiguration)
+CWE-942, CWE-209, CWE-489 · ASVS v5.0.0-3.4.2, v5.0.0-12.1.1, v5.0.0-13.4.2, v5.0.0-15.2.1, v5.0.0-16.5.1 · [Example](../references/api-security-examples.md#api82023-security-misconfiguration)
 
 | Check | Finding when | Evidence |
 |-------|--------------|----------|
 | CORS | `Origin` reflected or loosely matched with credentials allowed, or `null` trusted | CORS configuration |
 | Errors and debug mode | Stack traces, queries or secrets in responses; debug enabled in production settings | Error handler and environment configuration |
 | Transport | Plain HTTP accepted by the API, TLS below 1.2, outbound certificate checks disabled | Listener and client settings |
-| Headers | Missing `Strict-Transport-Security` (v5.0.0-3.4.1) or `X-Content-Type-Options: nosniff` (v5.0.0-3.4.4), or wrong `Content-Type` (v5.0.0-4.1.1) | Header configuration or one response |
+| Headers | `Strict-Transport-Security` missing or with `max-age` under one year (v5.0.0-3.4.1), missing `X-Content-Type-Options: nosniff` (v5.0.0-3.4.4), or wrong `Content-Type` (v5.0.0-4.1.1) | Header configuration or one response |
 | Defaults and exposure | Default credentials, introspection (v5.0.0-4.3.2), console or documentation open where not intended (v5.0.0-13.4.5) | Configuration lines |
+| Patch level (v5.0.0-15.2.1) | A component is past its documented update or remediation time frame, or runs with a known unpatched vulnerability | Versions and advisory or scan output |
+| Caching of sensitive responses (v5.0.0-14.3.2) | No `Cache-Control: no-store` | Header configuration or one response |
+| Proxy and application request parsing (v5.0.0-4.2.1) | They can disagree on where a request ends (request smuggling) | Server versions, protocol and header handling settings |
 
 **Common false positive**: a development setting that production configuration overrides. A wildcard `Access-Control-Allow-Origin` on public data without credentials is usually intended.
 
@@ -182,9 +188,9 @@ CWE-1059 · ASVS v5.0.0-13.4.5, v5.0.0-15.2.3 · [Example](../references/api-sec
 | Check | Finding when | Evidence |
 |-------|--------------|----------|
 | Compare code, definition and gateway routes | A live operation is undocumented or unowned | Diff of the three lists |
-| Old versions | A retired version is still routed or has weaker authentication, authorization or limits | Route configuration of both versions |
+| Old versions | A retired version is still routed, has no retirement date, or has weaker authentication, authorization or limits | Route configuration and version policy |
 | Non-production hosts | They are exposed to the internet or hold production data | DNS, ingress and deployment configuration |
-| Third-party data flows | Data is sent to a recipient that is not documented | Outbound call and payload |
+| Third-party data flows | The recipient is undocumented or unapproved, or the data types sent are not recorded | Outbound call and payload |
 
 **Common false positive**: the route exists in code but is not registered or deployed. Confirm the registration.
 
@@ -198,8 +204,8 @@ CWE-20, CWE-345, CWE-502, CWE-611 · ASVS v5.0.0-1.5.1, v5.0.0-1.5.2, v5.0.0-12.
 |-------|--------------|----------|
 | Data from partners and third parties | Used in queries, commands, HTML or decisions without the validation applied to user input | Response handling path |
 | Parsers | XML resolves external entities; native deserialization of external data | Parser construction and load call |
-| Webhooks | No signature check, no replay protection, or signature compared before the raw body is fixed | Handler |
-| Outbound transport | No TLS or certificate verification, redirects followed with credentials, no timeout or response size limit | Client configuration |
+| Webhooks | No signature check or replay protection, signature computed over a parsed or re-serialized body, or compared with non-constant-time equality | Handler |
+| Outbound transport | No TLS or certificate verification, redirects followed to hosts not on an allowlist (credentials or the request body can follow), no timeout or response size limit | Client configuration |
 
 **Common false positive**: the library verifies the signature or disables entities by default in the version in use. Check the version and its documented default.
 
@@ -213,9 +219,9 @@ First confirm that clients cannot reach the service without passing the gateway.
 
 | Setting | Expected | Finding when |
 |---------|----------|--------------|
-| Authentication plugin (`jwt`, `key-auth`, `openid-connect`) | On every non-public route or its service | A route has none |
+| Authentication plugin (`jwt`, `key-auth`, `openid-connect`) | On every non-public route or its service | A route has none; `config.anonymous` is set and nothing rejects that consumer; `jwt` lacks `exp` in `config.claims_to_verify` and the backend does not check expiry; `key-auth` is the only authentication of a user |
 | `rate-limiting`: `config.minute` or another period, `config.limit_by` | A value the backend can sustain, keyed on an identity the client cannot choose | Plugin absent on login or costly routes |
-| `rate-limiting`: `config.policy` | `redis` or `cluster` when the limit must hold across nodes | `local` (default) on several nodes, where each counts alone |
+| `rate-limiting`: `config.policy` | `redis` (or `cluster`, not in hybrid or Konnect deployments) when the limit must hold across nodes | `local` (default) on several nodes, where each counts alone |
 | `rate-limiting`: `config.fault_tolerant` | `false` where the limit is a security control | `true` (default) lets requests pass when the counter store fails |
 | `request-size-limiting`: `config.allowed_payload_size`, `config.size_unit` | Close to the largest legitimate body | Absent, or left at the default of 128 megabytes |
 
@@ -223,19 +229,20 @@ First confirm that clients cannot reach the service without passing the gateway.
 
 | Directive | Expected | Finding when |
 |-----------|----------|--------------|
-| `limit_req_zone` in `http`, `limit_req` in `server` or `location` | Both present for login and costly locations | Zone never applied, or a lower-level `limit_req` replaces the inherited one with a weaker zone |
+| `limit_req_zone` in `http`, `limit_req` in `http`, `server` or `location` | A zone and an applied `limit_req` cover login and costly locations | Zone never applied, or a lower-level `limit_req` replaces the inherited one with a weaker zone |
 | `client_max_body_size` | Per location; default is `1m` | `0` (check disabled) or far above need |
-| `ssl_protocols` | `TLSv1.2 TLSv1.3` only | Older versions listed |
+| `ssl_protocols` | `TLSv1.2 TLSv1.3` only | Older versions listed, or the directive is absent on nginx older than 1.27.3, whose default includes TLS 1.0 and 1.1 |
 | `proxy_set_header` for identity and client address headers | Overwritten by the proxy | Client values pass through or are appended and the application trusts them (v5.0.0-4.1.3) |
 
-#### 3.3 AWS API Gateway
+#### 3.3 AWS API Gateway (REST API)
 
 | Setting | Expected | Finding when |
 |---------|----------|--------------|
-| Method `AuthorizationType` | IAM, a Cognito or Lambda authorizer on non-public methods | `NONE` with no check in the integration |
-| `ApiKeyRequired` | Used for usage plans only | API key is the only authentication |
-| Stage `MethodSettings`: `ThrottlingRateLimit`, `ThrottlingBurstLimit` with `HttpMethod: '*'`, `ResourcePath: '/*'`, or per method | Set from backend capacity; throttling is best-effort, not a hard ceiling | Only account-level defaults apply |
-| WAF web ACL association with a rate-based rule | Present on public stages that need it | ACL defined but not associated |
+| Method `AuthorizationType` | `AWS_IAM`, `COGNITO_USER_POOLS` or `CUSTOM` (Lambda authorizer) on non-public methods | `NONE` with no restricting resource policy and no check in the integration |
+| `ApiKeyRequired` | Used for usage plans only | An API key is the only authentication or authorization |
+| Stage `MethodSettings`: `ThrottlingRateLimit`, `ThrottlingBurstLimit` with `HttpMethod: '*'`, `ResourcePath: '/*'`, or per method | Set from backend capacity; throttling is best-effort, not a hard ceiling | No method, stage or usage plan limit, so only account-level limits apply |
+| WAF web ACL on the stage, with a rate-based rule | Present on public stages that need it | Not associated with the stage, or no rate-based rule |
+| `DisableExecuteApiEndpoint` | `true` when a custom domain carries controls such as mutual TLS | Clients can bypass them through the default `execute-api` endpoint |
 
 ### 4. Scanners
 
@@ -250,7 +257,7 @@ docker run --rm -e ZAP_AUTH_HEADER_VALUE -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zapro
   zap-api-scan.py -t openapi.json -f openapi -S -O https://staging.api.example.test -J report.json -r report.html
 ```
 
-`-O` overrides the server named in the definition; always set it to the agreed host. `-f` also takes `soap` or `graphql`. `-S` skips the active scan; dropping it sends many attack payloads, so do that only if the user has agreed to active scanning. A target on the scanning machine needs `--network host`.
+`-O` overrides the server named in the definition; always set it to the agreed host. `-f` also takes `soap` or `graphql`; for GraphQL, pass the endpoint URL to `-t` and a local schema with `--schema`. `-S` skips the active scan; dropping it sends many attack payloads, so do that only if the user has agreed to active scanning. A target on the scanning machine needs `--network host`.
 
 Exit codes: 0 pass, 1 at least one FAIL, 2 warnings only, 3 the scan failed. In `zap/report.json`, read `site[].alerts[]`: `name`, `riskcode`, `confidence`, `cweid`, `instances`. ZAP ratings are not report severities. A clean run says little about API1, API3, API5 and API6, which need knowledge of who may do what.
 
