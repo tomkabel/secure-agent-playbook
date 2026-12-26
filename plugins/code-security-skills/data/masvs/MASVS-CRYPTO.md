@@ -20,7 +20,7 @@ MASVS-CRYPTO covers correct use of cryptography — algorithm choice, mode, key/
 
 ## Controls
 
-- `MASVS-CRYPTO-1` — strong, current algorithms and modes
-- `MASVS-CRYPTO-2` — secure key/IV generation and management
+- `MASVS-CRYPTO-1` — The app employs current strong cryptography and uses it according to industry best practices.
+- `MASVS-CRYPTO-2` — The app performs key management according to industry best practices.
 
-See individual control files for `when_to_use`, `threats`, `static_signals`, and `mastg_tests`.
+See the individual control files for the description and `mastg_tests`.
