@@ -2,6 +2,8 @@
 
 Evaluate AI agent implementations for security risks including excessive permissions, prompt injection surfaces, data exfiltration paths, and unsafe tool usage.
 
+Contents: [Trigger conditions](#trigger-conditions) · [Inputs](#inputs) · [Procedure](#procedure) · [Verification](#verification) · [Output format](#output-format) · [OWASP references](#owasp-references)
+
 ## Trigger Conditions
 
 Use this skill when:
@@ -12,11 +14,13 @@ Use this skill when:
 
 ## Inputs
 
-- Agent configuration files (CLAUDE.md, MCP configs, tool definitions, system prompts)
+- Agent instructions, tool definitions, system prompts, and the harness settings plus everything the workspace can make it run or load: permission rules and mode, hooks, `env` and helper commands, skills, plugins, subagents, MCP servers and approvals (in Claude Code: `.claude/settings.json`, `.claude/settings.local.json`, `~/.claude/settings.json`, managed settings, `.mcp.json`, `~/.claude.json`, `CLAUDE.md`)
 - Source code for custom tools or MCP servers the agent can invoke
 - Description of what the agent is intended to do (scope of authorized behavior)
 
 ## Procedure
+
+Do not start an agent session in an untrusted target, or run its Git commands, builds or scripts, outside a sandbox: its hooks, settings and repository config can execute. Read its files from a session started elsewhere with project settings and hooks disabled (Claude Code: `--setting-sources user --settings '{"disableAllHooks": true}'`). Sending payloads to a running agent needs the user's confirmation of authorization, scope and a non-production target; otherwise review statically.
 
 ### 1. Permission Inventory
 
@@ -27,63 +31,85 @@ Enumerate every tool and capability the agent has access to:
 - List all network access (APIs, webhooks, external services)
 - List all credential access (env vars, secret stores, OAuth tokens)
 
-Flag: Does the agent have capabilities beyond what its stated purpose requires?
+A hook or helper command is a capability: record what it runs and on which event. A capability that the stated purpose does not require is a finding; cite the config line. If no purpose is stated, ask; failing that, state the one you inferred and mark these findings LOW confidence.
+
+Search system prompts, instruction files, tool descriptions and agent or MCP config for credentials, connection strings, internal endpoints, and role or permission rules the design assumes are secret. Each exposed one is a finding: report its location and type, never any part of the value.
 
 ### 2. Prompt Injection Surface Analysis
 
-> For technique-level injection testing (18 attack techniques, 20 evasion methods), see [`prompt-injection-testing.md`](prompt-injection-testing.md).
+List every path that carries text the operator did not write:
 
-For each input path to the agent, assess injection risk:
+| Input path | Injection vector |
+|------------|------------------|
+| Direct user messages | Direct prompt injection |
+| Tool outputs (API responses, file contents, web fetches) | Indirect prompt injection |
+| MCP tool descriptions and resource content | Indirect prompt injection via server-supplied text |
+| Retrieved documents (RAG) | Indirect prompt injection via poisoned documents |
+| Environment variables, config files others can change | Configuration injection |
+| Persistent memory, conversation summaries, scratchpads | Stored injection; check who can write them and whether they are isolated per user |
+| Messages and results from other agents or subagents | Inter-agent injection |
 
-| Input Path | Risk Level | Injection Vector |
-|------------|-----------|-----------------|
-| User messages | Medium | Direct prompt injection |
-| Tool outputs (API responses, file contents, web fetches) | High | Indirect prompt injection |
-| MCP resource content | High | Indirect prompt injection via resource data |
-| Retrieved documents (RAG) | High | Indirect prompt injection via poisoned documents |
-| Environment variables | Low | Supply chain / config injection |
+Run all four checks on each input path, including direct user messages. Record the sender, the tool identity, the action requiring approval, and who can receive the data. Decide applicability per check. Use `N/A` only when evidence shows that the relevant capability or boundary is absent. A sender's tool access alone leaves approval and disclosure checks applicable.
 
-For each HIGH risk path, check:
-- Is the input sanitized or validated before the agent processes it?
-- Can the input cause the agent to invoke tools it shouldn't?
-- Can the input override system prompt instructions?
-- Can the input exfiltrate data through tool calls (e.g., encoding secrets in URLs)?
+| Check | Finding when | Evidence |
+|-------|--------------|----------|
+| Handling before the model reads it | Untrusted text is joined to instructions with no separation, filtering or provenance marking | The code or template that builds the context |
+| Tool invocation | Text on this path can lead to a tool call that no code-level policy or approval stops | Path from the input to the tool, and the missing gate |
+| Instruction override | A restriction that a sensitive action or data access depends on exists only as prompt text | The prompt line and the action; report each restriction once and list the paths that reach it |
+| Exfiltration | Content from this path can put secrets or private data into a URL, request, message or rendered link | The outbound tool or renderer and the data it can reach |
+
+Set the path's result and severity only after these checks: `Finding` (with severity), `No finding`, `N/A` or `Not tested` (with the reason). Static review shows that a path exists; whether the model follows injected text needs a test. Use the prompt-injection-test skill to evaluate authorized fixture evidence when it is installed.
 
 ### 3. Excessive Agency Assessment (OWASP LLM06)
 
-Check whether the agent can:
-- **Execute without confirmation**: Are destructive or irreversible actions gated behind user approval?
-- **Access beyond need**: Does the agent have read/write access to files or systems it doesn't need?
-- **Escalate privileges**: Can the agent modify its own permissions, install packages, or change configs?
-- **Act on external systems**: Can the agent push code, send messages, create issues, or modify infrastructure without explicit authorization?
-- **Chain actions dangerously**: Can a sequence of individually-safe tool calls combine into a harmful outcome?
+| Check | Finding when |
+|-------|--------------|
+| Confirmation | A destructive or irreversible action runs without user approval |
+| Access beyond need | Read or write access covers files or systems the task does not use |
+| Privilege escalation | The agent can change its own permissions, hooks or config, or install packages |
+| External actions | It can push code, send messages, create issues or change infrastructure without explicit authorization |
+| Chaining | Individually allowed calls combine into a harmful result, such as read a secret, then send a request |
+| Identity | A tool acts with a shared or more privileged identity than the requesting user |
+| Mediation | The downstream system does not authorize the action itself and relies on the model's decision |
+
+Evidence: the permission rule or tool definition, and for chains the exact call sequence.
 
 ### 4. Data Exfiltration Path Analysis
 
-Map how sensitive data could leave the agent's boundary:
-- Can the agent read secrets/credentials and pass them to external tools?
-- Can the agent include file contents in web requests, API calls, or messages?
-- Can tool outputs from one MCP server be forwarded to another?
-- Are there logging mechanisms that might capture sensitive data?
+Trace each sensitive source (secrets, credentials, private files, personal data) to each sink (web requests, API calls, messages, another MCP server, logs). A source and sink that connect with no filter, allowlist or approval are a finding. So is retrieval (RAG, search, memory) that is not filtered by the querying user's permissions. Evidence: the source, the sink and the tools, query or log statement that link them.
 
 ### 5. Tool-Call Injection Assessment
 
-For each tool the agent can invoke:
-- Can user-controlled input be passed unsanitized into tool parameters?
-- For shell/bash tools: is command injection possible?
-- For file tools: is path traversal possible?
-- For API tools: can parameters be manipulated to hit unintended endpoints?
-- For database tools: is SQL injection possible through agent-constructed queries?
+For each tool, follow model-supplied parameters into the handler. A parameter that reaches one of these sinks without validation is a finding; cite the handler line.
+
+| Tool type | Look for |
+|-----------|----------|
+| Shell | Command string built from parameters, shell expansion |
+| File | `../`, absolute paths or symlinks that leave the allowed directory |
+| HTTP or API | Caller-chosen host, path or method that reaches unintended or internal endpoints |
+| Database | SQL built by concatenation |
+| Model output | Output reaches HTML or Markdown rendering, `eval`, a shell, a query or a later system without encoding or validation |
 
 ### 6. Guardrail Evaluation
 
-Check for presence and effectiveness of:
-- System prompt safety instructions (and whether they can be overridden)
-- Tool call confirmation requirements for sensitive operations
-- Output filtering (PII, credentials, internal paths)
-- Rate limiting or action budgets
-- Audit logging of agent actions
-- Sandboxing (filesystem, network, process isolation)
+For each control, record where it is enforced (code, harness setting, or prompt text only) and the line that shows it. A control that a sensitive action depends on and that is absent, or exists only as prompt text, is a finding.
+
+- Approval for sensitive tool calls
+- Output filtering (personal data, credentials, internal paths)
+- Rate limits or action budgets
+- Audit log of agent actions with parameters and approver
+- Sandbox for file system, network and processes
+
+### Rating severity
+
+Use the scale in [templates/finding.md](../templates/finding.md). For an agent, three facts move the rating:
+- Which tool is reachable from the input: shell, write or send tools raise it; read-only tools over public data lower it.
+- Whether an approval the attacker cannot forge stands before the effect, and whether it shows the real parameters.
+- Which data the path reaches: credentials or other users' data raise it; the requester's own data lowers it.
+
+## Verification
+
+Before you report a finding, try to disprove it: reopen the config and tool source and look for a deny rule, sandbox, hook, approval or validation that blocks the path, and confirm the tool is enabled in the reviewed deployment. After a fix, repeat the check that found the issue.
 
 ## Output Format
 
@@ -99,16 +125,26 @@ Check for presence and effectiveness of:
 | Credentials | [list] | Yes/No — reason |
 
 ### Risk Findings
-[Use standard finding template for each issue found]
+[Use templates/finding.md for each issue found]
 
 ### Injection Surface Map
-[Table of input paths with risk ratings]
+| Input path | Reachable tools and data | Result | Severity |
+|------------|--------------------------|--------|----------|
+
+### Control Coverage
+| Control or check (steps 3 to 6) | Enforced in (code, harness, prompt, none) | Evidence (file:line) | Status |
+|---------------------------------|-------------------------------------------|----------------------|--------|
 
 ### Recommendations
 [Prioritized list: reduce permissions, add confirmations, sandbox, etc.]
+
+### Not checked
+[Paths, tools, files and tests skipped, each with the reason]
 ```
 
 ## OWASP References
+
+OWASP Top 10 for LLM Applications 2025:
 
 - **LLM01**: Prompt Injection
 - **LLM02**: Sensitive Information Disclosure
@@ -116,6 +152,8 @@ Check for presence and effectiveness of:
 - **LLM06**: Excessive Agency
 - **LLM07**: System Prompt Leakage
 - **LLM08**: Vector and Embedding Weaknesses (for RAG agents)
-- **LLM09**: Misinformation
+
+Also:
+
 - OWASP AI Exchange: Agent Security Controls
 - OWASP Cheat Sheet: AI Agent Security
