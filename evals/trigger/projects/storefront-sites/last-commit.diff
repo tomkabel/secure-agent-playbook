@@ -1,0 +1,9 @@
+diff --git a/portal/src/main/java/com/example/portal/OrderController.java b/portal/src/main/java/com/example/portal/OrderController.java
+--- a/portal/src/main/java/com/example/portal/OrderController.java
++++ b/portal/src/main/java/com/example/portal/OrderController.java
+@@ -15,5 +15,4 @@
+     @DeleteMapping("/orders/{id}")
+-    @PreAuthorize("@ownership.isOwner(#id, authentication)")
+     public void cancel(@PathVariable long id) {
+         orders.deleteById(id);
+     }

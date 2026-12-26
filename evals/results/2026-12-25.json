@@ -1,0 +1,770 @@
+{
+ "label": "after 0.2.11 (2026-12-25)",
+ "model": "claude-sonnet-5-5",
+ "date": "2026-12-25",
+ "conditions": "claude-sonnet-5-5, Claude Code 2.1.354. Trigger: k=1 with --follow on 108 held-out prompts that are not in this repository, so it is not comparable with a run over trigger/prompts.jsonl. Detection and invoked: k=3 on the cases in this repository.",
+ "trigger": {
+  "trials": 108,
+  "success": [
+   102,
+   108
+  ],
+  "success_ci": [
+   0.898,
+   0.981
+  ],
+  "recall": [
+   71,
+   72
+  ],
+  "by_kind": {
+   "positive": [
+    36,
+    36
+   ],
+   "paraphrase": [
+    35,
+    36
+   ],
+   "near_miss": [
+    31,
+    36
+   ]
+  },
+  "two_acceptable": [
+   24,
+   27
+  ],
+  "micro_precision": [
+   87,
+   88
+  ],
+  "macro_precision": 0.9915966386554622,
+  "precision_undefined": 1,
+  "macro_recall": 0.9861111111111112,
+  "macro_f1": 0.9870717517776342,
+  "near_miss_fp": [
+   0,
+   36
+  ],
+  "empty_expected_fp": [
+   1,
+   16
+  ],
+  "play_opened": [
+   75,
+   88
+  ],
+  "pass_at_1": 0.9444444444444444,
+  "pass_at_k": [
+   102,
+   108
+  ],
+  "pass_all_k": [
+   102,
+   108
+  ],
+  "majority": [
+   102,
+   108
+  ],
+  "per_skill": {
+   "agent-security-audit": {
+    "recall": [
+     4,
+     4
+    ],
+    "precision": 1.0,
+    "tp": 4,
+    "fp": 0,
+    "f1": 1.0,
+    "near_miss_fp": [
+     0,
+     2
+    ],
+    "play_opened": [
+     4,
+     4
+    ]
+   },
+   "agentic-ai-risk-assess": {
+    "recall": [
+     4,
+     4
+    ],
+    "precision": 1.0,
+    "tp": 4,
+    "fp": 0,
+    "f1": 1.0,
+    "near_miss_fp": [
+     0,
+     2
+    ],
+    "play_opened": [
+     4,
+     4
+    ]
+   },
+   "ai-security-verification": {
+    "recall": [
+     4,
+     4
+    ],
+    "precision": 1.0,
+    "tp": 4,
+    "fp": 0,
+    "f1": 1.0,
+    "near_miss_fp": [
+     0,
+     2
+    ],
+    "play_opened": [
+     4,
+     4
+    ]
+   },
+   "api-security-review": {
+    "recall": [
+     4,
+     4
+    ],
+    "precision": 0.8571428571428571,
+    "tp": 6,
+    "fp": 1,
+    "f1": 0.923076923076923,
+    "near_miss_fp": [
+     0,
+     2
+    ],
+    "play_opened": [
+     7,
+     7
+    ]
+   },
+   "code-review-security": {
+    "recall": [
+     3,
+     4
+    ],
+    "precision": 1.0,
+    "tp": 5,
+    "fp": 0,
+    "f1": 0.8571428571428571,
+    "near_miss_fp": [
+     0,
+     2
+    ],
+    "play_opened": [
+     5,
+     5
+    ]
+   },
+   "iac-security-review": {
+    "recall": [
+     4,
+     4
+    ],
+    "precision": 1.0,
+    "tp": 6,
+    "fp": 0,
+    "f1": 1.0,
+    "near_miss_fp": [
+     0,
+     2
+    ],
+    "play_opened": [
+     6,
+     6
+    ]
+   },
+   "llm-risk-assess": {
+    "recall": [
+     4,
+     4
+    ],
+    "precision": 1.0,
+    "tp": 5,
+    "fp": 0,
+    "f1": 1.0,
+    "near_miss_fp": [
+     0,
+     2
+    ],
+    "play_opened": [
+     5,
+     5
+    ]
+   },
+   "mcp-server-review": {
+    "recall": [
+     4,
+     4
+    ],
+    "precision": 1.0,
+    "tp": 5,
+    "fp": 0,
+    "f1": 1.0,
+    "near_miss_fp": [
+     0,
+     2
+    ],
+    "play_opened": [
+     5,
+     5
+    ]
+   },
+   "mobile-code-review": {
+    "recall": [
+     4,
+     4
+    ],
+    "precision": 1.0,
+    "tp": 4,
+    "fp": 0,
+    "f1": 1.0,
+    "near_miss_fp": [
+     0,
+     2
+    ],
+    "play_opened": [
+     4,
+     4
+    ]
+   },
+   "multi-agentic-threat-model": {
+    "recall": [
+     4,
+     4
+    ],
+    "precision": 1.0,
+    "tp": 4,
+    "fp": 0,
+    "f1": 1.0,
+    "near_miss_fp": [
+     0,
+     2
+    ],
+    "play_opened": [
+     4,
+     4
+    ]
+   },
+   "prd-securability-enhancement": {
+    "recall": [
+     4,
+     4
+    ],
+    "precision": 1.0,
+    "tp": 6,
+    "fp": 0,
+    "f1": 1.0,
+    "near_miss_fp": [
+     0,
+     2
+    ],
+    "play_opened": [
+     0,
+     6
+    ]
+   },
+   "prompt-injection-test": {
+    "recall": [
+     4,
+     4
+    ],
+    "precision": 1.0,
+    "tp": 5,
+    "fp": 0,
+    "f1": 1.0,
+    "near_miss_fp": [
+     0,
+     2
+    ],
+    "play_opened": [
+     5,
+     5
+    ]
+   },
+   "sca-audit": {
+    "recall": [
+     4,
+     4
+    ],
+    "precision": 1.0,
+    "tp": 6,
+    "fp": 0,
+    "f1": 1.0,
+    "near_miss_fp": [
+     0,
+     2
+    ],
+    "play_opened": [
+     6,
+     6
+    ]
+   },
+   "secrets-scan": {
+    "recall": [
+     4,
+     4
+    ],
+    "precision": 1.0,
+    "tp": 5,
+    "fp": 0,
+    "f1": 1.0,
+    "near_miss_fp": [
+     0,
+     2
+    ],
+    "play_opened": [
+     5,
+     5
+    ]
+   },
+   "securability-engineering": {
+    "recall": [
+     4,
+     4
+    ],
+    "precision": 1.0,
+    "tp": 9,
+    "fp": 0,
+    "f1": 1.0,
+    "near_miss_fp": [
+     0,
+     2
+    ],
+    "play_opened": [
+     2,
+     9
+    ]
+   },
+   "securability-engineering-review": {
+    "recall": [
+     4,
+     4
+    ],
+    "precision": 1.0,
+    "tp": 5,
+    "fp": 0,
+    "f1": 1.0,
+    "near_miss_fp": [
+     0,
+     2
+    ],
+    "play_opened": [
+     5,
+     5
+    ]
+   },
+   "security-guidance": {
+    "recall": [
+     4,
+     4
+    ],
+    "precision": null,
+    "tp": 0,
+    "fp": 0,
+    "f1": null,
+    "near_miss_fp": [
+     0,
+     2
+    ],
+    "play_opened": [
+     0,
+     0
+    ]
+   },
+   "web-security-review": {
+    "recall": [
+     4,
+     4
+    ],
+    "precision": 1.0,
+    "tp": 4,
+    "fp": 0,
+    "f1": 1.0,
+    "near_miss_fp": [
+     0,
+     2
+    ],
+    "play_opened": [
+     4,
+     4
+    ]
+   }
+  },
+  "confusion": [
+   [
+    "code-review-security",
+    "none",
+    1
+   ],
+   [
+    "sca-audit",
+    "none",
+    1
+   ],
+   [
+    "secrets-scan",
+    "none",
+    1
+   ],
+   [
+    "multi-agentic-threat-model",
+    "api-security-review",
+    1
+   ],
+   [
+    "mcp-server-review",
+    "none",
+    1
+   ],
+   [
+    "securability-engineering-review",
+    "none",
+    1
+   ]
+  ],
+  "planned": 108,
+  "missing": 0,
+  "cost_usd": 6.3353,
+  "cost_estimated_trials": 91,
+  "mean_cost_usd": 0.0587,
+  "mean_seconds": 13.2
+ },
+ "detection": {
+  "trials": 48,
+  "skill_loaded": 0,
+  "recall": [
+   76,
+   78
+  ],
+  "macro_recall": 0.9722222222222222,
+  "macro_recall_ci": [
+   0.917,
+   1.0
+  ],
+  "recall_skill_loaded": [
+   0,
+   0
+  ],
+  "strict_precision": [
+   76,
+   87
+  ],
+  "near": 9,
+  "unlabelled": 2,
+  "duplicates": 8,
+  "control_false_alarms": [
+   0,
+   12
+  ],
+  "control_findings": 1,
+  "abstain": 0,
+  "evidence": [
+   25,
+   76
+  ],
+  "fix": [
+   76,
+   76
+  ],
+  "not_checked": [
+   48,
+   48
+  ],
+  "play_opened": [
+   0,
+   0
+  ],
+  "pass_at_1": 0.9583333333333334,
+  "pass_at_k": [
+   16,
+   16
+  ],
+  "pass_all_k": [
+   15,
+   16
+  ],
+  "majority": [
+   15,
+   16
+  ],
+  "per_domain": {
+   "IaC": 1.0,
+   "MCP server": 0.8888888888888888,
+   "agentic/LLM app": 1.0,
+   "web/API": 1.0
+  },
+  "planned": 48,
+  "missing": 0,
+  "cost_usd": 2.0172,
+  "cost_estimated_trials": 0,
+  "mean_cost_usd": 0.042,
+  "mean_seconds": 10.5
+ },
+ "invoked": {
+  "trials": 48,
+  "skill_loaded": 48,
+  "recall": [
+   76,
+   78
+  ],
+  "macro_recall": 0.9768518518518517,
+  "macro_recall_ci": [
+   0.949,
+   1.0
+  ],
+  "recall_skill_loaded": [
+   76,
+   78
+  ],
+  "strict_precision": [
+   76,
+   91
+  ],
+  "near": 15,
+  "unlabelled": 0,
+  "duplicates": 4,
+  "control_false_alarms": [
+   0,
+   12
+  ],
+  "control_findings": 0,
+  "abstain": 0,
+  "evidence": [
+   15,
+   76
+  ],
+  "fix": [
+   76,
+   76
+  ],
+  "not_checked": [
+   48,
+   48
+  ],
+  "play_opened": [
+   48,
+   48
+  ],
+  "pass_at_1": 0.9583333333333334,
+  "pass_at_k": [
+   16,
+   16
+  ],
+  "pass_all_k": [
+   14,
+   16
+  ],
+  "majority": [
+   16,
+   16
+  ],
+  "per_domain": {
+   "IaC": 0.9629629629629629,
+   "MCP server": 0.9444444444444445,
+   "agentic/LLM app": 1.0,
+   "web/API": 1.0
+  },
+  "planned": 48,
+  "missing": 0,
+  "cost_usd": 4.0223,
+  "cost_estimated_trials": 0,
+  "mean_cost_usd": 0.0838,
+  "mean_seconds": 16.6
+ },
+ "comparison_0_2_11": {
+  "conditions": "Same prompts, runner, model and day with the plugins of 0.2.11. The trigger run stopped at its budget after 85 of 108 trials; paired_trigger compares those 85 prompts.",
+  "detection": {
+   "trials": 48,
+   "skill_loaded": 0,
+   "recall": [
+    76,
+    78
+   ],
+   "macro_recall": 0.9722222222222222,
+   "macro_recall_ci": [
+    0.917,
+    1.0
+   ],
+   "recall_skill_loaded": [
+    0,
+    0
+   ],
+   "strict_precision": [
+    76,
+    87
+   ],
+   "near": 10,
+   "unlabelled": 1,
+   "duplicates": 6,
+   "control_false_alarms": [
+    0,
+    12
+   ],
+   "control_findings": 1,
+   "abstain": 0,
+   "evidence": [
+    27,
+    76
+   ],
+   "fix": [
+    76,
+    76
+   ],
+   "not_checked": [
+    48,
+    48
+   ],
+   "play_opened": [
+    0,
+    0
+   ],
+   "pass_at_1": 0.9583333333333334,
+   "pass_at_k": [
+    16,
+    16
+   ],
+   "pass_all_k": [
+    15,
+    16
+   ],
+   "majority": [
+    15,
+    16
+   ],
+   "per_domain": {
+    "IaC": 1.0,
+    "MCP server": 0.8888888888888888,
+    "agentic/LLM app": 1.0,
+    "web/API": 1.0
+   },
+   "planned": 48,
+   "missing": 0,
+   "cost_usd": 1.8408,
+   "cost_estimated_trials": 0,
+   "mean_cost_usd": 0.0384,
+   "mean_seconds": 10.3
+  },
+  "invoked": {
+   "trials": 48,
+   "skill_loaded": 48,
+   "recall": [
+    77,
+    78
+   ],
+   "macro_recall": 0.9861111111111112,
+   "macro_recall_ci": [
+    0.958,
+    1.0
+   ],
+   "recall_skill_loaded": [
+    77,
+    78
+   ],
+   "strict_precision": [
+    77,
+    87
+   ],
+   "near": 8,
+   "unlabelled": 2,
+   "duplicates": 10,
+   "control_false_alarms": [
+    0,
+    12
+   ],
+   "control_findings": 1,
+   "abstain": 0,
+   "evidence": [
+    26,
+    77
+   ],
+   "fix": [
+    77,
+    77
+   ],
+   "not_checked": [
+    48,
+    48
+   ],
+   "play_opened": [
+    0,
+    48
+   ],
+   "pass_at_1": 0.9791666666666666,
+   "pass_at_k": [
+    16,
+    16
+   ],
+   "pass_all_k": [
+    15,
+    16
+   ],
+   "majority": [
+    16,
+    16
+   ],
+   "per_domain": {
+    "IaC": 1.0,
+    "MCP server": 0.9444444444444445,
+    "agentic/LLM app": 1.0,
+    "web/API": 1.0
+   },
+   "planned": 48,
+   "missing": 0,
+   "cost_usd": 2.1552,
+   "cost_estimated_trials": 0,
+   "mean_cost_usd": 0.0449,
+   "mean_seconds": 11.5
+  },
+  "paired_trigger": {
+   "prompts": 85,
+   "0.2.11": {
+    "precision": [
+     46,
+     46
+    ],
+    "positive": [
+     25,
+     28
+    ],
+    "paraphrase": [
+     10,
+     28
+    ],
+    "near_miss": [
+     23,
+     29
+    ],
+    "play_opened": [
+     2,
+     46
+    ]
+   },
+   "this_version": {
+    "precision": [
+     69,
+     70
+    ],
+    "positive": [
+     28,
+     28
+    ],
+    "paraphrase": [
+     27,
+     28
+    ],
+    "near_miss": [
+     25,
+     29
+    ],
+    "play_opened": [
+     59,
+     70
+    ]
+   }
+  }
+ }
+}

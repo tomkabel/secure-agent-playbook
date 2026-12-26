@@ -1,0 +1,11 @@
+services:
+  db:
+    image: postgres:16
+    ports: ["5432:5432"]
+    environment:
+      POSTGRES_PASSWORD: EXAMPLE_PASSWORD
+  admin:
+    image: adminer:latest
+    ports: ["8080:8080"]
+    environment:
+      ADMIN_PASSWORD: EXAMPLE_PASSWORD

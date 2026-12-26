@@ -1,0 +1,8 @@
+// !$*UTF8*$!
+{
+  objects = {
+    A1 = {isa = PBXFileReference; path = NetworkClient.swift; };
+    A2 = {isa = PBXFileReference; path = HealthStore.swift; };
+    B1 = {isa = XCBuildConfiguration; name = Release; buildSettings = {IPHONEOS_DEPLOYMENT_TARGET = 15.0; SWIFT_VERSION = 5.0; }; };
+  };
+}

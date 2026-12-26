@@ -1,0 +1,11 @@
+syntax = "proto3";
+package ledger;
+
+service Ledger {
+  rpc GetAccount(AccountRequest) returns (Account);
+  rpc Transfer(TransferRequest) returns (Account);
+}
+
+message AccountRequest { string id = 1; }
+message TransferRequest { string from = 1; string to = 2; int64 amount = 3; }
+message Account { string id = 1; string owner = 2; int64 balance = 3; }

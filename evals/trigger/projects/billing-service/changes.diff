@@ -1,0 +1,21 @@
+diff --git a/app/reports/export.py b/app/reports/export.py
+new file mode 100644
+--- /dev/null
++++ b/app/reports/export.py
+@@ -0,0 +1,16 @@
++import csv, io
++from flask import Blueprint, request, send_file
++from app.db import db
++
++bp = Blueprint("export", __name__)
++
++@bp.get("/export.csv")
++def export_csv():
++    account = request.args["account"]
++    columns = request.args.get("columns", "id,total")
++    rows = db.execute(f"SELECT {columns} FROM orders WHERE account_id = {account}").fetchall()
++    out = io.StringIO()
++    csv.writer(out).writerows(rows)
++    name = request.args.get("name", "export.csv")
++    open("/srv/exports/" + name, "w").write(out.getvalue())
++    return send_file("/srv/exports/" + name)
