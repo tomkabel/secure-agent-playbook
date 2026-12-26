@@ -257,7 +257,7 @@ docker run --rm -e ZAP_AUTH_HEADER_VALUE -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zapro
   zap-api-scan.py -t openapi.json -f openapi -S -O https://staging.api.example.test -J report.json -r report.html
 ```
 
-`-O` overrides the server named in the definition but does not redirect SOAP imports. For SOAP, check and change the SOAP definition target to the agreed test host before scanning, or do not scan. `-f` also takes `soap` or `graphql`; for GraphQL, pass the endpoint URL to `-t` and a local schema with `--schema`. `-S` skips the active scan and must remain in this procedure. Remove it only under separate, explicit authorization and constraints for active scanning. Dropping it sends many attack payloads. A target on the scanning machine needs `--network host`.
+`-S` skips the active scan and must remain in this procedure. The `-O` server override applies only to OpenAPI. For SOAP, verify that the definition points to the agreed test host. If it points elsewhere, update a local copy before scanning or skip the scan. For GraphQL, use the agreed endpoint and a local schema. The host and request limits above apply to each format.
 
 Exit codes: 0 pass, 1 at least one FAIL, 2 warnings only, 3 the scan failed. In `zap/report.json`, read `site[].alerts[]`: `name`, `riskcode`, `confidence`, `cweid`, `instances`. ZAP ratings are not report severities. A clean run says little about API1, API3, API5 and API6, which need knowledge of who may do what.
 
