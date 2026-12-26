@@ -11,7 +11,7 @@ controls:
 
 # MASVS-RESILIENCE — Resilience Against Reverse-Engineering
 
-MASVS-RESILIENCE covers defenses against reverse-engineering, tampering, and runtime attacks: root/jailbreak detection, anti-debugging, anti-tamper, code obfuscation. **This play inspects static signals only** (build flags, library presence, manifest declarations); true resilience verification requires runtime/binary testing and is deferred to a future Tier 3 `mobile-dynamic-test` skill.
+MASVS-RESILIENCE covers defenses against reverse-engineering, tampering, and runtime attacks: root/jailbreak detection, anti-debugging, anti-tamper, code obfuscation. **This play inspects static signals only** (build flags, library presence, manifest declarations); true resilience verification requires runtime and binary testing.
 
 ## What this group covers
 
@@ -22,9 +22,9 @@ MASVS-RESILIENCE covers defenses against reverse-engineering, tampering, and run
 
 ## Controls
 
-- `MASVS-RESILIENCE-1` — the app detects and reacts to a tampered runtime
-- `MASVS-RESILIENCE-2` — the app impedes static and dynamic analysis (obfuscation, anti-debug)
-- `MASVS-RESILIENCE-3` — the app detects and reacts to root/jailbreak
-- `MASVS-RESILIENCE-4` — the app verifies the integrity of its own code at runtime
+- `MASVS-RESILIENCE-1` — The app validates the integrity of the platform.
+- `MASVS-RESILIENCE-2` — The app implements anti-tampering mechanisms.
+- `MASVS-RESILIENCE-3` — The app implements anti-static analysis mechanisms.
+- `MASVS-RESILIENCE-4` — The app implements anti-dynamic analysis techniques.
 
-See individual control files for `when_to_use`, `threats`, `static_signals`, and `mastg_tests`.
+See the individual control files for the description and `mastg_tests`.

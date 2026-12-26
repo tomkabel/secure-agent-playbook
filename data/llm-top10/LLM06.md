@@ -15,27 +15,30 @@ threats:
 summary: "Excessive agency occurs when LLM-based systems are granted overpermissioned tools, excessive functionality, or autonomous execution of high-impact actions without adequate human oversight or privilege constraints."
 aisvs_version: "1.01"
 aisvs_mappings:
-  - section: "C9.1"
-    title: "Execution Budgets, Loop Control, and Circuit Breakers"
-    requirements: ["9.1.1", "9.1.2", "9.1.3"]
-  - section: "C9.2"
-    title: "High-Impact Action Approval and Irreversibility Controls"
-    requirements: ["9.2.1", "9.2.2", "9.2.6", "9.2.7", "9.2.8"]
-  - section: "C9.3"
-    title: "Component Isolation and Tool Authorization"
-    requirements: ["9.3.1", "9.3.3", "9.3.4", "9.3.8"]
-  - section: "C9.5"
-    title: "Agent Authorization, Delegation, and Continuous Enforcement"
-    requirements: ["9.5.1", "9.5.2", "9.5.5", "9.5.7"]
-  - section: "C9.6"
-    title: "Shutdown and Graceful Degradation"
-    requirements: ["9.6.1", "9.6.2"]
   - section: "C5.1"
     title: "Authentication"
     requirements: ["5.1.2"]
   - section: "C5.2"
     title: "AI Resource Authorization & Classification"
     requirements: ["5.2.5"]
+  - section: "C7.1"
+    title: "Output Format Enforcement"
+    requirements: ["7.1.3"]
+  - section: "C9.1"
+    title: "Execution Budgets, Loop Control, and Circuit Breakers"
+    requirements: ["9.1.1", "9.1.2", "9.1.3"]
+  - section: "C9.2"
+    title: "High-Impact Action Approval and Irreversibility Controls"
+    requirements: ["9.2.1", "9.2.2", "9.2.3", "9.2.4", "9.2.6", "9.2.7", "9.2.8"]
+  - section: "C9.3"
+    title: "Component Isolation and Tool Authorization"
+    requirements: ["9.3.1", "9.3.3", "9.3.4", "9.3.5", "9.3.6", "9.3.8"]
+  - section: "C9.5"
+    title: "Agent Authorization, Delegation, and Continuous Enforcement"
+    requirements: ["9.5.1", "9.5.2", "9.5.3", "9.5.5", "9.5.6", "9.5.7"]
+  - section: "C9.6"
+    title: "Shutdown and Graceful Degradation"
+    requirements: ["9.6.1", "9.6.2", "9.6.3"]
 ---
 
 # LLM06:2025 Excessive Agency
@@ -77,19 +80,20 @@ LLM-based systems granted agency to invoke functions or extensions may suffer fr
 1. **Email exfiltration** — A personal assistant app with mailbox access is exploited via malicious incoming email. Hidden instructions trick the LLM into scanning the inbox for sensitive information and forwarding it to the attacker.
 2. **Tool chaining** — Individually safe tool calls are chained together to achieve a harmful outcome that no single tool would permit.
 
-## AISVS Controls
+## AISVS Controls (1.01)
 
-AISVS 1.01; cite a requirement as `v1.01-Cx.y.z`.
+Cite a requirement as `v1.01-Cx.y.z`.
 
 | AISVS Section | Control | Key Requirements |
-|---------------|---------|-----------------|
-| C9.1 Execution Budgets, Loop Control, and Circuit Breakers | Enforce tool quotas, run budgets and a swarm kill switch | 9.1.1, 9.1.2, 9.1.3 |
-| C9.2 High-Impact Action Approval and Irreversibility Controls | Require approval for privileged or irreversible actions, show full parameters, bind approvals | 9.2.1, 9.2.2, 9.2.6, 9.2.7, 9.2.8 |
-| C9.3 Component Isolation and Tool Authorization | Sandbox tools, declare and enforce privileges, contain violations | 9.3.1, 9.3.3, 9.3.4, 9.3.8 |
-| C9.5 Agent Authorization, Delegation, and Continuous Enforcement | Authorize tools and parameters in the runtime; constrain delegation | 9.5.1, 9.5.2, 9.5.5, 9.5.7 |
-| C9.6 Shutdown and Graceful Degradation | Keep a manual kill switch and block actions when approval times out | 9.6.1, 9.6.2 |
-| C5.1 Authentication | Give agents short-lived, minimally scoped tokens | 5.1.2 |
-| C5.2 AI Resource Authorization & Classification | Keep the policy decision point outside the agent environment | 5.2.5 |
+|---------------|---------|------------------|
+| [C5.1 Authentication](../aisvs/C5.1.md) | Authenticate agents across systems with short-lived, scoped, signed tokens | 5.1.2 |
+| [C5.2 AI Resource Authorization & Classification](../aisvs/C5.2.md) | Isolate the policy decision point from agent execution | 5.2.5 |
+| [C7.1 Output Format Enforcement](../aisvs/C7.1.md) | Block action on model refusal, failure or unreadable output | 7.1.3 |
+| [C9.1 Execution Budgets, Loop Control, and Circuit Breakers](../aisvs/C9.1.md) | Enforce tool quotas and execution budgets and provide a swarm kill switch | 9.1.1, 9.1.2, 9.1.3 |
+| [C9.2 High-Impact Action Approval and Irreversibility Controls](../aisvs/C9.2.md) | Enforce human approval and reversibility classes, protect high-risk plan review and bind approvals to the action | 9.2.1, 9.2.2, 9.2.3, 9.2.4, 9.2.6, 9.2.7, 9.2.8 |
+| [C9.3 Component Isolation and Tool Authorization](../aisvs/C9.3.md) | Isolate tools, enforce manifest constraints and contain policy violations | 9.3.1, 9.3.3, 9.3.4, 9.3.5, 9.3.6, 9.3.8 |
+| [C9.5 Agent Authorization, Delegation, and Continuous Enforcement](../aisvs/C9.5.md) | Enforce runtime authorization, bounded delegation and continued policy checks | 9.5.1, 9.5.2, 9.5.3, 9.5.5, 9.5.6, 9.5.7 |
+| [C9.6 Shutdown and Graceful Degradation](../aisvs/C9.6.md) | Provide manual shutdown, block expired approval requests and isolate stop commands | 9.6.1, 9.6.2, 9.6.3 |
 
 ## Related Frameworks
 

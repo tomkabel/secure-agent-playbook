@@ -27,6 +27,9 @@ aisvs_mappings:
   - section: "C9.6"
     title: "Shutdown and Graceful Degradation"
     requirements: ["9.6.1"]
+  - section: "C10.4"
+    title: "Schema, Message, and Input Validation"
+    requirements: ["10.4.3", "10.4.5", "10.4.13"]
   - section: "C11.2"
     title: "Membership-Inference and Model-Inversion Mitigation"
     requirements: ["11.2.2"]
@@ -77,19 +80,20 @@ This vulnerability describes how LLM applications permit excessive, uncontrolled
 3. **Denial of wallet** — Excessive operations exploit pay-per-use pricing, causing unexpected costs.
 4. **Model replication** — Attacker uses API to generate synthetic training data, cloning the model's capabilities.
 
-## AISVS Controls
+## AISVS Controls (1.01)
 
-AISVS 1.01; cite a requirement as `v1.01-Cx.y.z`.
+Cite a requirement as `v1.01-Cx.y.z`.
 
 | AISVS Section | Control | Key Requirements |
-|---------------|---------|-----------------|
-| C2.1 Prompt Injection Defenses | Reject input that exceeds token limits | 2.1.4 |
-| C7.1 Output Format Enforcement | Bound output length and termination | 7.1.2 |
-| C9.1 Execution Budgets, Loop Control, and Circuit Breakers | Enforce tool quotas, run budgets and a swarm kill switch | 9.1.1, 9.1.2, 9.1.3 |
-| C9.6 Shutdown and Graceful Degradation | Keep a manual kill switch for inference | 9.6.1 |
-| C11.2 Membership-Inference and Model-Inversion Mitigation | Rate limit per principal and globally | 11.2.2 |
-| C11.3 Model-Extraction Defense | Detect and respond to extraction, fingerprint models, bound sampling parameters | 11.3.1, 11.3.3, 11.3.4, 11.3.5 |
-| C12.2 Detection and Alerting | Alert with query metadata and attribute token usage | 12.2.4, 12.2.5 |
+|---------------|---------|------------------|
+| [C2.1 Prompt Injection Defenses](../aisvs/C2.1.md) | Reject input that exceeds context limits | 2.1.4 |
+| [C7.1 Output Format Enforcement](../aisvs/C7.1.md) | Limit generated output length and enforce termination | 7.1.2 |
+| [C9.1 Execution Budgets, Loop Control, and Circuit Breakers](../aisvs/C9.1.md) | Enforce per-tool and per-execution limits and support swarm shutdown | 9.1.1, 9.1.2, 9.1.3 |
+| [C9.6 Shutdown and Graceful Degradation](../aisvs/C9.6.md) | Provide manual inference shutdown | 9.6.1 |
+| [C10.4 Schema, Message, and Input Validation](../aisvs/C10.4.md) | Bound MCP request and validation costs and payload size | 10.4.3, 10.4.5, 10.4.13 |
+| [C11.2 Membership-Inference and Model-Inversion Mitigation](../aisvs/C11.2.md) | Apply per-principal and global inference rate limits | 11.2.2 |
+| [C11.3 Model-Extraction Defense](../aisvs/C11.3.md) | Detect and respond to model copying, fingerprint models and constrain untrusted decoding parameters | 11.3.1, 11.3.3, 11.3.4, 11.3.5 |
+| [C12.2 Detection and Alerting](../aisvs/C12.2.md) | Log extraction-alert query metadata and attribute token usage | 12.2.4, 12.2.5 |
 
 ## Related Frameworks
 

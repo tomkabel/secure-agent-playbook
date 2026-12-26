@@ -35,6 +35,14 @@ for skill in plugins/*/skills/*/; do
     cp -RL "$plugin/templates" "$stage/templates"
   fi
 
+  # The security-guidance index is a direct reference and its links point
+  # into the ASVS data copied below.
+  if [ -f "$skill/references/asvs-index.md" ]; then
+    mkdir -p "$stage/references"
+    cp "$skill/references/asvs-index.md" "$stage/references/"
+    sed -i.bak 's#../../../data/asvs/#../data/asvs/#g' "$stage/references/asvs-index.md" && rm "$stage/references/asvs-index.md.bak"
+  fi
+
   # Data: each referenced dataset. READMEs are dropped unless a doc cites
   # one (e.g. data/asvs/README.md as the chapter index). find -L follows
   # data dirs that are symlinks; an empty result is an error, not a

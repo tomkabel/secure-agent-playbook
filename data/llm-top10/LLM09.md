@@ -62,17 +62,17 @@ This vulnerability addresses how LLMs generate false or misleading information t
 1. **Package hallucination attack** — Attackers identify hallucinated package names suggested by coding assistants, then publish malicious packages using those names. Developers unknowingly integrate compromised code.
 2. **Medical chatbot liability** — A company deploys a diagnosis chatbot without ensuring accuracy. Poor guidance causes patient harm, leading to successful litigation.
 
-## AISVS Controls
+## AISVS Controls (1.01)
 
-AISVS 1.01; cite a requirement as `v1.01-Cx.y.z`.
+Cite a requirement as `v1.01-Cx.y.z`.
 
 | AISVS Section | Control | Key Requirements |
-|---------------|---------|-----------------|
-| C7.2 Hallucination Detection & Mitigation | Estimate confidence, fall back below a threshold, verify high-risk answers | 7.2.1, 7.2.2, 7.2.3 |
-| C7.4 Source Attribution & Citation Integrity | Attribute RAG answers to retrieved sources | 7.4.1, 7.4.2, 7.4.3 |
-| C11.1 Model Alignment, Safety, and Robustness Testing and Training | Run alignment tests on every update and flag harmful-content regressions | 11.1.2, 11.1.5 |
-| C11.2 Membership-Inference and Model-Inversion Mitigation | Calibrate outputs to reduce overconfidence | 11.2.3 |
-| C12.3 Model, Data, and Performance Drift Detection | Monitor hallucinations and track their rate | 12.3.2, 12.3.3 |
+|---------------|---------|------------------|
+| [C7.2 Hallucination Detection & Mitigation](../aisvs/C7.2.md) | Estimate answer reliability, fall back at low confidence and verify high-risk responses | 7.2.1, 7.2.2, 7.2.3 |
+| [C7.4 Source Attribution & Citation Integrity](../aisvs/C7.4.md) | Tie RAG answers and citations to retrieved sources | 7.4.1, 7.4.2, 7.4.3 |
+| [C11.1 Model Alignment, Safety, and Robustness Testing and Training](../aisvs/C11.1.md) | Run alignment tests on model updates and track harmful-content regressions | 11.1.2, 11.1.5 |
+| [C11.2 Membership-Inference and Model-Inversion Mitigation](../aisvs/C11.2.md) | Calibrate outputs to reduce overconfident predictions | 11.2.3 |
+| [C12.3 Model, Data, and Performance Drift Detection](../aisvs/C12.3.md) | Detect hallucinations and monitor hallucination rates over time | 12.3.2, 12.3.3 |
 
 ## Related Frameworks
 

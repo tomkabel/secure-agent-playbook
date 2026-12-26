@@ -20,7 +20,7 @@ MASVS-STORAGE addresses how mobile applications persist sensitive data on the de
 
 ## Controls
 
-- `MASVS-STORAGE-1` — secure secret storage (KeyStore/Keychain)
-- `MASVS-STORAGE-2` — no sensitive data leakage outside the app sandbox
+- `MASVS-STORAGE-1` — The app securely stores sensitive data.
+- `MASVS-STORAGE-2` — The app prevents leakage of sensitive data.
 
-See individual control files for `when_to_use`, `threats`, `static_signals`, and `mastg_tests`.
+See the individual control files for the description and `mastg_tests`.

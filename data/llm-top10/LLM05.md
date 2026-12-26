@@ -25,9 +25,12 @@ aisvs_mappings:
   - section: "C7.3"
     title: "Output Safety"
     requirements: ["7.3.1", "7.3.2", "7.3.3", "7.3.4"]
+  - section: "C7.4"
+    title: "Source Attribution & Citation Integrity"
+    requirements: ["7.4.1", "7.4.2", "7.4.3"]
   - section: "C9.3"
     title: "Component Isolation and Tool Authorization"
-    requirements: ["9.3.2", "9.3.7"]
+    requirements: ["9.3.2", "9.3.4", "9.3.7"]
 ---
 
 # LLM05:2025 Improper Output Handling
@@ -64,16 +67,17 @@ This vulnerability involves inadequate validation, sanitization, and handling of
 4. **XSS via crafted prompts** — Crafted prompts generate unsanitized JavaScript payloads rendering as XSS in victim browsers.
 5. **Malicious code generation** — Code generation introduces hallucinated packages with vulnerabilities.
 
-## AISVS Controls
+## AISVS Controls (1.01)
 
-AISVS 1.01; cite a requirement as `v1.01-Cx.y.z`.
+Cite a requirement as `v1.01-Cx.y.z`.
 
 | AISVS Section | Control | Key Requirements |
-|---------------|---------|-----------------|
-| C2.1 Prompt Injection Defenses | Reject input that exceeds token limits | 2.1.4 |
-| C7.1 Output Format Enforcement | Validate output against a schema, bound its length, take no action on refusal or parse failure | 7.1.1, 7.1.2, 7.1.3 |
-| C7.3 Output Safety | Block harmful or disclosing output, outbound requests and hidden content | 7.3.1, 7.3.2, 7.3.3, 7.3.4 |
-| C9.3 Component Isolation and Tool Authorization | Validate tool output and allow-list resources named by the model | 9.3.2, 9.3.7 |
+|---------------|---------|------------------|
+| [C2.1 Prompt Injection Defenses](../aisvs/C2.1.md) | Reject oversized contexts | 2.1.4 |
+| [C7.1 Output Format Enforcement](../aisvs/C7.1.md) | Validate output against schemas, bound its length and block action on refusal, failure or unreadable output | 7.1.1, 7.1.2, 7.1.3 |
+| [C7.3 Output Safety](../aisvs/C7.3.md) | Filter unsafe outputs, prevent outbound requests from model output and check concealed content | 7.3.1, 7.3.2, 7.3.3, 7.3.4 |
+| [C7.4 Source Attribution & Citation Integrity](../aisvs/C7.4.md) | Bind RAG citations to trusted retrieval metadata and source chunks | 7.4.1, 7.4.2, 7.4.3 |
+| [C9.3 Component Isolation and Tool Authorization](../aisvs/C9.3.md) | Validate tool output schemas, enforce manifest constraints and check external resources against an allowlist | 9.3.2, 9.3.4, 9.3.7 |
 
 ## Related Frameworks
 

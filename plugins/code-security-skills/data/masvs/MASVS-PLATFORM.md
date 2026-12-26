@@ -21,8 +21,8 @@ MASVS-PLATFORM covers how the app interacts with the underlying OS — IPC (inte
 
 ## Controls
 
-- `MASVS-PLATFORM-1` — IPC mechanisms are secured (export, permissions, validation)
-- `MASVS-PLATFORM-2` — WebView and bridges are configured to resist injection
-- `MASVS-PLATFORM-3` — UI is protected against side-channel observation
+- `MASVS-PLATFORM-1` — The app uses IPC mechanisms securely.
+- `MASVS-PLATFORM-2` — The app uses WebViews securely.
+- `MASVS-PLATFORM-3` — The app uses the user interface securely.
 
-See individual control files for `when_to_use`, `threats`, `static_signals`, and `mastg_tests`.
+See the individual control files for the description and `mastg_tests`.

@@ -164,5 +164,5 @@ To refresh from upstream:
 # Fetch the v1.0.4 framework
 curl -o /tmp/securable_framework.md https://raw.githubusercontent.com/OWASP/FIASSE/refs/tags/v1.0.4/docs/securable_framework.md
 # Extract sections using the extraction script
-python scripts/extract_fiasse_sections.py /tmp/securable_framework.md data/fiasse/
+python scripts/extract_fiasse_sections.py /tmp/securable_framework.md plugins/code-security-skills/data/fiasse/
 ```

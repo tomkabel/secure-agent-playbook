@@ -15,15 +15,18 @@ threats:
 summary: "LLM supply chains face vulnerabilities affecting training data, models, and deployment platforms — including poisoned pre-trained models, compromised LoRA adapters, vulnerable dependencies, and tampered on-device deployments."
 aisvs_version: "1.01"
 aisvs_mappings:
+  - section: "C3.1"
+    title: "Model Authorization & Integrity"
+    requirements: ["3.1.1", "3.1.2", "3.1.3"]
+  - section: "C4.3"
+    title: "Edge & Distributed AI Security"
+    requirements: ["4.3.2"]
   - section: "C6.1"
     title: "Model Artifact Integrity"
     requirements: ["6.1.1", "6.1.2", "6.1.3", "6.1.4"]
   - section: "C6.2"
     title: "AI BOM & Supply Chain Monitoring"
     requirements: ["6.2.1", "6.2.2", "6.2.3"]
-  - section: "C3.1"
-    title: "Model Authorization & Integrity"
-    requirements: ["3.1.1", "3.1.2", "3.1.3"]
 ---
 
 # LLM03:2025 Supply Chain
@@ -67,15 +70,16 @@ LLM supply chains face vulnerabilities affecting training data integrity, models
 4. **LeftOvers (CVE-2023-4969)** — Exploitation of leaked GPU local memory to recover sensitive data from production servers.
 5. **Dataset poisoning** — Attackers poison public datasets creating backdoors favoring specific companies.
 
-## AISVS Controls
+## AISVS Controls (1.01)
 
-AISVS 1.01; cite a requirement as `v1.01-Cx.y.z`.
+Cite a requirement as `v1.01-Cx.y.z`.
 
 | AISVS Section | Control | Key Requirements |
-|---------------|---------|-----------------|
-| C6.1 Model Artifact Integrity | Scan, verify and acceptance-test third-party model artifacts from approved sources | 6.1.1, 6.1.2, 6.1.3, 6.1.4 |
-| C6.2 AI BOM & Supply Chain Monitoring | Publish a signed, complete AI BOM | 6.2.1, 6.2.2, 6.2.3 |
-| C3.1 Model Authorization & Integrity | Keep a model registry; sign artifacts and verify signatures | 3.1.1, 3.1.2, 3.1.3 |
+|---------------|---------|------------------|
+| [C3.1 Model Authorization & Integrity](../aisvs/C3.1.md) | Track deployed model artifacts, sign them, and verify signatures at admission and load | 3.1.1, 3.1.2, 3.1.3 |
+| [C4.3 Edge & Distributed AI Security](../aisvs/C4.3.md) | Sign edge and mobile models during packaging and verify integrity on-device | 4.3.2 |
+| [C6.1 Model Artifact Integrity](../aisvs/C6.1.md) | Scan imported models, use approved sources, verify integrity and test before promotion | 6.1.1, 6.1.2, 6.1.3, 6.1.4 |
+| [C6.2 AI BOM & Supply Chain Monitoring](../aisvs/C6.2.md) | Publish and sign an AI BOM and check it for completeness | 6.2.1, 6.2.2, 6.2.3 |
 
 ## Related Frameworks
 

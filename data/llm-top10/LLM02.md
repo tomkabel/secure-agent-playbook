@@ -22,7 +22,7 @@ aisvs_mappings:
     requirements: ["1.2.3"]
   - section: "C5.2"
     title: "AI Resource Authorization & Classification"
-    requirements: ["5.2.2", "5.2.4"]
+    requirements: ["5.2.2", "5.2.3", "5.2.4"]
   - section: "C7.3"
     title: "Output Safety"
     requirements: ["7.3.2"]
@@ -32,6 +32,9 @@ aisvs_mappings:
   - section: "C11.2"
     title: "Membership-Inference and Model-Inversion Mitigation"
     requirements: ["11.2.1", "11.2.2", "11.2.3", "11.2.4", "11.2.5"]
+  - section: "C11.3"
+    title: "Model-Extraction Defense"
+    requirements: ["11.3.1", "11.3.2"]
 ---
 
 # LLM02:2025 Sensitive Information Disclosure
@@ -65,18 +68,19 @@ This vulnerability encompasses unauthorized exposure of sensitive data through L
 2. **Targeted prompt injection** — Attackers bypass filters to extract sensitive information through manipulated inputs.
 3. **Training data leak** — Negligent inclusion of sensitive information in training datasets leads to disclosure.
 
-## AISVS Controls
+## AISVS Controls (1.01)
 
-AISVS 1.01; cite a requirement as `v1.01-Cx.y.z`.
+Cite a requirement as `v1.01-Cx.y.z`.
 
 | AISVS Section | Control | Key Requirements |
-|---------------|---------|-----------------|
-| C1.1 Training Data Origin & Data Security | Keep training data to the fields the purpose needs | 1.1.1 |
-| C1.2 Data Labeling and Annotation Security | Redact or encrypt sensitive information in labels | 1.2.3 |
-| C5.2 AI Resource Authorization & Classification | Enforce the end user's authorization at retrieval and filter responses | 5.2.2, 5.2.4 |
-| C7.3 Output Safety | Block disclosure of system prompt content and backend data | 7.3.2 |
-| C8.2 Embedding Sanitization & Validation | Mask or drop sensitive fields before embedding | 8.2.1 |
-| C11.2 Membership-Inference and Model-Inversion Mitigation | Withhold inferred sensitive attributes, rate limit, calibrate, use differential privacy, test membership inference | 11.2.1, 11.2.2, 11.2.3, 11.2.4, 11.2.5 |
+|---------------|---------|------------------|
+| [C1.1 Training Data Origin & Data Security](../aisvs/C1.1.md) | Limit training data to fields required for the model's purpose | 1.1.1 |
+| [C1.2 Data Labeling and Annotation Security](../aisvs/C1.2.md) | Protect sensitive information in training labels | 1.2.3 |
+| [C5.2 AI Resource Authorization & Classification](../aisvs/C5.2.md) | Preserve caller authorization in retrieval and filter unauthorized data from outputs | 5.2.2, 5.2.3, 5.2.4 |
+| [C7.3 Output Safety](../aisvs/C7.3.md) | Block output that discloses system prompts or backend data | 7.3.2 |
+| [C8.2 Embedding Sanitization & Validation](../aisvs/C8.2.md) | Mask, tokenize or drop sensitive fields before embedding | 8.2.1 |
+| [C11.2 Membership-Inference and Model-Inversion Mitigation](../aisvs/C11.2.md) | Protect inferred attributes and limit inference attacks | 11.2.1, 11.2.2, 11.2.3, 11.2.4, 11.2.5 |
+| [C11.3 Model-Extraction Defense](../aisvs/C11.3.md) | Detect model-copying attempts and limit exposure of raw model outputs | 11.3.1, 11.3.2 |
 
 ## Related Frameworks
 

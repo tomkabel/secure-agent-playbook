@@ -16,16 +16,16 @@ aisvs_version: "1.01"
 aisvs_mappings:
   - section: "C2.1"
     title: "Prompt Injection Defenses"
-    requirements: ["2.1.6"]
+    requirements: ["2.1.3", "2.1.6"]
+  - section: "C5.2"
+    title: "AI Resource Authorization & Classification"
+    requirements: ["5.2.1", "5.2.3", "5.2.4"]
   - section: "C7.3"
     title: "Output Safety"
     requirements: ["7.3.2"]
   - section: "C9.5"
     title: "Agent Authorization, Delegation, and Continuous Enforcement"
     requirements: ["9.5.3", "9.5.4"]
-  - section: "C5.2"
-    title: "AI Resource Authorization & Classification"
-    requirements: ["5.2.1"]
   - section: "C12.2"
     title: "Detection and Alerting"
     requirements: ["12.2.3"]
@@ -58,17 +58,17 @@ System prompt leakage occurs when instructions designed to guide LLM behavior in
 1. **Credential extraction** — Attackers extract system prompt credentials and reuse them to access backend systems.
 2. **Rule extraction and bypass** — Attackers extract prohibition rules, then use prompt injection to bypass restrictions and enable code execution.
 
-## AISVS Controls
+## AISVS Controls (1.01)
 
-AISVS 1.01; cite a requirement as `v1.01-Cx.y.z`.
+Cite a requirement as `v1.01-Cx.y.z`.
 
 | AISVS Section | Control | Key Requirements |
-|---------------|---------|-----------------|
-| C2.1 Prompt Injection Defenses | Keep system and developer instructions above untrusted input | 2.1.6 |
-| C7.3 Output Safety | Detect and block system prompt disclosure | 7.3.2 |
-| C9.5 Agent Authorization, Delegation, and Continuous Enforcement | Keep access decisions and credentials out of the model and its context | 9.5.3, 9.5.4 |
-| C5.2 AI Resource Authorization & Classification | Default-deny access to AI resources | 5.2.1 |
-| C12.2 Detection and Alerting | Detect system prompt extraction attempts | 12.2.3 |
+|---------------|---------|------------------|
+| [C2.1 Prompt Injection Defenses](../aisvs/C2.1.md) | Screen for prompt injection and enforce instruction hierarchy | 2.1.3, 2.1.6 |
+| [C5.2 AI Resource Authorization & Classification](../aisvs/C5.2.md) | Apply default-deny access, retrieve sensitive data and filter unauthorized output | 5.2.1, 5.2.3, 5.2.4 |
+| [C7.3 Output Safety](../aisvs/C7.3.md) | Block disclosure of system prompt content or backend data | 7.3.2 |
+| [C9.5 Agent Authorization, Delegation, and Continuous Enforcement](../aisvs/C9.5.md) | Enforce access outside the model and keep runtime credentials out of model context | 9.5.3, 9.5.4 |
+| [C12.2 Detection and Alerting](../aisvs/C12.2.md) | Detect system prompt extraction attempts | 12.2.3 |
 
 ## Related Frameworks
 

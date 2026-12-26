@@ -15,21 +15,21 @@ threats:
 summary: "Vector and embedding weaknesses affect RAG systems through unauthorized access to embeddings, data poisoning of knowledge bases, embedding inversion attacks, and cross-tenant information leaks in shared vector stores."
 aisvs_version: "1.01"
 aisvs_mappings:
+  - section: "C5.2"
+    title: "AI Resource Authorization & Classification"
+    requirements: ["5.2.2", "5.2.7"]
+  - section: "C5.3"
+    title: "Multi-Tenant Isolation"
+    requirements: ["5.3.1", "5.3.2"]
   - section: "C8.1"
     title: "Access Controls on Memory & RAG Indices"
     requirements: ["8.1.1", "8.1.2", "8.1.3"]
   - section: "C8.2"
     title: "Embedding Sanitization & Validation"
-    requirements: ["8.2.1", "8.2.2", "8.2.4"]
+    requirements: ["8.2.1", "8.2.2", "8.2.3", "8.2.4", "8.2.5"]
   - section: "C8.3"
     title: "Memory Expiry & Revocation"
     requirements: ["8.3.1", "8.3.2", "8.3.3"]
-  - section: "C5.2"
-    title: "AI Resource Authorization & Classification"
-    requirements: ["5.2.2"]
-  - section: "C5.3"
-    title: "Multi-Tenant Isolation"
-    requirements: ["5.3.1"]
   - section: "C12.5"
     title: "Training Data & Model Lifecycle Audit"
     requirements: ["12.5.4"]
@@ -64,18 +64,18 @@ This vulnerability category addresses risks in systems using Retrieval Augmented
 2. **Access control failure** — In multi-tenant environments sharing a vector database, embeddings from one user group are retrieved for another group's queries, leaking sensitive information.
 3. **Behavior alteration** — After RAG implementation, an LLM's response to an emotional query becomes purely factual, losing empathetic tone despite remaining accurate.
 
-## AISVS Controls
+## AISVS Controls (1.01)
 
-AISVS 1.01; cite a requirement as `v1.01-Cx.y.z`.
+Cite a requirement as `v1.01-Cx.y.z`.
 
 | AISVS Section | Control | Key Requirements |
-|---------------|---------|-----------------|
-| C8.1 Access Controls on Memory & RAG Indices | Unique tenant namespaces, immutable metadata, scoped retrieval | 8.1.1, 8.1.2, 8.1.3 |
-| C8.2 Embedding Sanitization & Validation | Mask sensitive fields; quarantine outlier and manipulating content | 8.2.1, 8.2.2, 8.2.4 |
-| C8.3 Memory Expiry & Revocation | Exclude expired and quarantined vectors; allow memory reset | 8.3.1, 8.3.2, 8.3.3 |
-| C5.2 AI Resource Authorization & Classification | Enforce the end user's authorization at each retrieval stage | 5.2.2 |
-| C5.3 Multi-Tenant Isolation | Isolate tenants in shared embedding and inference infrastructure | 5.3.1 |
-| C12.5 Training Data & Model Lifecycle Audit | Tag ingested documents with source, writer and time | 12.5.4 |
+|---------------|---------|------------------|
+| [C5.2 AI Resource Authorization & Classification](../aisvs/C5.2.md) | Apply caller authorization during retrieval and propagate classification to embeddings | 5.2.2, 5.2.7 |
+| [C5.3 Multi-Tenant Isolation](../aisvs/C5.3.md) | Isolate tenants in shared inference and embedding infrastructure | 5.3.1, 5.3.2 |
+| [C8.1 Access Controls on Memory & RAG Indices](../aisvs/C8.1.md) | Isolate vector namespaces, protect metadata and scope retrieval | 8.1.1, 8.1.2, 8.1.3 |
+| [C8.2 Embedding Sanitization & Validation](../aisvs/C8.2.md) | Mask sensitive fields and prevent poisoned content from entering trusted stores | 8.2.1, 8.2.2, 8.2.3, 8.2.4, 8.2.5 |
+| [C8.3 Memory Expiry & Revocation](../aisvs/C8.3.md) | Exclude expired or quarantined vectors from retrieval and support memory reset | 8.3.1, 8.3.2, 8.3.3 |
+| [C12.5 Training Data & Model Lifecycle Audit](../aisvs/C12.5.md) | Record source, writer and timestamp when ingesting documents | 12.5.4 |
 
 ## Related Frameworks
 

@@ -20,7 +20,7 @@ MASVS-NETWORK covers how the app secures traffic to remote endpoints — TLS con
 
 ## Controls
 
-- `MASVS-NETWORK-1` — secure TLS configuration and certificate validation
-- `MASVS-NETWORK-2` — certificate pinning where applicable
+- `MASVS-NETWORK-1` — The app secures all network traffic according to the current best practices.
+- `MASVS-NETWORK-2` — The app performs identity pinning for all remote endpoints under the developer's control.
 
-See individual control files for `when_to_use`, `threats`, `static_signals`, and `mastg_tests`.
+See the individual control files for the description and `mastg_tests`.

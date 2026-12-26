@@ -6,7 +6,7 @@ opencre_mappings:
   - cre_id: "180-488"
     cre_name: "Proper Configuration for all applications and frameworks"
   - cre_id: "462-245"
-    cre_name: "Remove unnecessary elements from external components"
+    cre_name: "Remove unnecessary elements from external components (e.g. features, documentation, configuration)"
   - cre_id: "623-347"
     cre_name: "Disallow shared high privileged accounts"
 when_to_use:
@@ -27,10 +27,12 @@ summary: "Security misconfiguration occurs when applications, frameworks, or inf
 
 ## OpenCRE Mappings
 
+OpenCRE links no requirement to CWE-16 itself. These three were chosen by topic.
+
 | CRE ID | CRE Name | Link |
 |--------|----------|------|
 | 180-488 | Proper Configuration for all applications and frameworks | [opencre.org/cre/180-488](https://www.opencre.org/cre/180-488) |
-| 462-245 | Remove unnecessary elements from external components | [opencre.org/cre/462-245](https://www.opencre.org/cre/462-245) |
+| 462-245 | Remove unnecessary elements from external components (e.g. features, documentation, configuration) | [opencre.org/cre/462-245](https://www.opencre.org/cre/462-245) |
 | 623-347 | Disallow shared high privileged accounts | [opencre.org/cre/623-347](https://www.opencre.org/cre/623-347) |
 
 ## What to Look For

@@ -27,7 +27,7 @@ summary: "OS command injection occurs when untrusted data is passed to system sh
 | CRE ID | CRE Name | Link |
 |--------|----------|------|
 | 857-718 | Protect against OS command injection attack | [opencre.org/cre/857-718](https://www.opencre.org/cre/857-718) |
-| 683-722 | Block direct file metadata execution from untrusted origin | [opencre.org/cre/683-722](https://www.opencre.org/cre/683-722) |
+| 683-722 | Block direct execution of file metadata from untrusted origin | [opencre.org/cre/683-722](https://www.opencre.org/cre/683-722) |
 
 ## What to Look For
 
