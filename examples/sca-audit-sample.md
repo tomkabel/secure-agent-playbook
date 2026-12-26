@@ -1,173 +1,112 @@
 # Security Assessment Report: SCA Audit Sample
 
-**Date**: 2026-03-22
+This sample is synthetic: the application, its files and its line numbers are invented. The package versions, advisory data and scanner results are those osv-scanner 2.8.0 returned on 2026-12-25 for a lockfile resolved from the three dependencies below. A later scan will differ.
+
+**Date**: 2026-12-25
 **Assessor**: Claude Code (agent-security-playbook)
-**Scope**: Node.js/Express web application — dependency audit of `package.json` and `package-lock.json`
+**Scope**: `acme-demo-api`, a Node.js/Express service with `express` 4.18.2, `jsonwebtoken` 8.5.1 and `lodash` 4.17.20 as direct dependencies: `package.json`, `package-lock.json` and the call sites under `src/`
 **Skills Used**: `sca-audit`
 
 ---
 
 ## Executive Summary
 
-Dependency audit of a Node.js/Express application identified 4 vulnerabilities across direct and transitive dependencies. One critical prototype pollution in `lodash` enables remote code execution. Two high-severity issues affect `jsonwebtoken` (JWT verification bypass) and `express` (open redirect). One medium-severity regular expression denial of service in `semver`. All findings have available patches.
+The lockfile holds 82 packages, 9 of them with published advisories. The two highest are rated HIGH: `body-parser` 1.20.1, where an unauthenticated request can stop the process or exhaust it, and `jsonwebtoken` 8.5.1, which accepts key types that do not match the algorithm. Upgrading the three direct dependencies cleared every advisory in a rescan of the lockfile.
 
 ## Findings Summary
 
 | # | Severity | Title | CWE | OpenCRE | OWASP Ref | Status |
 |---|----------|-------|-----|---------|-----------|--------|
-| 1 | CRITICAL | Prototype Pollution in lodash | CWE-1321 | [CRE-667-655](https://www.opencre.org/cre/667-655) | A06:2021 | Open |
-| 2 | HIGH | JWT Verification Bypass in jsonwebtoken | CWE-347 | [CRE-028-727](https://www.opencre.org/cre/028-727) | A02:2021 | Open |
-| 3 | HIGH | Open Redirect in express | CWE-601 | [CRE-475-608](https://www.opencre.org/cre/475-608) | A01:2021 | Open |
-| 4 | MEDIUM | ReDoS in semver | CWE-1333 | [CRE-764-507](https://www.opencre.org/cre/764-507) | A06:2021 | Open |
+| F-01 | HIGH | Denial of service in body-parser 1.20.1 | CWE-405, CWE-248 | [660-052](https://www.opencre.org/cre/660-052) | A06:2021 | Open |
+| F-02 | HIGH | Weak key type checks in jsonwebtoken 8.5.1 | CWE-327 | [742-431](https://www.opencre.org/cre/742-431) | A06:2021 | Open |
+| F-03 | MEDIUM | Open redirect and XSS in express 4.18.2 | CWE-601, CWE-79 | [232-217](https://www.opencre.org/cre/232-217) | A06:2021 | Open |
+| F-04 | MEDIUM | Denial of service in qs 6.11.0 | CWE-20, CWE-248 | | A06:2021 | Open |
+| F-05 | LOW | Code injection and other flaws in lodash 4.17.20, not reachable | CWE-94 | [422-005](https://www.opencre.org/cre/422-005) | A06:2021 | Open |
+| F-06 | LOW | ReDoS in path-to-regexp 0.1.7, not reachable | CWE-1333 | | A06:2021 | Open |
+| F-07 | LOW | Cookie field injection in cookie 0.5.0, not reachable | CWE-74 | | A06:2021 | Open |
+| F-08 | LOW | XSS in send 0.18.0, not reachable | CWE-79 | | A06:2021 | Open |
+| F-09 | LOW | XSS in serve-static 1.15.0, not reachable | CWE-79 | | A06:2021 | Open |
 
 ## Findings Detail
 
-### [CRITICAL] Prototype Pollution in lodash
+### [HIGH] Denial of service in body-parser 1.20.1
 
-- **ID**: NDC-2026-001
-- **CWE**: [CWE-1321](https://cwe.mitre.org/data/definitions/1321.html)
-- **CVE**: CVE-2020-28500, CVE-2021-23337
-- **OpenCRE**: [CRE-667-655](https://www.opencre.org/cre/667-655) — Object Integrity
-- **OWASP Ref**: A06:2021 Vulnerable and Outdated Components
-- **Location**: `package-lock.json` (lodash@4.17.20)
-- **Impact**: Attacker can modify `Object.prototype` via `_.set()`, `_.setWith()`, or `_.zipObjectDeep()`, leading to property injection across the application. In an Express context, this can escalate to remote code execution via polluted properties consumed by template engines or ORM query builders.
-- **Evidence**:
-  ```
-  $ osv-scanner --lockfile package-lock.json
-
-  lodash@4.17.20
-    GHSA-35jh-r3h4-6jhm (CVE-2020-28500) — Prototype Pollution
-    GHSA-29mw-wpgm-hmr9 (CVE-2021-23337) — Command Injection via template
-    Fixed in: 4.17.21
-    EPSS: 0.0147 (97th percentile)
-  ```
-- **Remediation**:
-  ```bash
-  npm install lodash@4.17.21
-  ```
-  If lodash is a transitive dependency, use npm overrides:
-  ```json
-  {
-    "overrides": {
-      "lodash": "4.17.21"
-    }
-  }
-  ```
+- **ID**: F-01
+- **CWE**: CWE-405, CWE-248
+- **CVE**: CVE-2024-45590, CVE-2026-111181, CVE-2026-12590
+- **OpenCRE**: [660-052](https://www.opencre.org/cre/660-052) — Validate max input/file sizes
+- **OWASP Ref**: Top 10 A06:2021
+- **Location**: package-lock.json:35
+- **Impact**: An unauthenticated client can end the process with one compressed request that has trailing bytes, or exhaust it with crafted URL-encoded bodies.
+- **Evidence**: osv-scanner: `body-parser 1.20.1`, GHSA-27r3-jxmh-p828 (fixed in 1.20.9), GHSA-qwcr-r2fm-qrc7 (fixed in 1.20.3), GHSA-v422-hmwv-36x6 (LOW, fixed in 1.20.6). `src/app.js:11` mounts `express.json()` and `src/app.js:12` mounts `express.urlencoded({ extended: true })` for every route: reachable.
+- **Remediation**: `body-parser` comes from `express`, which pins 1.20.1. Upgrade the parent: `npm install express@^4.22.3` resolves `body-parser` 1.20.9.
+- **Checked against**: No `inflate: false` on either parser (src/app.js:11-12); no `overrides` entry in package.json.
 - **Confidence**: HIGH
 
 ---
 
-### [HIGH] JWT Verification Bypass in jsonwebtoken
+### [HIGH] Weak key type checks in jsonwebtoken 8.5.1
 
-- **ID**: NDC-2026-002
-- **CWE**: [CWE-347](https://cwe.mitre.org/data/definitions/347.html)
-- **CVE**: CVE-2022-23529
-- **OpenCRE**: [CRE-028-727](https://www.opencre.org/cre/028-727) — Cryptographic Verification
-- **OWASP Ref**: A02:2021 Cryptographic Failures
-- **Location**: `package-lock.json` (jsonwebtoken@8.5.1)
-- **Impact**: Attacker can craft a malicious JWT that bypasses signature verification when the `secretOrPublicKey` parameter is manipulated. This allows forging authenticated sessions and escalating privileges.
-- **Evidence**:
-  ```
-  $ osv-scanner --lockfile package-lock.json
-
-  jsonwebtoken@8.5.1
-    GHSA-27h2-hvpr-p74q (CVE-2022-23529) — Insecure key handling
-    Fixed in: 9.0.0
-    EPSS: 0.0058 (89th percentile)
-  ```
-- **Remediation**:
-  ```bash
-  npm install jsonwebtoken@9.0.0
-  ```
-  Note: v9 has breaking changes. Review the [migration guide](https://github.com/auth0/node-jsonwebtoken/wiki/Migration-Notes:-v8-to-v9) before upgrading.
-- **Confidence**: HIGH
+- **ID**: F-02
+- **CWE**: CWE-327
+- **CVE**: CVE-2022-23539, CVE-2022-23540, CVE-2022-23541
+- **OpenCRE**: [742-431](https://www.opencre.org/cre/742-431) — Use approved cryptographic algorithms
+- **OWASP Ref**: Top 10 A06:2021, ASVS v5.0.0-9.1.2
+- **Location**: package-lock.json:453
+- **Impact**: If the verification key is of a legacy or mismatched type, such as a DSA key used with RS256, tokens are accepted with weaker signature protection than intended.
+- **Evidence**: osv-scanner: `jsonwebtoken 8.5.1`, GHSA-8cf7-32gw-wr33 (HIGH), GHSA-hjrf-2m68-5959 and GHSA-qwph-4952-7xr6 (MODERATE), all fixed in 9.0.0. `src/auth/verify.js:7` calls `jwt.verify(token, process.env.JWT_KEY)` without an `algorithms` option: reachable. The type of `JWT_KEY` is set at deployment and is not in the repository, so the advisory rating is kept.
+- **Remediation**: `npm install jsonwebtoken@^9.0.3`, and pass the expected algorithm: `jwt.verify(token, key, { algorithms: ["RS256"] })`. Version 9 rejects key types that do not match the algorithm, so test token verification with the deployed key.
+- **Checked against**: No `algorithms` option and no key type check in src/auth/.
+- **Confidence**: MEDIUM
 
 ---
 
-### [HIGH] Open Redirect in express
+### Medium and low findings
 
-- **ID**: NDC-2026-003
-- **CWE**: [CWE-601](https://cwe.mitre.org/data/definitions/601.html)
-- **CVE**: CVE-2024-29041
-- **OpenCRE**: [CRE-475-608](https://www.opencre.org/cre/475-608) — Redirect Validation
-- **OWASP Ref**: A01:2021 Broken Access Control
-- **Location**: `package-lock.json` (express@4.18.2)
-- **Impact**: Attacker can craft URLs that cause `res.redirect()` to send users to an attacker-controlled domain, enabling phishing attacks. Exploitable when the redirect target comes from user input.
-- **Evidence**:
-  ```
-  $ osv-scanner --lockfile package-lock.json
+| ID | Package | Version | CVE | Severity | Fixed In | Reachability (reachable / not reachable / unknown) |
+|----|---------|---------|-----|----------|----------|-----------------------------------------------------|
+| F-03 | express | 4.18.2 | CVE-2024-29041, CVE-2024-43796 | MEDIUM | 4.20.0 | reachable: `src/routes/login.js:18` calls `res.redirect(req.query.next)` |
+| F-04 | qs | 6.11.0 | CVE-2025-15284, CVE-2026-2391, CVE-2026-82417, CVE-2026-110816 | MEDIUM | 6.16.1 | unknown: `express` and `body-parser` use it to parse input; affected functions not traced |
+| F-05 | lodash | 4.17.20 | CVE-2020-28500, CVE-2021-23337, CVE-2025-13465, CVE-2026-4800 | LOW (advisory: HIGH) | 4.18.0 | not reachable: `src/config/load.js:3` imports `merge` only; no `template`, `unset`, `omit`, `pullAt`, `trim` or `toNumber` call in `src/`, and no installed package depends on `lodash` |
+| F-06 | path-to-regexp | 0.1.7 | CVE-2024-45296, CVE-2024-52798, CVE-2026-4867 | LOW (advisory: HIGH) | 0.1.13 | not reachable: no route in `src/routes/` has two parameters in one path segment |
+| F-07 | cookie | 0.5.0 | CVE-2024-47764 | LOW | 0.7.0 | not reachable: no `res.cookie` or `cookie.serialize` call in `src/` |
+| F-08 | send | 0.18.0 | CVE-2024-43799 | LOW | 0.19.0 | not reachable: no `res.sendFile` or `res.download` call in `src/` |
+| F-09 | serve-static | 1.15.0 | CVE-2024-43800 | LOW | 1.16.0 | not reachable: `express.static` is not mounted |
 
-  express@4.18.2
-    GHSA-rv95-896h-c2vc (CVE-2024-29041) — Open Redirect
-    Fixed in: 4.19.2
-    EPSS: 0.0012 (62nd percentile)
-  ```
-- **Remediation**:
-  ```bash
-  npm install express@4.19.2
-  ```
-- **Confidence**: HIGH
+## Coverage
 
----
+Status values: `Finding`, `No finding`, `N/A`, `Not tested`.
 
-### [MEDIUM] ReDoS in semver
+| File or component | Checks | Status | Reason if N/A or not tested |
+|-------------------|--------|--------|-----------------------------|
+| package.json, package-lock.json | Known vulnerabilities and malicious releases (osv-scanner) | Finding | |
+| package.json | Version range without a lockfile | No finding | |
+| Direct dependencies | Typosquat by name | No finding | |
+| Direct dependencies | Deprecation and archived source | Not tested | Registry and repository pages were not queried |
+| Direct dependencies | License | N/A | No allowed license list was given |
 
-- **ID**: NDC-2026-004
-- **CWE**: [CWE-1333](https://cwe.mitre.org/data/definitions/1333.html)
-- **CVE**: CVE-2022-25883
-- **OpenCRE**: [CRE-764-507](https://www.opencre.org/cre/764-507) — Input Validation
-- **OWASP Ref**: A06:2021 Vulnerable and Outdated Components
-- **Location**: `package-lock.json` (semver@6.3.0, transitive via `npm`)
-- **Impact**: Attacker can supply a crafted version string that causes catastrophic backtracking in the semver regex, consuming excessive CPU. Impact is limited to denial of service if user-supplied version strings reach `semver.valid()` or `semver.satisfies()`.
-- **Evidence**:
-  ```
-  $ osv-scanner --lockfile package-lock.json
+## Not Checked
 
-  semver@6.3.0
-    GHSA-c2qf-rxjj-qqgw (CVE-2022-25883) — ReDoS
-    Fixed in: 6.3.1
-    EPSS: 0.0008 (48th percentile)
-
-  Reachability: semver is a transitive dependency via npm — not directly
-  called in application code. Exploitability requires user-controlled input
-  reaching semver parsing functions.
-  ```
-- **Remediation**:
-  ```bash
-  npm install semver@6.3.1
-  ```
-  Or via overrides for transitive dependency:
-  ```json
-  {
-    "overrides": {
-      "semver": "6.3.1"
-    }
-  }
-  ```
-- **Confidence**: MEDIUM (transitive dependency — reachability not confirmed)
-
----
-
-## Out of Scope
-
-- Runtime dependency analysis (only static lockfile scanning performed)
-- License compliance review
-- Dependency health assessment (maintainer activity, typosquatting)
-- Container image scanning
+- Deprecation and archived source repositories of the dependencies.
+- Function-level reachability of the `qs` advisories.
+- The running service: no request was sent to it.
+- The container image and operating system packages.
 
 ## Standards Coverage
 
+Filled from the CRE links of the findings; a blank cell means no mapping was confirmed. OpenCRE links ASVS 4.0 requirement numbers, so the ASVS column holds the 5.0 requirement chosen from the bundled data.
+
 | CRE ID | Requirement | CWE | ASVS | WSTG | NIST 800-53 | Findings |
 |--------|-------------|-----|------|------|-------------|----------|
-| [CRE-667-655](https://www.opencre.org/cre/667-655) | Object Integrity | CWE-1321 | V1.14 | — | SI-10 | #1 |
-| [CRE-028-727](https://www.opencre.org/cre/028-727) | Cryptographic Verification | CWE-347 | V6.2 | WSTG-CRYP-01 | SC-13 | #2 |
-| [CRE-475-608](https://www.opencre.org/cre/475-608) | Redirect Validation | CWE-601 | V5.1 | WSTG-CLNT-04 | — | #3 |
-| [CRE-764-507](https://www.opencre.org/cre/764-507) | Input Validation | CWE-1333 | V5.5 | — | SI-10 | #4 |
+| [660-052](https://www.opencre.org/cre/660-052) | Validate max input/file sizes | CWE-405 | | WSTG-BUSL-09 | | F-01 |
+| [742-431](https://www.opencre.org/cre/742-431) | Use approved cryptographic algorithms | CWE-327 | v5.0.0-9.1.2 | WSTG-CRYP-04 | | F-02 |
+| [232-217](https://www.opencre.org/cre/232-217) | Whitelist redirected/forwarded URLs | CWE-601 | v5.0.0-3.7.2 | WSTG-CLNT-04 | | F-03 |
+| [422-005](https://www.opencre.org/cre/422-005) | Sanitize/sandbox user input where template-injection is a threat | CWE-94 | v5.0.0-1.3.7 | WSTG-INPV-18 | | F-05 |
 
 ## Recommendations
 
-1. **Immediate**: Upgrade `lodash` to 4.17.21 — critical severity, patch available, no breaking changes
-2. **High priority**: Upgrade `express` to 4.19.2 — patch release, no breaking changes
-3. **Plan migration**: Upgrade `jsonwebtoken` to 9.0.0 — breaking changes require migration work, but current version has auth bypass
-4. **Low effort**: Override `semver` to 6.3.1 — transitive dependency, low exploitability but trivial fix
-5. **Process**: Enable `npm audit` in CI pipeline to catch new vulnerabilities before deployment
+1. Upgrade the three direct dependencies: `npm install express@^4.22.3 jsonwebtoken@^9.0.3 lodash@^4.18.1`. `jsonwebtoken` 9 is a major upgrade; test token verification.
+2. Validate the `next` parameter at `src/routes/login.js:18` against a list of local paths.
+3. Run `osv-scanner scan source --lockfile=package-lock.json` in CI.
+
+Rescan after step 1: osv-scanner reported no issues for the new lockfile (`body-parser` 1.20.9, `cookie` 0.7.2, `path-to-regexp` 0.1.13, `qs` 6.16.3, `send` 0.19.2, `serve-static` 1.16.3).

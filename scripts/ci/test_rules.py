@@ -1,0 +1,166 @@
+"""One passing and one failing fixture for every rule in rules.py."""
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rules  # noqa: E402
+
+CODE = "plugins/code-security-skills"
+AI = "plugins/ai-security-skills"
+SKILL = f"{CODE}/skills/demo/SKILL.md"
+PLAY = f"{CODE}/plays/demo.md"
+AGENT = f"{CODE}/agents/lead.md"
+
+GROUND = "## Ground rules\n\n" + "".join(f"- **{n}**: x\n" for n in rules.REVIEW_LABELS)
+SKILL_TEXT = f"""---
+name: demo
+description: Use when reviewing a demo.
+license: CC-BY-4.0
+---
+
+# Demo
+
+Read [plays/demo.md](../../plays/demo.md) first.
+
+{GROUND}
+## Steps
+
+Cite V1.1, V1.1.1, v5.0.0-1.1.1 and V1 (Encoding and Sanitization). See [steps](#steps).
+"""
+BASE = {
+    SKILL: SKILL_TEXT,
+    PLAY: "# Play\n\nReport with [template](../templates/finding.md).\n",
+    AGENT: ("---\nname: lead\ndescription: d\ntools: Read, Agent\nmodel: sonnet\n"
+            "skills: demo\n---\n\nDispatch specialist agents. "
+            "Use `${CLAUDE_PLUGIN_ROOT}/templates/finding.md`.\n"),
+    f"{CODE}/templates/finding.md": "# Finding\n",
+    f"{AI}/templates/finding.md": "# Finding\n",
+    f"{CODE}/data/asvs/V1.1.md": ("# V1 Encoding and Sanitization\n\n# V1.1 Architecture\n\n"
+                                  "| **1.1.1** | Verify. | 1 |\n"),
+    f"{CODE}/data/asvs/README.md": "| V1 | Encoding and Sanitization | V1.1 |\n",
+    "data/aisvs/C1.1.md": "| **1.1.1** | Verify. | 1 |\n",
+    f"{AI}/data/aisvs/C1.1.md": "| **1.1.1** | Verify. | 1 |\n",
+}
+
+
+class RuleTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        for path, text in BASE.items():
+            self.write(path, text)
+
+    def write(self, path, text):
+        (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / path).write_text(text, encoding="utf-8")
+
+    def replace(self, path, old, new):
+        text = (self.root / path).read_text(encoding="utf-8")
+        self.assertIn(old, text)
+        self.write(path, text.replace(old, new))
+
+    def assert_passes(self, name):
+        self.assertEqual(rules.check(self.root, only={name}), [])
+
+    def assert_fails(self, name, path, fragment):
+        found = rules.check(self.root, only={name})
+        self.assertTrue(any(f[1] == path and fragment in f[3] for f in found), found)
+
+    def test_r1_allowed_tools(self):
+        self.replace(SKILL, "license:", "allowed-tools: Read, Grep\nlicense:")
+        self.assert_passes("R1")
+        self.replace(SKILL, "Read, Grep", "Read, Bash(git:*)")
+        self.assert_fails("R1", SKILL, "Bash")
+
+    def test_r2_frontmatter(self):
+        self.assert_passes("R2")
+        self.replace(SKILL, "Use when reviewing a demo.", "Reviews a demo.")
+        self.replace(SKILL, "name: demo", "name: other")
+        self.replace(SKILL, "CC-BY-4.0", "MIT")
+        for fragment in ("when to use", "folder name", "license"):
+            self.assert_fails("R2", SKILL, fragment)
+
+    def test_r3_citations(self):
+        self.assert_passes("R3")
+        self.write(f"{CODE}/plays/orphan.md", "# Orphan\n")
+        self.assert_fails("R3", f"{CODE}/plays/orphan.md", "no SKILL.md")
+        self.replace(SKILL, "Read [plays/demo.md](../../plays/demo.md) first.", "")
+        self.assert_fails("R3", SKILL, "does not cite its play")
+
+    def test_r4_references(self):
+        self.write(f"{CODE}/skills/demo/references/index.md", "[one](../../../data/asvs/V1.1.md)\n")
+        self.replace(SKILL, "## Steps\n", "## Steps\n\nSee `references/index.md`.\n"
+                     "```\n[not a link](../../../../nowhere.md)\n```\n")
+        self.replace(SKILL, "## Steps\n", "## Steps\n\n[play](../../plays/demo.md#play)\n")
+        self.assert_passes("R4")
+        for text, fragment in (
+            ("[x](../../plays/gone.md)", "does not exist"),
+            ("`data/opencre/CWE-XXX.md`", "does not exist"),
+            ("See templates/gone.md for it.", "does not exist"),
+            ("[x](../../../../data/aisvs/C1.1.md)", "outside the plugin"),
+            ("[x](#no-such-heading)", "no heading"),
+            ("[x](../../plays/demo.md#no-such-heading)", "no heading"),
+        ):
+            with self.subTest(text):
+                self.write(SKILL, SKILL_TEXT + text + "\n")
+                self.assert_fails("R4", SKILL, fragment)
+        self.write(AGENT, "`${CLAUDE_PLUGIN_ROOT}/data/gone/`\n")
+        self.assert_fails("R4", AGENT, "does not exist")
+
+    def test_r5_symlinks(self):
+        os.symlink("../templates", self.root / CODE / "plays" / "inside")
+        self.assert_passes("R5")
+        os.symlink("../../../data", self.root / CODE / "plays" / "outside")
+        self.assert_fails("R5", f"{CODE}/plays/outside", "leaves its plugin")
+
+    def test_r6_asvs(self):
+        self.assert_passes("R6")
+        self.write(PLAY, "V1.9\nv5.0.0-1.1.7\nV1: Injection\n")
+        for fragment in ("V1.9", "v5.0.0-1.1.7", "chapter name"):
+            self.assert_fails("R6", PLAY, fragment)
+        self.replace(f"{CODE}/data/asvs/README.md", "Encoding and Sanitization", "Encoding")
+        self.assert_fails("R6", f"{CODE}/data/asvs/README.md", "data heading")
+
+    def test_r7_aisvs(self):
+        self.write(f"{AI}/plays/a.md", "C1.1, C1.1.1 and v1.01-C1.1.1\n")
+        self.assert_passes("R7")
+        self.write(f"{AI}/plays/a.md", "v1.01-C1.1.9\n")
+        self.assert_fails("R7", f"{AI}/plays/a.md", "not in the bundled AISVS")
+        self.write(f"{AI}/data/aisvs/C1.1.md", "changed\n")
+        self.assert_fails("R7", f"{AI}/data/aisvs/C1.1.md", "differs")
+
+    def test_r8_ground_rules(self):
+        self.assert_passes("R8")
+        self.replace(SKILL, "**Disprove**", "Disprove")
+        self.assert_fails("R8", SKILL, "Disprove")
+        writer = f"{CODE}/skills/security-guidance/SKILL.md"
+        self.write(writer, "## Ground rules\n\n"
+                   + "".join(f"- **{n}**: x\n" for n in rules.WRITING_LABELS))
+        self.assertFalse([f for f in rules.check(self.root, only={"R8"}) if f[1] == writer])
+
+    def test_r9_templates(self):
+        self.assert_passes("R9")
+        self.write(f"{AI}/templates/finding.md", "# Other\n")
+        self.assertTrue(rules.check(self.root, only={"R9"}))
+
+    def test_r10_agents(self):
+        self.assert_passes("R10")
+        self.replace(AGENT, "Read, Agent", "Read")
+        self.replace(AGENT, "skills: demo", "skills: missing")
+        self.replace(AGENT, "model: sonnet\n", "")
+        for fragment in ("lacks Agent", "skill missing", "lacks model"):
+            self.assert_fails("R10", AGENT, fragment)
+
+    def test_r11_stubs(self):
+        self.write(f"{CODE}/data/mastg/t.md", "// TODO upstream\n")
+        self.assert_passes("R11")
+        self.write(PLAY, "Status: Stub\n")
+        self.assert_fails("R11", PLAY, "stub")
+
+
+if __name__ == "__main__":
+    unittest.main()

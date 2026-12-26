@@ -1,0 +1,135 @@
+"""Tests for package.py on a small throwaway repository."""
+import contextlib
+import io
+import os
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import package  # noqa: E402
+
+PLUGIN = "plugins/demo-plugin"
+SKILL = f"{PLUGIN}/skills/demo/SKILL.md"
+PLAY = f"{PLUGIN}/plays/demo.md"
+FILES = {
+    "LICENSE.md": "license\n",
+    "THIRD_PARTY_NOTICES.md": "notices\n",
+    f"{PLUGIN}/CLAUDE.md": "not shipped\n",
+    SKILL: ("[play](../../plays/demo.md) and `references/index.md`; files are under "
+            "`../../data/`. [ref](../../references/linked.md)\n"),
+    f"{PLUGIN}/skills/demo/references/index.md": "[one](../../../data/asvs/V1.1.md)\n",
+    PLAY: ("# Procedure\n\n[other](other.md) [shared](../references/shared.md) "
+           "[skill](../skills/demo/SKILL.md)\n"),
+    f"{PLUGIN}/plays/other.md": "[template](../templates/finding.md) `data/mastg/`\n",
+    f"{PLUGIN}/plays/unused.md": "unused\n",
+    f"{PLUGIN}/references/shared.md": "`data/masvs/MASVS-<GROUP>.md`\n",
+    f"{PLUGIN}/references/linked.md": "[back](../plays/demo.md#procedure)\n",
+    f"{PLUGIN}/templates/finding.md": "finding\n",
+    f"{PLUGIN}/data/asvs/V1.1.md": "section\n",
+    f"{PLUGIN}/data/asvs/README.md": "not cited\n",
+    f"{PLUGIN}/data/masvs/MASVS-A.md": "MASTG-TEST-0001\n",
+    f"{PLUGIN}/data/mastg/MASTG-TEST-0001.md": (
+        "---\nupstream_path: tests/android/x/MASTG-TEST-0001.md\nupstream_tag: v1\n---\n"
+        "[doc](../../../Document/a.md#b)\n"),
+    f"{PLUGIN}/data/mastg/MASTG-TEST-0002.md": "unlisted\n",
+}
+
+
+class PackageTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        for path, text in FILES.items():
+            self.write(path, text)
+
+    def write(self, path, text):
+        (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / path).write_text(text, encoding="utf-8")
+
+    def run_package(self, kind="skills"):
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            status = package.main([kind], root=self.root)
+        return status, err.getvalue()
+
+    def read_zip(self, path):
+        with zipfile.ZipFile(self.root / "dist" / path) as archive:
+            return {n: archive.read(n).decode() for n in archive.namelist()}
+
+    def test_follows_references_and_rewrites_links(self):
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertEqual(sorted(n.removeprefix("demo/") for n in files), [
+            "LICENSE.md", "SKILL.md", "data/asvs/V1.1.md", "data/mastg/MASTG-TEST-0001.md",
+            "data/masvs/MASVS-A.md", "plays/demo.md", "plays/other.md", "references/index.md",
+            "references/linked.md", "references/shared.md",
+            "templates/finding.md"])
+        self.assertEqual(files["demo/SKILL.md"],
+                         "[play](plays/demo.md) and `references/index.md`; files are under "
+                         "`data/`. [ref](references/linked.md)\n")
+        self.assertEqual(files["demo/references/linked.md"], "[back](../plays/demo.md#procedure)\n")
+        self.assertEqual(files["demo/references/index.md"], "[one](../data/asvs/V1.1.md)\n")
+        self.assertIn("[skill](../SKILL.md)", files["demo/plays/demo.md"])
+        self.assertIn("(https://github.com/OWASP/mastg/blob/v1/Document/a.md#b)",
+                      files["demo/data/mastg/MASTG-TEST-0001.md"])
+        self.assertEqual(files["demo/LICENSE.md"], "license\n\nnotices\n")
+
+    def test_same_content_gives_same_bytes(self):
+        self.run_package()
+        first = (self.root / "dist/skills/demo.zip").read_bytes()
+        os.utime(self.root / PLAY, (0, 2_000_000_000))
+        self.run_package()
+        self.assertEqual((self.root / "dist/skills/demo.zip").read_bytes(), first)
+
+    def assert_fails(self, fragment):
+        status, errors = self.run_package()
+        self.assertEqual(status, 1)
+        self.assertIn(fragment, errors)
+
+    def test_fails_on_missing_dataset_cited_by_a_play(self):
+        self.write(PLAY, "`data/opencre/CWE-XXX.md`\n")
+        self.assert_fails("data/opencre")
+
+    def test_fails_on_missing_file(self):
+        self.write(PLAY, "[x](gone.md)\n")
+        self.assert_fails("gone.md")
+
+    def test_fails_on_file_that_leaves_the_plugin(self):
+        self.write("outside.md", "secret\n")
+        for folder in ("templates", "data/asvs", "plays", "references"):
+            link = self.root / PLUGIN / folder / "link.md"
+            os.symlink(self.root / "outside.md", link)
+            with self.subTest(folder):
+                self.assert_fails("resolves outside")
+                self.assertEqual(self.run_package("plugins")[0], 1)
+            link.unlink()
+
+    def test_fails_on_link_that_does_not_resolve_in_the_zip(self):
+        self.write(f"{PLUGIN}/data/asvs/V1.1.md", "[x](gone.md)\n")
+        self.assert_fails("do not resolve")
+
+    def test_fails_on_missing_heading_in_packaged_markdown(self):
+        self.write(f"{PLUGIN}/references/linked.md",
+                   "[back](../plays/demo.md#missing-heading)\n")
+        self.assert_fails("demo.md#missing-heading")
+
+    def test_fails_over_the_file_limit(self):
+        for number in range(package.LIMIT):
+            self.write(f"{PLUGIN}/data/asvs/V9.{number}.md", "x\n")
+        self.assert_fails("upload limit")
+
+    def test_plugin_zip_has_the_plugin_as_root_and_the_licenses(self):
+        self.assertEqual(self.run_package("plugins"), (0, ""))
+        files = self.read_zip("plugins/demo-plugin.zip")
+        self.assertIn("skills/demo/SKILL.md", files)
+        self.assertIn("LICENSE.md", files)
+        self.assertIn("THIRD_PARTY_NOTICES.md", files)
+        self.assertNotIn("CLAUDE.md", files)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -8,7 +8,7 @@
   "plugins": [
     {
       "name": "code-security-skills",
-      "description": "Code and infrastructure security analysis skills — security engineering, code review, SCA audit, secrets scanning, API security review, web application security review, and IaC security review.",
+      "description": "Code and infrastructure security analysis skills — security engineering, code review, SCA audit, secrets scanning, API security review, web application security review, mobile (Android/iOS) MASVS review, and IaC security review.",
       "source": "./plugins/code-security-skills/"
     },
     {

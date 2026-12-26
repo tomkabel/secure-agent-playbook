@@ -18,19 +18,19 @@ An open-source security playbook for AI agents. Structured, OWASP-grounded proce
 
 ## Why Use This?
 
-Without a playbook, asking an AI agent to "review my code for security" gives you a surface-level checklist. With these plays, the agent follows a structured OWASP-grounded procedure — systematically testing every vulnerability class, producing findings with CWE mappings, OpenCRE cross-references, evidence snippets, and specific remediation code.
+A play gives the agent a fixed procedure for one task: what to look at, what counts as a finding, what evidence to record and how to report it. The review skills report findings with severity, CWE, evidence, remediation and confidence. `securability-engineering`, `prd-securability-enhancement` and `security-guidance` produce code, requirements or guidance instead.
 
-- **Consistent methodology** — Every assessment follows a documented procedure, not ad-hoc prompting. Results are reproducible across runs and reviewers.
-- **Structured, actionable output** — Findings include severity, CWE, evidence, and remediation steps with code examples. No vague warnings.
-- **Cross-standard traceability** — Findings link to CWE, ASVS, WSTG, and NIST 800-53 via [OpenCRE](https://www.opencre.org) for compliance mapping.
-- **18 security skills** — From dependency CVE scanning to prompt injection testing to multi-agent threat modeling. Install as a Claude Code plugin or use standalone.
-- **Works beyond Claude Code** — Skills are Claude Code plugins; plays are standalone procedures any AI agent can follow.
+- **Fixed procedure and report format**: results still vary between runs and models, so review them before you act. [`evals/`](evals/README.md) holds two small evals (does the right skill load, are labelled flaws reported); they are not evidence of how well the plugins find flaws.
+- **Evidence-based output**: the [finding template](plugins/code-security-skills/templates/finding.md) asks for a location, evidence, the controls searched for and a confidence level.
+- **Cross-standard references**: the finding template asks for an OpenCRE link, looked up through the [OpenCRE](https://www.opencre.org) API by CWE, and for ASVS, MASVS or LLM Top 10 IDs where they apply.
+- **18 security skills**: from dependency CVE scanning to prompt injection testing to multi-agent threat modeling.
+- **Plain Markdown plays**: skills and agents are packaged for Claude Code. Another agent can read the plays from a clone; this repository does not test that.
 
 ## What This Is
 
 This is not a framework or a library. There is no code to import.
 
-Each **play** is a step-by-step security procedure with checklists, decision criteria, and output templates. An AI agent follows the procedure to produce consistent, evidence-based findings. Think of it like a SOC analyst's playbook — but written for AI agents to execute.
+Each **play** is a step-by-step security procedure with checks, decision criteria and an output format, written for an AI agent to execute.
 
 ## Quick Start
 
@@ -56,15 +56,24 @@ Each **play** is a step-by-step security procedure with checklists, decision cri
 "Test this chatbot for prompt injection"
 ```
 
-Claude will automatically activate the relevant skill based on context. See [Skills Catalog](#skills-catalog) for all available skills and [Example Output](#example-output) for what the results look like.
+Claude chooses a skill from its description and does not always load one. To make sure, call it by name, for example `/code-security-skills:sca-audit`. See [Skills Catalog](#skills-catalog) for all available skills and [Example Output](#example-output) for what the results look like.
+
+### What these skills run
+
+- **Local tools**, when they are installed and you allow the command: osv-scanner, npm audit, pip-audit, govulncheck, trivy, gitleaks, trufflehog, Semgrep or Opengrep, Checkov, cfn-lint, ZAP, garak and Giskard. Some plays install a tool into a virtual environment.
+- **Network**: dependency scanners query advisory services and registries (OSV.dev, deps.dev, the npm registry, PyPI, vuln.go.dev, the trivy database), Semgrep registry rulesets are downloaded from semgrep.dev, and OpenCRE lookups go to opencre.org. Prompt injection probes send traffic to the system under test and, with some tools, to a model provider; the plays ask for your authorization first.
+- **Untrusted repositories**: keep the default permission mode, so that each command asks for approval, or work in a sandbox.
+- **Version pinning**: to stay on one release, add the marketplace with a tag from the releases page: `/plugin marketplace add OWASP/secure-agent-playbook#<tag>`.
 
 **Organization plugin** — For Claude organization admins installing via [Organization Plugins](https://claude.ai/admin-settings/plugins):
 
 1. Go to the [latest release](https://github.com/OWASP/secure-agent-playbook/releases/latest)
-2. Download `secure-agent-playbook.zip` from the release assets
-3. Upload the zip at **Organization settings > Plugins > Add plugin**
+2. Download `code-security-skills.zip` and `ai-security-skills.zip` from the release assets
+3. Upload each zip at **Organization settings > Plugins > Add plugin**
 
-> **Note:** Do not use GitHub's "Download ZIP" button — it nests files in a subdirectory that the plugin validator rejects. Always use the release asset zip.
+If the release still lists only `secure-agent-playbook.zip` as its plugin archive, build the separate archives from a current checkout with `scripts/package_plugins.sh` and upload them from `dist/plugins/`.
+
+> **Note:** Use the release asset zips, not GitHub's "Download ZIP" button. That archive holds the whole repository inside one top-level folder, so neither plugin is at its root; `claude plugin validate` on the extracted outer folder reports that it has no manifest.
 
 **Organization skills** — For Claude organization admins uploading individual skills at [Organization settings > Skills](https://claude.ai/admin-settings/skills):
 
@@ -72,11 +81,11 @@ Claude will automatically activate the relevant skill based on context. See [Ski
 2. Download the zip for each skill you want (e.g. `web-security-review.zip`)
 3. Upload it at **Organization settings > Skills > Upload a skill**
 
-> **Note:** The skills upload rejects zips with more than 200 files, so the full `secure-agent-playbook.zip` cannot be uploaded there — use the per-skill zips. To build them from a clone, run `scripts/package_skills.sh` and upload from `dist/skills/`.
+> **Note:** The skills upload rejects zips with more than 200 files, so a full plugin zip cannot be uploaded there — use the per-skill zips. To build them from a clone, run `scripts/package_skills.sh` and upload from `dist/skills/`.
 
 **Local development** — To test from a local clone instead of GitHub:
 ```
-/plugin marketplace add /path/to/agent-security-playbook
+/plugin marketplace add /path/to/secure-agent-playbook
 /plugin install code-security-skills@agent-security-playbook
 /plugin install ai-security-skills@agent-security-playbook
 ```
@@ -99,11 +108,11 @@ Reference plays directly as procedures for any AI agent or manual use:
 | `api-security-review` | API review against OWASP API Top 10 (2023) | "Review this API for security" | API Top 10 |
 | `web-security-review` | Web app review against OWASP Top 10 (2021) | "Review this web app for OWASP Top 10" | Top 10 |
 | `mobile-code-review` | Native Android/iOS source review against OWASP MASVS v2.1.0 | "Review this mobile app for security" | MASVS v2.1.0 |
-| `iac-security-review` | IaC security (Terraform, K8s, CloudFormation) | "Review this Terraform for security" | CIS Benchmarks |
+| `iac-security-review` | IaC security (Terraform, K8s, CloudFormation) | "Review this Terraform for security" | Top 10 A05:2021 |
 | `securability-engineering` | Generate inherently securable code (FIASSE v1.0.4) | "Generate secure code for..." | FIASSE v1.0.4 |
 | `securability-engineering-review` | Assess code securability (0-10 SSEM scoring) | "Assess the securability of this code" | FIASSE v1.0.4/SSEM |
 | `prd-securability-enhancement` | Harden PRDs/specs with ASVS coverage and FIASSE SSEM requirements before code is written | "Harden this PRD" / "Map features to ASVS" | ASVS, FIASSE v1.0.4 |
-| `security-guidance` | Auto-triggered ASVS guidance for security-sensitive code | *(auto-triggered)* | ASVS 5.0 |
+| `security-guidance` | ASVS requirements for a security feature you are implementing | "Which requirements apply to this login form?" | ASVS 5.0 |
 
 ### AI & Agent Security (`ai-security-skills`)
 
@@ -115,7 +124,7 @@ Reference plays directly as procedures for any AI agent or manual use:
 | `mcp-server-review` | MCP server security review | "Review this MCP server" | LLM Top 10 |
 | `prompt-injection-test` | Prompt injection testing (Arcanum PI Taxonomy) | "Test for prompt injection" | LLM01 |
 | `multi-agentic-threat-model` | CSA MAESTRO 7-layer threat modeling | "Model threats for this multi-agent system" | CSA MAESTRO |
-| `ai-security-verification` | AI application verification against OWASP AISVS (13 categories) | "Verify this AI app against AISVS" | AISVS |
+| `ai-security-verification` | AI application verification against OWASP AISVS 1.01 (12 chapters, 213 requirements) | "Verify this AI app against AISVS" | AISVS |
 
 ## Agents
 
@@ -136,14 +145,15 @@ Agents are autonomous security specialists that invoke skills and produce struct
 "Use dependency-auditor to scan this project"
 ```
 
-**Team assessment** — with agent teams enabled, the team lead dispatches specialists in parallel and consolidates findings into a single report:
+**Team assessment**: start a session as the team lead, which dispatches the specialists as subagents and consolidates their findings:
+```
+claude --agent code-security-skills:security-team-lead
+```
 ```
 "Run a full security assessment of this project"
 ```
 
-The team lead scopes the target, dispatches relevant specialists (skipping those whose focus area isn't present), deduplicates findings, identifies cross-domain risk chains, and produces a unified report using `templates/report.md`.
-
-> Agent teams requires `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`. See [Claude Code docs](https://code.claude.com/docs/en/agent-teams) for setup. Individual agents work without this flag.
+The team lead scopes the target, dispatches the relevant specialists (skipping those whose focus area is not present), deduplicates findings, identifies cross-domain risk chains and writes one report using `templates/report.md`, including the domains it did not assess. No experimental flag is needed. The AI security specialist needs the `ai-security-skills` plugin.
 
 ## Example Output
 
@@ -157,24 +167,26 @@ Findings: CRITICAL 1 | HIGH 2 | MEDIUM 1 | LOW 0
 
 ### [CRITICAL] SQL Injection in User Lookup
 
+- **ID**: F-01
 - **CWE**: [CWE-89](https://cwe.mitre.org/data/definitions/89.html)
-- **OpenCRE**: [CRE-764-507](https://www.opencre.org/cre/764-507) — Injection Prevention
-- **OWASP Ref**: A03:2021 Injection
+- **OpenCRE**: [CRE-732-873](https://www.opencre.org/cre/732-873) — Lock/precompile queries (parameterization) to avoid injection attacks
+- **OWASP Ref**: Top 10 A03:2021, ASVS v5.0.0-1.2.4
 - **Location**: `src/auth/login.js:42`
-- **Impact**: Attacker can extract the entire users table, bypass authentication, or execute arbitrary SQL via crafted `id` parameter
+- **Impact**: An unauthenticated attacker can read the users table through the `id` parameter.
 - **Evidence**:
   ```js
   // src/auth/login.js:42
   const user = await db.query("SELECT * FROM users WHERE id=" + req.params.id);
   ```
-- **Remediation**: Use parameterized queries:
+- **Remediation**: Use a parameterized query:
   ```js
   const user = await db.query("SELECT * FROM users WHERE id = $1", [req.params.id]);
   ```
+- **Checked against**: No validation of `req.params.id` in the route (`src/auth/login.js:30-45`) or in middleware (`src/app.js:1-60`).
 - **Confidence**: HIGH
 
-> Every skill produces structured findings with severity, CWE, evidence, and remediation code.
-> See [`examples/`](examples/) for complete sample assessment reports.
+> This example is invented. Review skills report findings in this format.
+> [`examples/`](examples/) holds a sample `sca-audit` report and small mobile review fixtures.
 
 ## Plays
 
@@ -190,7 +202,7 @@ The differentiator — security procedures purpose-built for the AI agent era. B
 | [llm-risk-assess](plugins/ai-security-skills/plays/llm-risk-assess.md) | Assess LLM applications against OWASP Top 10 for LLM Applications |
 | [mcp-server-review](plugins/ai-security-skills/plays/mcp-server-review.md) | Review MCP server implementations for overpermissioning, injection, data exposure |
 | [multi-agentic-threat-model](plugins/ai-security-skills/plays/multi-agentic-threat-model.md) | Threat-model multi-agent systems using the CSA MAESTRO 7-layer framework and OWASP Multi-Agentic System Guide v1.0 |
-| [prompt-injection-testing](plugins/ai-security-skills/plays/prompt-injection-testing.md) | Test LLM apps against 18 attack techniques, 20 evasions, 13 intents |
+| [prompt-injection-testing](plugins/ai-security-skills/plays/prompt-injection-testing.md) | Test LLM apps with 15 attack intents, 20 techniques and 20 evasions |
 
 
 ### Code & Dependency Analysis plays
@@ -205,8 +217,11 @@ Immediate, practical value for any codebase. Bundled inside the `code-security-s
 | [api-security-review](plugins/code-security-skills/plays/api-security-review.md) | Review APIs against OWASP API Security Top 10 |
 | [owasp-top10-web-review](plugins/code-security-skills/plays/owasp-top10-web-review.md) | Web application review against OWASP Top 10 (2021) |
 | [mobile-code-review](plugins/code-security-skills/plays/mobile-code-review.md) | Native Android/iOS source code review against OWASP MASVS v2.1.0 |
-| [iac-security-review](plugins/code-security-skills/plays/iac-security-review.md) | Review Terraform, Kubernetes, CloudFormation against CIS benchmarks and cloud security best practices |
+| [iac-security-review](plugins/code-security-skills/plays/iac-security-review.md) | Review Terraform, Kubernetes, CloudFormation with a scanner pass and manual checks |
 | [securability-engineering-review](plugins/code-security-skills/plays/securability-engineering-review.md) | Assess code against FIASSE v1.0.4/SSEM securable attributes: Maintainability, Trustworthiness, Reliability, and Transparency |
+| [securable-generation](plugins/code-security-skills/plays/securable-generation.md) | Full-loop mode of `securability-engineering`: enhance requirements, generate, review, fix, review again |
+
+Two skills have no play: `security-guidance` and `prd-securability-enhancement` hold their procedure in `SKILL.md`.
 
 ### Planned
 
@@ -219,15 +234,15 @@ Immediate, practical value for any codebase. Bundled inside the `code-security-s
 Three-layer design — every layer lives inside the plugin source folder so the marketplace install bundles everything the skills need:
 
 - **`plugins/<name>/agents/`** — Autonomous security specialists with focused system prompts, co-located inside each plugin. Each agent invokes one or more skills, operates in an isolated context, and produces structured reports. Can work solo or as a coordinated team.
-- **`plugins/<name>/skills/`** — Self-contained `SKILL.md` files following the [Agent Skills spec](https://agentskills.io/specification). Distributed through `plugins/code-security-skills/` and `plugins/ai-security-skills/`, registered in the marketplace via `.claude-plugin/marketplace.json`. Each skill summarizes a procedure and references its corresponding play inside the same plugin.
-- **`plugins/<name>/plays/`** — Full reference procedures with detailed checklists, tables, decision criteria, and examples. Skills reference these for comprehensive coverage.
-- **`plugins/<name>/templates/`** and **`plugins/<name>/data/`** — Output templates (`finding.md`, `report.md`) and OWASP reference datasets (FIASSE v1.0.4, ASVS v5.0, secure-code prompts) that skills load at runtime.
+- **`plugins/<name>/skills/`** — `SKILL.md` files following the [Agent Skills spec](https://agentskills.io/specification), registered through `.claude-plugin/marketplace.json`. Each skill references a play in the same plugin, except `security-guidance` and `prd-securability-enhancement`.
+- **`plugins/<name>/plays/`** — Reference procedures with checks, decision criteria and examples.
+- **`plugins/<name>/templates/`**, **`data/`** and **`references/`** — Output templates (`finding.md`, `report.md`), bundled standard data (ASVS, FIASSE, MASVS, MASTG, AISVS, secure-code prompts) and reference files. Skills can also hold their own `references/` folder.
 
-Agents orchestrate, skills execute, plays provide the full procedure. Contributors edit plays. This means the playbook works with any AI agent (just point it at a play), while Claude Code users get plugin-based installation with agents and skills.
+Agents orchestrate, skills execute, plays provide the full procedure. Contributors edit plays.
 
 ## OWASP Foundation
 
-All plays reference OWASP standards and datasets:
+Each play draws on one or more of these OWASP projects and standards:
 
 - [OWASP Top 10](https://owasp.org/www-project-top-ten/) — Web application risks
 - [OWASP API Security Top 10](https://owasp.org/API-Security/) — API-specific risks
@@ -237,7 +252,6 @@ All plays reference OWASP standards and datasets:
 - [OWASP MASVS](https://mas.owasp.org/MASVS/) — Mobile Application Security Verification Standard
 - [OWASP AISVS](https://github.com/OWASP/AISVS) — AI Security Verification Standard
 - [OWASP WSTG](https://owasp.org/www-project-web-security-testing-guide/) — Testing methodology
-- [OWASP SAMM](https://owaspsamm.org) — Security program maturity model
 - [OWASP Cheat Sheet Series](https://cheatsheetseries.owasp.org) — Developer security guidance
 - [OWASP FIASSE](https://owasp.org/www-project-fiasse) — Framework for Inherently Adaptive and Securable Engineering (v1.0.4)
 
@@ -246,9 +260,9 @@ All plays reference OWASP standards and datasets:
 | Project | Relationship |
 |---------|-------------|
 | [OWASP Agent Skills Project](https://github.com/eoftedal/owasp-agent-skills-project) | Proactive ASVS 5.0 guidance for AI coding agents — helps agents **write** secure code. We use their ASVS reference data in `plugins/code-security-skills/data/asvs/`. Complementary: they guide code generation, we find vulnerabilities in existing code. |
-| [Securability Engineering](https://github.com/Securability-Engineering) | Securable code generation (OWASP FIASSE) and secure code requirements (ASVS) via spec file analysis and generation constraint (benchmarked and tuned) for various AI code generation tools. |
-| [Arcanum PI Taxonomy](https://github.com/Arcanum-Sec/arc_pi_taxonomy) | Prompt injection attack classification by Jason Haddix. Our `prompt-injection-testing` play is built on this taxonomy. CC BY 4.0. |
-| [OpenCRE](https://www.opencre.org) | Cross-standard requirement mappings (CWE, ASVS, WSTG, NIST 800-53). We use OpenCRE links in findings for multi-framework traceability. |
+| [Securability Engineering](https://github.com/Securability-Engineering) | GitHub organization for securable code generation with OWASP FIASSE, including a Claude Code plugin. |
+| [Arcanum PI Taxonomy](https://github.com/Arcanum-Sec/arc_pi_taxonomy) | Prompt injection attack classification by Jason Haddix. Our `prompt-injection-testing` play is adapted from this taxonomy. CC BY 4.0. |
+| [OpenCRE](https://www.opencre.org) | Cross-standard requirement mappings (CWE, ASVS, WSTG, NIST 800-53). The finding template asks for an OpenCRE link, looked up through its API. |
 
 ## Contributing
 
@@ -258,7 +272,7 @@ New plays should:
 - Solve one well-defined security task
 - Include clear trigger conditions (when should this play run?)
 - Follow a structured procedure with checkpoints
-- Produce findings using the in-plugin `templates/finding.md` format
+- Produce findings using the in-plugin `templates/finding.md` format (review plays)
 - Reference OWASP standards where applicable
 - Prefer existing tools (semgrep, trivy, osv-scanner, trufflehog) over reimplementing detection
 - Live inside the appropriate plugin's `plays/` folder so they ship with the marketplace install

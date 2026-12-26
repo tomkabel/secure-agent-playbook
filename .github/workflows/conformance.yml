@@ -1,0 +1,168 @@
+name: Conformance
+
+on:
+  pull_request:
+  merge_group:
+    types: [checks_requested]
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      release_version:
+        description: Version to validate and package for release
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Rules the repository states itself, and files that must load. Any failure blocks.
+  mandatory:
+    runs-on: ubuntu-latest
+    env:
+      ACTIONLINT_VERSION: 1.7.12
+      ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+      SHELLCHECK_VERSION: 0.12.0
+      SHELLCHECK_SHA256: 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Install pinned tools
+        run: |
+          set -euo pipefail
+          pip install -r scripts/requirements.txt
+          pip install "git+https://github.com/agentskills/agentskills@83021e2be457a9b6679148719c1f6074f0ad975e#subdirectory=skills-ref"
+          npm install -g @anthropic-ai/claude-code@2.1.354
+
+          tools="$RUNNER_TEMP/tools"
+          mkdir -p "$tools"
+          cd "$tools"
+          curl -fsSLO "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSLO "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+          sha256sum -c <<SUMS
+          ${ACTIONLINT_SHA256}  actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz
+          ${SHELLCHECK_SHA256}  shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz
+          SUMS
+          tar -xzf "actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" actionlint
+          tar -xJf "shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz" --strip-components=1 "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
+          echo "$tools" >> "$GITHUB_PATH"
+
+      - name: Set the release version
+        if: inputs.release_version != ''
+        env:
+          VERSION: ${{ inputs.release_version }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          for manifest in plugins/*/.claude-plugin/plugin.json; do
+            tmp=$(mktemp)
+            jq --arg v "$VERSION" '.version = $v' "$manifest" > "$tmp"
+            mv "$tmp" "$manifest"
+          done
+
+      # Every check below runs even when an earlier one failed, so one run shows everything.
+      - name: Inventory
+        run: python scripts/ci/inventory.py --write "$RUNNER_TEMP/inventory.json"
+      - name: Validate skills
+        if: ${{ !cancelled() }}
+        run: python scripts/ci/each.py "$RUNNER_TEMP/inventory.json" skill -- skills-ref validate
+      - name: Validate plugins and marketplace
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          python scripts/ci/each.py "$RUNNER_TEMP/inventory.json" plugin -- claude plugin validate --strict
+          claude plugin validate --strict .
+      - name: Repository rules
+        if: ${{ !cancelled() }}
+        run: python scripts/ci/rules.py "$RUNNER_TEMP/inventory.json"
+      - name: Generated ASVS index is current
+        if: ${{ !cancelled() }}
+        run: python scripts/build_asvs_index.py --check
+      - name: Unit tests
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s scripts -p 'test_*.py'
+          python -m unittest discover -s scripts/ci -p 'test_*.py'
+          python -m unittest discover -s evals -p 'test_*.py'
+      - name: Package plugins
+        if: ${{ !cancelled() }}
+        run: scripts/package_plugins.sh
+      - name: Package skills
+        if: ${{ !cancelled() }}
+        run: scripts/package_skills.sh
+      - name: Load the archives
+        if: ${{ !cancelled() }}
+        run: python scripts/ci/load_zip.py "$RUNNER_TEMP/inventory.json"
+      - name: Lint shell scripts and workflows
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          git ls-files -z '*.sh' | xargs -0 shellcheck
+          actionlint
+      - name: Upload verified release zips
+        if: success() && inputs.release_version != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-zips
+          path: |
+            dist/plugins/*.zip
+            dist/skills/*.zip
+          if-no-files-found: error
+
+  # Things that change without a commit. Reports in the job summary, never blocks.
+  advisory:
+    if: >-
+      github.ref == 'refs/heads/main' && inputs.release_version == '' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    environment: evals
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Install pinned tools
+        run: |
+          set -euo pipefail
+          pip install -r scripts/requirements.txt
+          npm install -g @anthropic-ai/claude-code@2.1.354
+      - name: Links, OpenCRE and CWE
+        run: python scripts/ci/links.py >> "$GITHUB_STEP_SUMMARY"
+      - name: Newer releases
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/ci/drift.py >> "$GITHUB_STEP_SUMMARY"
+      - name: Evals
+        if: ${{ !cancelled() }}
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.EVAL_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$ANTHROPIC_API_KEY" ] || [ ! -f evals/run.py ]; then
+            echo "Evals skipped: the EVAL_KEY secret or evals/run.py is missing." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          python evals/run.py --k 1 --budget-usd 20 | tee -a "$GITHUB_STEP_SUMMARY"

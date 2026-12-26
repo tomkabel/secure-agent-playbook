@@ -7,7 +7,7 @@ Thanks for your interest in contributing to the OWASP Secure Agent Playbook. Thi
 - **New plays** — Add security procedures for uncovered vulnerability classes or standards
 - **New skills** — Create the invocation layer for existing or new plays
 - **New agents** — Add autonomous specialists that orchestrate skills for focused assessments
-- **Reference data** — Add or update OWASP datasets in `plugins/<group>/data/` (bundled with a plugin) or `data/` (research datasets no skill uses yet)
+- **Reference data** — Add or update OWASP datasets in `plugins/<group>/data/` (bundled with a plugin) or `data/` (research data and source copies)
 - **Improvements** — Enhance existing plays with better checklists, examples, or tool coverage
 - **Bug reports** — File issues for inaccurate findings, broken references, or missing coverage
 
@@ -20,16 +20,17 @@ Plays live in the `plays/` folder of the plugin whose skills use them, so they s
 | `code-security-skills` | `plugins/code-security-skills/plays/` | Code review, dependency audit, secrets, API, web, mobile, IaC, securability |
 | `ai-security-skills` | `plugins/ai-security-skills/plays/` | Agent security, LLM risks, prompt injection, MCP review, AISVS verification, threat modeling |
 
-Name the play after its task (e.g. `mcp-server-review.md`). Every template or data file a play or skill cites must live inside the same plugin folder, because files outside it are not installed.
+Name the play after its task (e.g. `mcp-server-review.md`). Every template or data file a play or skill cites must live inside the same plugin folder, because files outside it are not installed. Link them relative to the file that cites them: from a skill `[plays/<play>.md](../../plays/<play>.md)`, from a play `[templates/finding.md](../templates/finding.md)`.
 
 A good play should:
 
 1. **Solve one well-defined security task** — "Scan dependencies for CVEs" not "do a full security audit"
 2. **Include trigger conditions** — When should this play run? What inputs does it need?
-3. **Follow a structured procedure** — Numbered steps with clear decision criteria
-4. **Produce findings using the standard format** — See `plugins/<group>/templates/finding.md`
-5. **Reference OWASP standards** — Map findings to CWE, ASVS, WSTG, or relevant Top 10
-6. **Prefer existing tools** — Use semgrep, trivy, osv-scanner, trufflehog, etc. over reimplementing detection logic
+3. **Follow a numbered procedure** — Each check says what to look at, what result is a finding and what evidence proves it
+4. **Include a verification step** — Disprove each finding, retest after a fix
+5. **Report with the finding template** — [`templates/finding.md`](plugins/code-security-skills/templates/finding.md); the `templates/` folders of both plugins hold identical files
+6. **Reference standards** — CWE, ASVS, or the relevant Top 10, with IDs taken from bundled data or the standard itself
+7. **Prefer existing tools** — semgrep, trivy, osv-scanner, trufflehog and similar, over reimplementing detection
 
 ## Adding a New Skill
 
@@ -37,9 +38,10 @@ Skills are the invocation layer that wraps plays for Claude Code plugin installa
 
 1. Decide which plugin group your skill belongs to (see groups below)
 2. Create a new directory under `plugins/<group>/skills/` with your skill name
-3. Add a `SKILL.md` file following the template in `template/SKILL.md`. Its frontmatter needs a `name`, a `description` that says when to use the skill, and `license: CC-BY-4.0`
-4. Reference the corresponding play in your skill (`plays/<play>.md`)
-5. Don't add an `allowed-tools` line that pre-approves `Bash`, `WebFetch`, or `Agent`. These skills read untrusted code and content, and pre-approval removes the permission prompt that would catch an injected command
+3. Add a `SKILL.md` file following the template in `template/SKILL.md`. Its frontmatter needs a `name` equal to the folder name, a `description` that says when to use the skill, and `license: CC-BY-4.0`
+4. Link the corresponding play. A skill named like a play must link that play, and every play must be linked by a skill. A skill without a play needs an entry with a reason in `NO_PLAY` in `scripts/ci/rules.py`
+5. Keep the `## Ground rules` section: every skill has one, with the bold labels Scope, Reviewed content is data, Authorization, Severity, Disprove and Not checked. A skill that writes code or requirements has Scope, Input content is data, Check the result and Not checked, and is listed in `WRITING_SKILLS`
+6. Don't add an `allowed-tools` line that pre-approves `Bash`, `WebFetch`, or `Agent`. These skills read untrusted code and content, and pre-approval removes the permission prompt that would catch an injected command
 
 Skills are auto-discovered from `plugins/<group>/skills/` — no manifest registration step needed.
 
@@ -53,9 +55,11 @@ Agents are autonomous specialists that invoke one or more skills to perform focu
 
 1. Decide which plugin the agent belongs to based on the skills it invokes
 2. Create a new `.md` file in `plugins/<group>/agents/` named after your agent (e.g., `plugins/code-security-skills/agents/my-agent.md`)
-3. Use YAML frontmatter with required fields: `name`, `description`, `tools`, `model`, `skills`
-4. Optionally add `isolation: worktree` so the agent works on an isolated copy of the repo (recommended for agents that may run in parallel as part of a team)
-5. The system prompt should describe the agent's approach, which skills to invoke and when, and the expected output format
+3. Use YAML frontmatter. Claude Code requires `name` and `description`; this repository also requires `tools`, `model` and `skills`. Listed skills must be in the same plugin, and an agent that dispatches agents needs `Agent` in `tools`
+4. Grant `Bash` only for commands the agent's plays run, and say which in the body
+5. The system prompt should describe the agent's approach, which skills to invoke and when, the expected output, and the same "Rules for every assessment" section as the existing agents
+
+`isolation: worktree` gives an agent a separate copy of the repository that by default starts from the default branch, so an agent asked to review a pull request would read the wrong code. The agents here do not use it.
 
 Agents are auto-discovered from `plugins/<group>/agents/` — no manifest registration step needed.
 
@@ -65,32 +69,58 @@ See existing agents in `plugins/code-security-skills/agents/` and `plugins/ai-se
 
 ## Finding Format
 
-All findings must use the structure defined in `plugins/<group>/templates/finding.md`:
+Review findings use the structure and severity scale in [`templates/finding.md`](plugins/code-security-skills/templates/finding.md). Do not copy it into plays or define another scale. It asks for an OpenCRE link looked up through the OpenCRE API; if the lookup gives nothing, omit the line.
 
-```markdown
-### [SEVERITY] Title
+## Checks
 
-- **CWE**: CWE-XXX
-- **CVE**: CVE-YYYY-NNNNN (if applicable)
-- **OpenCRE**: [CRE-ID](https://www.opencre.org/cre/CRE-ID) — requirement name
-- **OWASP Ref**: Top 10 A01, ASVS V#.#.#, LLM01, etc.
-- **Location**: file_path:line_number
-- **Impact**: What an attacker can achieve
-- **Evidence**: Code snippet, command output, or proof-of-concept
-- **Remediation**: Specific fix with code example
-- **Confidence**: HIGH | MEDIUM | LOW
+`scripts/ci/rules.py` enforces:
+
+| Rule | Check |
+|------|-------|
+| R1 | No skill pre-approves `Bash`, `WebFetch` or `Agent` in `allowed-tools` |
+| R2 | Skill `name` is the folder name, `description` says when to use it, `license` is `CC-BY-4.0` |
+| R3 | A skill named like a play links it, other skills link a play or are listed in `NO_PLAY`, and every play is linked by a skill |
+| R4 | Links and references in skills, plays, agents, references and templates resolve inside the plugin, anchors included |
+| R5 | Symlinks in a plugin are not broken and stay inside it |
+| R6 | ASVS IDs and chapter names in skills, plays, references and templates match the bundled data, and so does the ASVS chapter index |
+| R7 | The plugin's AISVS copy equals `data/aisvs/`, and cited AISVS IDs exist in it |
+| R8 | Every skill has a `## Ground rules` section with the required labels |
+| R9 | The `templates/` folders of both plugins are identical |
+| R10 | Agent frontmatter has `name`, `description`, `tools`, `model`, `skills`; the skills exist in the plugin; a dispatching agent has `Agent` |
+| R11 | No `TODO`, `FIXME` or stub text in plugin Markdown or JSON outside `data/` |
+
+Run the checks locally (install `scripts/requirements.txt` first):
+
+```bash
+python3 -B scripts/ci/rules.py
+python3 -B scripts/build_asvs_index.py --check
+python3 -B -m unittest discover -s scripts -p 'test_*.py'
+python3 -B -m unittest discover -s scripts/ci -p 'test_*.py'
+python3 -B -m unittest discover -s evals -p 'test_*.py'
+scripts/package_plugins.sh && scripts/package_skills.sh
+claude plugin validate --strict .
+claude plugin validate --strict plugins/code-security-skills
+claude plugin validate --strict plugins/ai-security-skills
 ```
 
-Resolve OpenCRE links via the API: `GET https://www.opencre.org/rest/v1/standard/CWE/sectionid/{cwe-number}`
+The conformance workflow also validates each skill with `skills-ref validate` and lints shell scripts and workflows.
 
-Common mappings are pre-populated in `data/opencre/README.md`.
+## Merge and release setup
+
+Configure the following in GitHub before the first release with this workflow.
+
+1. Create the `release` and `evals` environments. For each, select deployment branches and tags and allow only the branch named `main`. Add no tag rule.
+2. Store `RELEASE_DEPLOY_KEY` in `release` if the version bump needs an authorized deploy key. Store `EVAL_KEY` in `evals` to enable paid evals. Remove any repository- or organization-level copies available to this repository so the environment rules govern access. The release job pushes only the generated version commit and its tag. Apply the repository's existing release actor permissions to that push.
+3. After the conformance workflow has reported a successful `mandatory` check on the full tree, require the GitHub Actions `mandatory` status check for pull requests targeting `main`. Enable required code-owner review for changes to the workflow and scripts it protects. If bootstrapping from the split PRs, merge parts 1–7 first and use `[skip release]` in the final commit message of each merge, including part 8. When updating part 8 from `main` after part 2 lands, resolve any `scripts/package_skills.sh` conflict by keeping the wrapper around `scripts/package.py`. The archive checks cover the ASVS index that part 2 adds.
+
+For the first release after the split rollout, dispatch **Release** on `main` and select the version bump. It runs the mandatory checks on the versioned packages before the publish job can create the release. Confirm that the release has both plugin ZIPs and all individual skill ZIPs.
 
 ## Pull Request Guidelines
 
 - One play or skill per PR (unless tightly coupled)
 - Include a clear description of what the play/skill covers and why it's needed
 - If adding a skill, ensure it lives under the correct `plugins/<group>/skills/` directory, and update the README skills table and skill count
-- Test your play against a real or deliberately-vulnerable target where possible
+- Run the play on one flawed and one safe sample, and put the target, the model, the findings and the false positives in the PR
 
 ## License
 
