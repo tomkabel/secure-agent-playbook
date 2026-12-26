@@ -10,19 +10,19 @@ controls:
 
 # MASVS-AUTH — Authentication and Authorization
 
-MASVS-AUTH covers how the mobile app authenticates users to remote endpoints and to local resources (biometric unlock, device credentials). Failures here lead to account takeover, local-bypass of locked features, and broken session handling.
+MASVS-AUTH covers how the mobile app authenticates users to remote endpoints and to local resources (biometric unlock, device credentials). Failures here lead to account takeover, local-bypass of locked features, and unprotected sensitive operations.
 
 ## What this group covers
 
 - Protocol-level authentication (OAuth, OIDC, JWT)
 - Local authentication (biometric/device credential)
-- Session lifecycle (creation, refresh, invalidation, token storage)
+- Additional authentication for sensitive operations
 - Authorization enforcement on both client and server
 
 ## Controls
 
-- `MASVS-AUTH-1` — secure authentication protocol use
-- `MASVS-AUTH-2` — local biometric authentication is bound to a hardware-backed key, not a bypassable boolean check
-- `MASVS-AUTH-3` — sessions are correctly created, refreshed, and invalidated
+- `MASVS-AUTH-1` — The app uses secure authentication and authorization protocols and follows the relevant best practices.
+- `MASVS-AUTH-2` — The app performs local authentication securely according to the platform best practices.
+- `MASVS-AUTH-3` — The app secures sensitive operations with additional authentication.
 
-See individual control files for `when_to_use`, `threats`, `static_signals`, and `mastg_tests`.
+See the individual control files for the description and `mastg_tests`.

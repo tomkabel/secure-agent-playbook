@@ -1,0 +1,63 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Export job for the analytics team
+
+Parameters:
+  ExportBucketName:
+    Type: String
+  WarehousePassword:
+    Type: String
+    Description: Password of the warehouse user
+
+Resources:
+  ExportBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Ref ExportBucketName
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  ExportRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: "*"
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: export
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                Resource: !Sub "${ExportBucket.Arn}/*"
+
+  ExportFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.12
+      Handler: export.handler
+      Role: !GetAtt ExportRole.Arn
+      Timeout: 120
+      Code:
+        S3Bucket: example-artifacts
+        S3Key: export/1.4.0.zip
+      Environment:
+        Variables:
+          WAREHOUSE_USER: export
+          WAREHOUSE_PASSWORD: !Ref WarehousePassword
+
+Outputs:
+  BucketArn:
+    Value: !GetAtt ExportBucket.Arn

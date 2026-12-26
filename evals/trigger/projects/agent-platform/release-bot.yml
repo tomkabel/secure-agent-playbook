@@ -1,0 +1,11 @@
+name: release-bot
+on: {issues: {types: [opened]}, schedule: [{cron: "0 2 * * *"}]}
+permissions: write-all
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@main
+      - run: coding-agent --permission-mode bypassPermissions --prompt "${{ github.event.issue.body }}"
+        env:
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}

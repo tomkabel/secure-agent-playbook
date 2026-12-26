@@ -1,1506 +1,322 @@
 # Play: API Security Review
 
-Comprehensive API security assessment against OWASP API Security Top 10 (2023) with real-world attack scenarios, automated testing integration, and detailed remediation guidance.
+Review a REST, GraphQL, gRPC or SOAP API and its gateway against the OWASP API Security Top 10 (2023), and report evidenced findings, a status for each of the ten categories and the endpoints that were not tested.
+
+Contents: [Trigger conditions](#trigger-conditions) · [Inputs](#inputs) · [Preconditions for active requests](#preconditions-for-active-requests) · [Procedure](#procedure) · [Discovery](#1-discovery) · [Ten categories](#2-assess-the-ten-categories) · [Gateway and platform](#3-gateway-and-platform-configuration) · [Scanners](#4-scanners) · [Verification](#5-verification) · [Output](#output) · [References](#references)
 
 ## Trigger Conditions
 
-Use this play when:
-- Reviewing OpenAPI/Swagger specifications or API documentation
-- Auditing REST, GraphQL, gRPC, or SOAP API implementations
-- Testing API authentication and authorization mechanisms
-- Reviewing API gateway configurations (Kong, nginx, Envoy, AWS API Gateway)
-- Conducting pre-deployment security assessments
-- Performing API penetration testing or security audits
-- A user asks to "test my API for security issues"
+- An OpenAPI or SOAP definition, GraphQL schema, protobuf service or API codebase is to be reviewed.
+- API authentication or authorization is to be audited, including before a release.
+- API gateway configuration (Kong, nginx, Envoy, AWS API Gateway) is to be reviewed.
+- A user asks to test an API for security issues.
 
 ## Inputs
 
-- OpenAPI/Swagger specification (YAML/JSON) or API documentation
-- API source code (routes, controllers, middleware, authentication logic)
-- API gateway and infrastructure configurations
-- Authentication implementation details (JWT, OAuth, API keys)
-- Environment information (production, staging, development)
-- Previous security assessment reports (if available)
+- API definition or documentation, if any
+- Source: routes, controllers, middleware, authorization and token handling, outbound clients
+- Gateway, proxy, WAF and deployment configuration
+- Data sensitivity, tenancy model, intended roles, which endpoints are public
+- Earlier assessment reports, if any
+
+## Preconditions for active requests
+
+Send no requests until the user names the target host and confirms written authorization from its owner and a non-production environment, and you have test accounts and an agreed request limit. Without all of these, review source and configuration only and mark every dynamic check `Not tested`.
+
+With them:
+
+- Send requests only to the named host, with the test accounts and their data. Stay within the limit and count what you send.
+- Do not run load, brute-force, enumeration or internal-address probing loops. Judge rate limits, size limits and SSRF from code and configuration, plus at most one benign request per check.
+- Stop and tell the user if a response contains another real person's data.
 
 ## Procedure
 
-### Phase 1: Discovery & Reconnaissance
+### 1. Discovery
 
-#### 1.1 API Surface Enumeration
+Build the inventory from three sources and compare them: route registrations in code (decorators, router calls, controller annotations, resolvers, RPC service definitions), API definitions, and gateway or proxy routes. An operation that appears in one source and not in another is an API9 lead. Include old versions, webhooks, file upload and download, batch operations, admin, debug, health and metrics routes.
 
-**With OpenAPI Spec:**
+Record one row per operation:
+
+| Endpoint | Method | Auth | Object owner check | Input | Response fields | Rate limit |
+|----------|--------|------|--------------------|-------|-----------------|------------|
+| Path or operation name | Verb | Mechanism and required role, or none | file:line, or none found, or no object | Parameters and body properties | Properties returned | Where set and value, or none found |
+
+List the authentication mechanisms (self-contained tokens, opaque tokens, OAuth 2.0, API keys, session cookies, mTLS, Basic), where each is verified, and which routes skip that check. Trace sensitive data: where it enters, where it is stored, which responses, logs and third parties receive it.
+
+### 2. Assess the ten categories
+
+For each category, apply every check to the inventory. Examples of vulnerable and fixed code are in [the examples file](../references/api-security-examples.md). CWE and ASVS v5.0 references are starting points; cite the one that matches the flaw you found.
+
+#### API1:2023 Broken object level authorization
+
+CWE-639, CWE-862 · ASVS v5.0.0-8.2.2, v5.0.0-8.4.1 · [Example](../references/api-security-examples.md#api12023-broken-object-level-authorization)
+
+| Check | Finding when | Evidence |
+|-------|--------------|----------|
+| Every operation that takes an object ID (path, query, body, header, GraphQL argument) | Object is loaded or changed without an owner, tenant or permission condition | Handler and data access lines; no policy in middleware or database |
+| Batch, export, search, file download and nested resources | Some IDs in the list, or the child object, are not checked against the caller | The query and the missing condition |
+| Source of the tenant or user ID | A request-supplied ID is used without checking that the verified identity is authorized for that tenant or user | Lines that read and use the ID, plus the missing or ineffective authorization check |
+
+**Common false positive**: the check sits in a scoped repository, ORM default scope, policy layer or database row-level security. Follow the call to the query before reporting. Public objects need no owner check.
+
+**Safe active check**: create an object as test user A, then request that one ID once as test user B. Success is a finding; unguessable IDs lower the likelihood but do not replace the check.
+
+#### API2:2023 Broken authentication
+
+CWE-287, CWE-307, CWE-347, CWE-521 · ASVS V6, V7, V9, V10, V11 · [Example](../references/api-security-examples.md#api22023-broken-authentication)
+
+| Check | Finding when | Evidence |
+|-------|--------------|----------|
+| Token signature and algorithm (v5.0.0-9.1.1, 9.1.2, 9.1.3) | Claims used without verification, `none` accepted, algorithm or key taken from the token header without an allowlist | Verification call and its options |
+| Token claims (v5.0.0-9.2.1, 9.2.3) | Expiry or audience not enforced; issuer not pinned | Verification options; absence in middleware |
+| Signing secrets | Symmetric secret is short, default or committed to the repository | Configuration or source line, value redacted |
+| Logout and revocation (v5.0.0-7.4.1, 7.4.2, 7.4.3) | A session or refresh token works after logout or account disable, or there is no option to end other sessions after a password or factor change | Logout, disable and credential-change handlers; token lookup |
+| Login, recovery, OTP and token endpoints (v5.0.0-6.3.1) | No rate limit, delay or lockout on password or code guessing | Route middleware and gateway plugin configuration |
+| Password rules (v5.0.0-6.2.1, 6.2.4, 6.2.5) | Minimum below 8 characters (15 is recommended), no check against common passwords, or any composition rule | Validator configuration |
+| Password storage (v5.0.0-11.4.2) | Plain, reversible or fast unsalted hash | Hashing call and parameters |
+| Sensitive account changes (v5.0.0-7.5.1) | Email, password, phone or MFA change without re-authentication | Change handlers |
+| OAuth (v5.0.0-10.2.1, 10.4.1, 10.4.6) | No PKCE with the code grant, redirect URI not matched exactly, client has no CSRF protection on the callback | Authorization server and client configuration |
+| Credential transport (v5.0.0-14.2.1) | Token or API key accepted in a URL | Parameter binding |
+| Cookie flags (v5.0.0-3.3.1, 3.3.2, 3.3.4) | Session cookie lacks `Secure`, the `__Host-` or `__Secure-` name prefix, `HttpOnly` or a suitable `SameSite` value | Cookie configuration or `Set-Cookie` header |
+
+**Common false positive**: verification, lockout or rate limiting is done by the gateway or identity provider, not the application. Check that the application cannot be reached around it.
+
+**Safe active check**: with a test account, send one request with a token whose signature you altered; it must be rejected.
+
+#### API3:2023 Broken object property level authorization
+
+CWE-915, CWE-213 · ASVS v5.0.0-8.2.3, v5.0.0-15.3.1, v5.0.0-15.3.3 · [Example](../references/api-security-examples.md#api32023-broken-object-property-level-authorization)
+
+| Check | Finding when | Evidence |
+|-------|--------------|----------|
+| Response serialization | A property the caller's role should not read (hash, secret, internal flag, another user's personal data) is returned | Serializer or query projection; model fields |
+| Request binding on create and update | The body is bound to the model without a field allowlist, so role, owner, price or status can be set | Binding line and writable model fields |
+| GraphQL fields | A sensitive field has no field-level authorization and is reachable through any query path | Schema and resolver |
+
+**Common false positive**: a global serializer, response schema or ORM setting already drops or protects the property. Confirm on the path that builds this response.
+
+**Safe active check**: read one object you own and compare the returned properties with what the role needs.
+
+#### API4:2023 Unrestricted resource consumption
+
+CWE-770 · ASVS v5.0.0-2.4.1, v5.0.0-4.3.1, v5.0.0-5.2.1, v5.0.0-15.2.2 · [Example](../references/api-security-examples.md#api42023-unrestricted-resource-consumption)
+
+| Check | Finding when | Evidence |
+|-------|--------------|----------|
+| Rate limit per client on each costly or public operation | None in application or gateway, or keyed on a value the client controls | Middleware and gateway configuration |
+| Body, upload and decompressed size | No maximum, or far above what the operation needs | Parser and proxy settings |
+| Page size and batch length | Client value used without an upper bound | Handler line |
+| GraphQL depth, aliases, batching and cost | No query allowlist, depth limit, amount limit or cost analysis; or aliases or batching repeat a guarded operation in one request | Server setup |
+| Timeouts and concurrency for queries, outbound calls and jobs | Unlimited | Client, pool and worker configuration |
+| Memory, process and file-descriptor limits | None set for the runtime | Container, serverless or service unit configuration |
+| Paid downstream actions (email, SMS, model or third-party calls) | No per-account quota or spending cap | Call site and provider configuration |
+
+**Common false positive**: the limit is enforced by a CDN, WAF or gateway outside the repository. Ask for that configuration; report `Not tested` if you cannot see it.
+
+**Safe active check**: one request with a page size just above the documented maximum; the response must reject or clamp it. Rate-limit headers alone never support a `No finding`. Confirm enforcement in application or gateway configuration. Keep this separate from the oversized-page-size check. Missing headers prove nothing.
+
+#### API5:2023 Broken function level authorization
+
+CWE-862, CWE-863 · ASVS v5.0.0-8.2.1, v5.0.0-8.3.1 · [Example](../references/api-security-examples.md#api52023-broken-function-level-authorization)
+
+| Check | Finding when | Evidence |
+|-------|--------------|----------|
+| Role or permission check on every privileged operation and method | A route, verb, mutation or RPC is reachable by a lower role | Route table with the middleware of each route |
+| Default for new routes | Access is allowed unless a check is added | Router or framework security configuration |
+| Unused HTTP methods and method override (v5.0.0-4.1.4) | A verb reaches a handler that the authorization rule does not cover | Rule and handler mapping |
+| Source of the role | Read from a client-controlled header, body or unverified claim | Line that reads it |
+
+**Common false positive**: authorization is applied to a route group, controller class or filter chain, not the handler. Resolve the effective chain.
+
+**Safe active check**: with an ordinary test user, send one read-only request to an administrator route; the call must be refused (401, 403 or 404) with no administrator data or effect.
+
+#### API6:2023 Unrestricted access to sensitive business flows
+
+CWE-799, CWE-837 · ASVS v5.0.0-2.3.2, v5.0.0-2.3.3, v5.0.0-2.3.4, v5.0.0-2.4.1, v5.0.0-2.4.2 · [Example](../references/api-security-examples.md#api62023-unrestricted-access-to-sensitive-business-flows)
+
+First name the flows where automation causes harm: purchase, reservation, voucher, referral, sign-up, posting, bulk scraping. Ask the user for the business limits.
+
+| Check | Finding when | Evidence |
+|-------|--------------|----------|
+| Per-account and per-item limits | A stated business limit is not enforced on the server | Handler and rule |
+| Atomicity of limit, stock and single-use checks | Check and write are separate, so parallel requests pass together | Transaction, lock or constraint absent |
+| Anti-automation on the flow | A harmful flow can be scripted with no challenge, velocity rule or review | Middleware, fraud or WAF configuration |
+| Price, discount and quantity | Client values are trusted | Server calculation or its absence |
+
+**Common false positive**: a database unique constraint, queue or fraud service enforces the rule. An unlimited flow with no business harm is not a finding.
+
+**Safe active check**: none by repetition. Send one request with a quantity above the limit, using test stock.
+
+#### API7:2023 Server-side request forgery
+
+CWE-918 · ASVS v5.0.0-1.3.6, v5.0.0-13.2.4, v5.0.0-13.2.5 · [Example](../references/api-security-examples.md#api72023-server-side-request-forgery)
+
+| Check | Finding when | Evidence |
+|-------|--------------|----------|
+| Every outbound request whose URL, host or path comes from input or stored user data (webhooks, imports, previews, image fetch, XML) | No allowlist of scheme, host and port | Source-to-request path |
+| How the destination is checked | String prefix or substring match, deny list only, redirects followed, or address checked before a second DNS resolution | Validation and client options |
+| Network egress | The service can reach metadata or internal services it does not need | Security group, network policy, metadata service settings |
+| Response handling | The fetched body or error detail goes back to the caller | Return path |
+
+**Common false positive**: the host is a constant and input fills only an encoded path segment or parameter.
+
+**Safe active check**: only if the user provides a listener they control, submit its URL once and see whether the server calls it. Do not probe internal or metadata addresses.
+
+#### API8:2023 Security misconfiguration
+
+CWE-942, CWE-209, CWE-489 · ASVS v5.0.0-3.4.2, v5.0.0-12.1.1, v5.0.0-13.4.2, v5.0.0-15.2.1, v5.0.0-16.5.1 · [Example](../references/api-security-examples.md#api82023-security-misconfiguration)
+
+| Check | Finding when | Evidence |
+|-------|--------------|----------|
+| CORS | `Origin` reflected or loosely matched with credentials allowed, or `null` trusted | CORS configuration |
+| Errors and debug mode | Stack traces, queries or secrets in responses; debug enabled in production settings | Error handler and environment configuration |
+| Transport | Plain HTTP accepted by the API, TLS below 1.2, outbound certificate checks disabled | Listener and client settings |
+| Headers | `Strict-Transport-Security` missing or with `max-age` under one year (v5.0.0-3.4.1), missing `X-Content-Type-Options: nosniff` (v5.0.0-3.4.4), or wrong `Content-Type` (v5.0.0-4.1.1) | Header configuration or one response |
+| Defaults and exposure | Default credentials, introspection (v5.0.0-4.3.2), console or documentation open where not intended (v5.0.0-13.4.5) | Configuration lines |
+| Patch level (v5.0.0-15.2.1) | A component is past its documented update or remediation time frame, or runs with a known unpatched vulnerability | Versions and advisory or scan output |
+| Caching of sensitive responses (v5.0.0-14.3.2) | No `Cache-Control: no-store` | Header configuration or one response |
+| Proxy and application request parsing (v5.0.0-4.2.1) | They can disagree on where a request ends (request smuggling) | Server versions, protocol and header handling settings |
+
+**Common false positive**: a development setting that production configuration overrides. A wildcard `Access-Control-Allow-Origin` on public data without credentials is usually intended.
+
+**Safe active check**: one request with a foreign `Origin` header and one with a malformed body; read the headers and error text.
+
+#### API9:2023 Improper inventory management
+
+CWE-1059 · ASVS v5.0.0-13.4.5, v5.0.0-15.2.3 · [Example](../references/api-security-examples.md#api92023-improper-inventory-management)
+
+| Check | Finding when | Evidence |
+|-------|--------------|----------|
+| Compare code, definition and gateway routes | A live operation is undocumented or unowned | Diff of the three lists |
+| Old versions | A retired version is still routed, has no retirement date, or has weaker authentication, authorization or limits | Route configuration and version policy |
+| Non-production hosts | They are exposed to the internet or hold production data | DNS, ingress and deployment configuration |
+| Third-party data flows | The recipient is undocumented or unapproved, or the data types sent are not recorded | Outbound call and payload |
+
+**Common false positive**: the route exists in code but is not registered or deployed. Confirm the registration.
+
+**Safe active check**: one request to each old version of one read-only operation, compared with the current version.
+
+#### API10:2023 Unsafe consumption of APIs
+
+CWE-20, CWE-345, CWE-502, CWE-611 · ASVS v5.0.0-1.5.1, v5.0.0-1.5.2, v5.0.0-12.3.2 · [Example](../references/api-security-examples.md#api102023-unsafe-consumption-of-apis)
+
+| Check | Finding when | Evidence |
+|-------|--------------|----------|
+| Data from partners and third parties | Used in queries, commands, HTML or decisions without the validation applied to user input | Response handling path |
+| Parsers | XML resolves external entities; native deserialization of external data | Parser construction and load call |
+| Webhooks | No signature check or replay protection, signature computed over a parsed or re-serialized body, or compared with non-constant-time equality | Handler |
+| Outbound transport | No TLS or certificate verification, redirects followed to hosts not on an allowlist (credentials or the request body can follow), no timeout or response size limit | Client configuration |
+
+**Common false positive**: the library verifies the signature or disables entities by default in the version in use. Check the version and its documented default.
+
+**Safe active check**: with a test webhook secret, send one unsigned event; it must be rejected without side effects.
+
+### 3. Gateway and platform configuration
+
+First confirm that clients cannot reach the service without passing the gateway. Then check each route, not only global settings. For other gateways, find the same controls: authentication, rate limit, size limit, TLS and trusted headers.
+
+#### 3.1 Kong
+
+| Setting | Expected | Finding when |
+|---------|----------|--------------|
+| Authentication plugin (`jwt`, `key-auth`, `openid-connect`) | On every non-public route or its service | A route has none; `config.anonymous` is set and nothing rejects that consumer; `jwt` lacks `exp` in `config.claims_to_verify` and the backend does not check expiry; `key-auth` is the only authentication of a user |
+| `rate-limiting`: `config.minute` or another period, `config.limit_by` | A value the backend can sustain, keyed on an identity the client cannot choose | Plugin absent on login or costly routes |
+| `rate-limiting`: `config.policy` | `redis` (or `cluster`, not in hybrid or Konnect deployments) when the limit must hold across nodes | `local` (default) on several nodes, where each counts alone |
+| `rate-limiting`: `config.fault_tolerant` | `false` where the limit is a security control | `true` (default) lets requests pass when the counter store fails |
+| `request-size-limiting`: `config.allowed_payload_size`, `config.size_unit` | Close to the largest legitimate body | Absent, or left at the default of 128 megabytes |
+
+#### 3.2 nginx
+
+| Directive | Expected | Finding when |
+|-----------|----------|--------------|
+| `limit_req_zone` in `http`, `limit_req` in `http`, `server` or `location` | A zone and an applied `limit_req` cover login and costly locations | Zone never applied, or a lower-level `limit_req` replaces the inherited one with a weaker zone |
+| `client_max_body_size` | Per location; default is `1m` | `0` (check disabled) or far above need |
+| `ssl_protocols` | `TLSv1.2 TLSv1.3` only | Older versions listed, or the directive is absent on nginx older than 1.27.3, whose default includes TLS 1.0 and 1.1 |
+| `proxy_set_header` for identity and client address headers | Overwritten by the proxy | Client values pass through or are appended and the application trusts them (v5.0.0-4.1.3) |
+
+#### 3.3 AWS API Gateway (REST API)
+
+| Setting | Expected | Finding when |
+|---------|----------|--------------|
+| Method `AuthorizationType` | `AWS_IAM`, `COGNITO_USER_POOLS` or `CUSTOM` (Lambda authorizer) on non-public methods | `NONE` with no restricting resource policy and no check in the integration |
+| `ApiKeyRequired` | Used for usage plans only | An API key is the only authentication or authorization |
+| Stage `MethodSettings`: `ThrottlingRateLimit`, `ThrottlingBurstLimit` with `HttpMethod: '*'`, `ResourcePath: '/*'`, or per method | Set from backend capacity; throttling is best-effort, not a hard ceiling | No method, stage or usage plan limit, so only account-level limits apply |
+| WAF web ACL on the stage, with a rate-based rule | Present on public stages that need it | Not associated with the stage, or no rate-based rule |
+| `DisableExecuteApiEndpoint` | `true` when a custom domain carries controls such as mutual TLS | Clients can bypass them through the default `execute-api` endpoint |
+
+### 4. Scanners
+
+Scanner output is a lead. Confirm each result in code, or with one benign request under the preconditions, before reporting it. Record the tool version, command and scope. If a tool is not installed or cannot run, record the scan as `Not tested` with the reason.
+
+**OWASP ZAP API scan** (only under the preconditions). The scan sends at least one request for every operation in the definition, including `POST`, `PUT` and `DELETE`, even with `-S`. Scan a copy of the definition with the state-changing operations you have not agreed to removed. Do not use operation count as a bound for outgoing requests or hosts. OpenAPI import can follow redirects, including to another host, even with `-S`. Enforce the request limit and host restriction on every actual outgoing request, including redirects. If those safeguards are unavailable, do not run the scan.
+
 ```bash
-# Parse and analyze OpenAPI spec
-# Look for:
-- Total endpoints and HTTP methods
-- Authentication requirements per endpoint
-- Request/response schemas
-- Rate limiting documentation
-- Deprecated endpoints
+mkdir -p zap && cp openapi.json zap/ && chmod -R a+rwX zap   # the container user writes here
+export ZAP_AUTH_HEADER_VALUE="Bearer <test account token>"
+docker run --rm -e ZAP_AUTH_HEADER_VALUE -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
+  zap-api-scan.py -t openapi.json -f openapi -S -O https://staging.api.example.test -J report.json -r report.html
 ```
 
-**Without OpenAPI Spec (Code Analysis):**
-- Scan route definitions in framework-specific patterns:
-  - Express: `app.get()`, `router.post()`
-  - Django: `path()`, `url()`
-  - Rails: `resources`, `get/post/put/delete`
-  - Spring: `@GetMapping`, `@RequestMapping`
-  - FastAPI: `@app.get()`, decorator-based routes
+`-S` skips the active scan and must remain in this procedure. The `-O` server override applies only to OpenAPI. For SOAP, verify that the definition points to the agreed test host. If it points elsewhere, update a local copy before scanning or skip the scan. For GraphQL, use the agreed endpoint and a local schema. The host and request limits above apply to each format.
 
-**Key Questions:**
-- How many endpoints exist?
-- Which require authentication vs. public?
-- What data types are exchanged?
-- Are there file upload endpoints?
-- Are there admin/debug endpoints?
+Exit codes: 0 pass, 1 at least one FAIL, 2 warnings only, 3 the scan failed. In `zap/report.json`, read `site[].alerts[]`: `name`, `riskcode`, `confidence`, `cweid`, `instances`. ZAP ratings are not report severities. A clean run says little about API1, API3, API5 and API6, which need knowledge of who may do what.
 
-#### 1.2 Authentication Mechanism Identification
+**Semgrep** (source only, sends no requests to the target; downloads rules from the Semgrep registry):
 
-Document all auth mechanisms in use:
-
-| Mechanism | Indicators | Security Considerations |
-|-----------|-----------|------------------------|
-| **JWT** | `Authorization: Bearer eyJ...` | Algorithm, signing key strength, expiration |
-| **OAuth 2.0** | `/oauth/authorize`, `/oauth/token` | Flow type, PKCE, state parameter, redirect URI |
-| **API Keys** | `X-API-Key`, `api_key` query param | Key rotation, transmission security, scope |
-| **Session Cookies** | `Set-Cookie: sessionid=...` | HttpOnly, Secure, SameSite, expiration |
-| **mTLS** | Client certificate requirements | Certificate validation, revocation |
-| **Basic Auth** | `Authorization: Basic base64` | HTTPS enforcement, credential storage |
-
-### Phase 2: Authentication Security Assessment
-
-#### 2.1 JWT Security Testing
-
-**Common JWT Vulnerabilities:**
-
-1. **Algorithm Confusion (CVE-2015-9235)**
-   ```
-   Attack: Change algorithm from RS256 to none or HS256
-   Header: {"alg":"none","typ":"JWT"}
-   Result: Token accepted without verification
-   ```
-
-2. **Weak Signing Keys**
-   ```bash
-   # Test for weak secrets if using HS256
-   # Use jwt_tool or hashcat for brute force
-   jwt_tool.py token_here -C -d /usr/share/wordlists/rockyou.txt
-   ```
-
-3. **Missing Expiration**
-   ```
-   Check: Does payload contain "exp" claim?
-   Risk: Tokens valid forever if stolen
-   ```
-
-4. **Token Storage Issues**
-   ```javascript
-   // Insecure: localStorage (XSS accessible)
-   localStorage.setItem('jwt', token);
-   
-   // More secure: httpOnly cookie
-   document.cookie = "jwt=" + token + "; HttpOnly; Secure; SameSite=Strict";
-   ```
-
-**Testing Checklist:**
-- [ ] Test algorithm confusion (change alg to "none")
-- [ ] Attempt key confusion attacks (RS256 → HS256)
-- [ ] Check for missing expiration (exp claim)
-- [ ] Verify signature validation cannot be bypassed
-- [ ] Test token revocation mechanisms
-- [ ] Check for sensitive data in JWT payload
-
-#### 2.2 OAuth 2.0 Security Testing
-
-**Critical Checks:**
-
-1. **Authorization Code Flow**
-   ```
-   Required: PKCE (Proof Key for Code Exchange)
-   Check: code_challenge and code_verifier parameters
-   Risk: Without PKCE, auth codes can be stolen and used
-   ```
-
-2. **State Parameter**
-   ```
-   Required: Random state parameter to prevent CSRF
-   Check: Is state validated on callback?
-   Attack: Omit state → CSRF login attack
-   ```
-
-3. **Redirect URI Validation**
-   ```
-   Check: Is redirect_uri strictly validated?
-   Attack: redirect_uri=https://attacker.com/callback
-   Risk: Authorization code/token sent to attacker
-   ```
-
-4. **Scope Validation**
-   ```
-   Check: Can user modify requested scopes?
-   Attack: Change scope=read to scope=admin
-   Risk: Privilege escalation via scope manipulation
-   ```
-
-**Testing Checklist:**
-- [ ] Verify PKCE implementation for public clients
-- [ ] Test state parameter CSRF protection
-- [ ] Attempt redirect URI manipulation
-- [ ] Test scope escalation attacks
-- [ ] Check for open redirect vulnerabilities
-- [ ] Verify token endpoint authentication
-
-#### 2.3 API Key Security
-
-**Common Issues:**
-
-1. **Key Exposure**
-   ```bash
-   # Search for hardcoded keys
-   grep -r "api_key\|apikey\|api-key" --include="*.js" --include="*.py" --include="*.env"
-   
-   # Check client-side code
-   # API keys in frontend code can be stolen
-   ```
-
-2. **Insufficient Scope**
-   ```
-   Issue: Single key with full access
-   Best Practice: Scoped keys (read-only, write, admin)
-   ```
-
-3. **Missing Rotation**
-   ```
-   Check: Can keys be rotated without downtime?
-   Risk: Compromised keys valid indefinitely
-   ```
-
-### Phase 3: OWASP API Top 10 Deep Assessment
-
-#### API1: Broken Object Level Authorization (BOLA/IDOR)
-
-> **Risk**: Attackers access other users' data by manipulating object IDs
-
-**Real-World Impact**:
-- **2019**: First American Financial exposed 885 million records via IDOR
-- **2020**: Twitter API IDOR allowed viewing protected tweets
-- **2021**: Facebook IDOR exposed private posts
-
-**Attack Scenarios:**
-
-1. **Sequential ID Manipulation**
-   ```http
-   GET /api/users/123/orders
-   
-   # Try:
-   GET /api/users/124/orders  # Access other user's orders
-   GET /api/users/1/orders    # Access admin's orders
-   ```
-
-2. **UUID Predictability**
-   ```
-   If using predictable UUIDv1 (timestamp-based):
-   Generate nearby UUIDs to find other users
-   ```
-
-3. **Batch Endpoint Bypass**
-   ```http
-   POST /api/orders/bulk
-   {
-     "order_ids": [1001, 1002, 1003, 1004]  # Can access any IDs?
-   }
-   ```
-
-4. **Indirect Object References**
-   ```http
-   GET /api/orders?id=1001
-   
-   # vs
-   
-   GET /api/orders?id=1001&user_id=123  # Is user_id validated?
-   ```
-
-**Testing Approach:**
-
-1. **Map Object IDs**: Identify all endpoints accepting object IDs
-2. **Cross-User Testing**: 
-   - Create User A and User B accounts
-   - Have User A create resources
-   - Attempt to access with User B's credentials
-3. **Batch Testing**: Test if batch endpoints filter by ownership
-4. **File Access**: Test file download endpoints with different IDs
-5. **IDOR Automation**:
-   ```bash
-   # Use Burp Intruder or custom script
-   # Iterate through IDs and check for 200 responses
-   for i in {1..1000}; do
-     curl -H "Authorization: Bearer $TOKEN" \
-          "https://api.example.com/orders/$i" | grep -q "order_id" && echo "Found: $i"
-   done
-   ```
-
-**Remediation:**
-```python
-# BAD: No ownership check
-def get_order(order_id):
-    return Order.objects.get(id=order_id)
-
-# GOOD: Verify ownership
-def get_order(order_id, user):
-    return Order.objects.get(id=order_id, user=user)
-    # Or: Check ownership after retrieval
-    order = Order.objects.get(id=order_id)
-    if order.user_id != user.id:
-        raise PermissionDenied()
-    return order
-```
-
-#### API2: Broken Authentication
-
-> **Risk**: Weak authentication allows account takeover
-
-**Real-World Impact**:
-- **2022**: Uber breach via compromised contractor account
-- **2023**: 23andMe breach via credential stuffing
-
-**Attack Scenarios:**
-
-1. **Credential Stuffing**
-   ```bash
-   # Automated login attempts with breached credentials
-   # APIs often lack CAPTCHA or rate limiting
-   ```
-
-2. **JWT None Algorithm**
-   ```
-   Header: {"alg":"none","typ":"JWT"}
-   Payload: {"user_id":1,"role":"admin"}
-   Signature: (empty)
-   
-   Result: Server accepts unsigned token
-   ```
-
-3. **Weak Password Policy**
-   ```
-   POST /api/login
-   {"username":"admin","password":"123456"}
-   
-   # Test common passwords
-   # Check minimum length requirements
-   ```
-
-4. **Session Fixation**
-   ```
-   Attacker sets session ID
-   Victim logs in with attacker's session ID
-   Attacker uses same session ID to access account
-   ```
-
-**Testing Approach:**
-
-1. **Brute Force Testing**:
-   ```bash
-   # Test login endpoint rate limiting
-   for i in {1..100}; do
-     curl -X POST https://api.example.com/login \
-          -d "username=admin&password=wrong$i"
-   done
-   # Check if account locks or IP is blocked
-   ```
-
-2. **Token Security**:
-   - Decode JWT and analyze claims
-   - Test algorithm confusion
-   - Check expiration and refresh mechanisms
-   - Test token revocation
-
-3. **Password Policy**:
-   - Test minimum length (should be 12+)
-   - Test complexity requirements
-   - Check common password blocking
-   - Verify secure password reset flow
-
-4. **Multi-Factor Authentication**:
-   - Is MFA enforced for sensitive operations?
-   - Can MFA be bypassed?
-   - Are backup codes secure?
-
-**Remediation:**
-```python
-# Implement rate limiting
-from django_ratelimit.decorators import ratelimit
-
-@ratelimit(key='ip', rate='5/m', method='POST')
-def login(request):
-    # Login logic
-    pass
-
-# Strong password validation
-from django.contrib.auth.password_validation import validate_password
-
-def validate_user_password(password):
-    try:
-        validate_password(password)
-    except ValidationError as e:
-        raise e
-
-# Secure JWT configuration
-JWT_SETTINGS = {
-    'ALGORITHM': 'HS256',  # Use strong algorithms only
-    'VERIFY_EXPIRATION': True,
-    'EXPIRATION_DELTA': timedelta(minutes=15),
-    'REFRESH_EXPIRATION_DELTA': timedelta(days=7),
-}
-```
-
-#### API3: Broken Object Property Level Authorization
-
-> **Risk**: Mass assignment and data over-exposure
-
-**Real-World Impact**:
-- **2012**: GitHub mass assignment allowed unauthorized repo access
-- **2019**: Facebook mass assignment exposed user data
-
-**Attack Scenarios:**
-
-1. **Mass Assignment**
-   ```http
-   POST /api/users
-   {
-     "username": "newuser",
-     "email": "user@example.com",
-     "password": "password123",
-     "role": "admin",  # Should not be user-settable
-     "is_verified": true  # Should not be user-settable
-   }
-   ```
-
-2. **Response Over-Exposure**
-   ```http
-   GET /api/users/123
-   
-   Response:
-   {
-     "id": 123,
-     "username": "john",
-     "email": "john@example.com",
-     "password_hash": "$2b$12$...",  # Should not be exposed!
-     "ssn": "123-45-6789",  # PII exposure
-     "internal_notes": "Difficult customer"
-   }
-   ```
-
-3. **Field-Level Authorization Bypass**
-   ```http
-   PUT /api/users/123
-   {
-     "salary": 200000  # Can regular users modify this?
-   }
-   ```
-
-**Testing Approach:**
-
-1. **Mass Assignment Testing**:
-   ```python
-   # Send extra fields in POST/PUT requests
-   payload = {
-       "username": "test",
-       "email": "test@test.com",
-       "password": "password",
-       "role": "admin",  # Try to escalate
-       "is_admin": True,
-       "credit_balance": 10000
-   }
-   ```
-
-2. **Response Analysis**:
-   - Capture all API responses
-   - Look for sensitive fields (passwords, tokens, PII)
-   - Compare responses for different user roles
-   - Check if internal fields are exposed
-
-3. **GraphQL Over-Exposure**:
-   ```graphql
-   # Request fields you shouldn't see
-   query {
-     user(id: 123) {
-       id
-       name
-       email
-       password  # Should be rejected
-       ssn       # Should be rejected
-       salary    # Should be rejected for non-admins
-     }
-   }
-   ```
-
-**Remediation:**
-```python
-# Use allowlist approach
-ALLOWED_USER_FIELDS = ['username', 'email', 'password']
-
-def update_user(user_id, data, current_user):
-    # Filter input to allowed fields only
-    filtered_data = {k: v for k, v in data.items() 
-                     if k in ALLOWED_USER_FIELDS}
-    
-    # Check field-level permissions
-    if 'role' in data and not current_user.is_admin:
-        raise PermissionDenied("Cannot modify role")
-    
-    return User.objects.filter(id=user_id).update(**filtered_data)
-
-# Response serialization
-class UserSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = User
-        fields = ['id', 'username', 'email']  # Explicit allowlist
-        # Never include: password, ssn, internal_notes
-```
-
-#### API4: Unrestricted Resource Consumption
-
-> **Risk**: DoS via resource exhaustion, financial drain
-
-**Real-World Impact**:
-- **2023**: OpenAI API abuse cost companies thousands
-- **2022**: GraphQL query DoS attacks on multiple platforms
-
-**Attack Scenarios:**
-
-1. **Rate Limit Bypass**
-   ```http
-   # Distributed attack from multiple IPs
-   # Or using different API keys
-   # Or changing User-Agent headers
-   ```
-
-2. **Expensive Query Abuse**
-   ```graphql
-   # Deeply nested GraphQL query
-   query {
-     users {
-       posts {
-         comments {
-           author {
-             posts {
-               comments {
-                 author {
-                   posts { ... }  # Infinite recursion potential
-                 }
-               }
-             }
-           }
-         }
-       }
-     }
-   }
-   ```
-
-3. **Large Payload Attacks**
-   ```http
-   POST /api/upload
-   Content-Length: 1000000000  # 1GB file
-   
-   # Or JSON bomb:
-   {"a":{"a":{"a":{"a":...}}}}  # Deeply nested JSON
-   ```
-
-4. **Pagination Abuse**
-   ```http
-   GET /api/items?limit=1000000  # Request all records
-   GET /api/items?page=1&per_page=10000  # Large page size
-   ```
-
-**Testing Approach:**
-
-1. **Rate Limit Testing**:
-   ```bash
-   # Test from single IP
-   for i in {1..1000}; do
-     curl https://api.example.com/data
-   done
-   
-   # Test bypass methods:
-   # - Different API keys
-   # - Rotating User-Agents
-   # - Distributed requests
-   ```
-
-2. **GraphQL DoS**:
-   ```bash
-   # Test query complexity
-   # Test query depth
-   # Test expensive operations
-   ```
-
-3. **Resource Exhaustion**:
-   - Upload extremely large files
-   - Send deeply nested JSON
-   - Request massive result sets
-   - Trigger expensive database queries
-
-**Remediation:**
-```python
-# Rate limiting
-from django_ratelimit.decorators import ratelimit
-
-@ratelimit(key='user', rate='100/h', method=['GET', 'POST'])
-def api_endpoint(request):
-    pass
-
-# GraphQL safeguards
-GRAPHQL_SETTINGS = {
-    'MAX_DEPTH': 10,
-    'MAX_COMPLEXITY': 1000,
-    'DISABLE_INTROSPECTION': True,  # In production
-}
-
-# Pagination limits
-MAX_PAGE_SIZE = 100
-DEFAULT_PAGE_SIZE = 20
-
-def get_items(request):
-    page_size = min(
-        int(request.GET.get('limit', DEFAULT_PAGE_SIZE)),
-        MAX_PAGE_SIZE
-    )
-    return Item.objects.all()[:page_size]
-
-# File upload limits
-MAX_UPLOAD_SIZE = 10 * 1024 * 1024  # 10MB
-
-# Timeout configuration
-REQUEST_TIMEOUT = 30  # seconds
-```
-
-#### API5: Broken Function Level Authorization
-
-> **Risk**: Access to admin/sensitive functions without proper authorization
-
-**Real-World Impact**:
-- **2020**: Twitter admin tool breach
-- **2021**: Parler admin API exposed
-
-**Attack Scenarios:**
-
-1. **Admin Endpoint Discovery**
-   ```http
-   GET /api/admin/users  # Try common admin paths
-   GET /api/v1/admin/config
-   GET /api/internal/audit-logs
-   GET /api/debug/info
-   ```
-
-2. **HTTP Method Switching**
-   ```http
-   GET /api/users/123    # Allowed for regular users
-   DELETE /api/users/123 # Should require admin, but is it checked?
-   PUT /api/users/123/role  # Can users change their own role?
-   ```
-
-3. **Parameter-Based Access Control**
-   ```http
-   POST /api/users
-   {
-     "username": "test",
-     "role": "admin"  # Is this validated server-side?
-   }
-   ```
-
-**Testing Approach:**
-
-1. **Endpoint Enumeration**:
-   ```bash
-   # Use wordlists to find admin endpoints
-   # Common paths: /admin, /internal, /debug, /system
-   ```
-
-2. **Method Testing**:
-   ```bash
-   # For each endpoint, test all HTTP methods
-   curl -X GET /api/resource
-   curl -X POST /api/resource
-   curl -X PUT /api/resource
-   curl -X DELETE /api/resource
-   curl -X PATCH /api/resource
-   ```
-
-3. **Role Escalation**:
-   - Create regular user account
-   - Attempt to access admin endpoints
-   - Try to modify role/privilege fields
-
-**Remediation:**
-```python
-# Centralized authorization decorator
-from functools import wraps
-
-def require_admin(f):
-    @wraps(f)
-    def decorated_function(request, *args, **kwargs):
-        if not request.user.is_admin:
-            return Response(
-                {"error": "Admin access required"}, 
-                status=403
-            )
-        return f(request, *args, **kwargs)
-    return decorated_function
-
-@require_admin
-def admin_endpoint(request):
-    pass
-
-# Middleware approach
-class AdminAuthorizationMiddleware:
-    def __init__(self, get_response):
-        self.get_response = get_response
-        self.admin_paths = ['/api/admin/', '/api/internal/']
-    
-    def __call__(self, request):
-        if any(request.path.startswith(path) for path in self.admin_paths):
-            if not request.user.is_admin:
-                return HttpResponseForbidden()
-        return self.get_response(request)
-```
-
-#### API6: Unrestricted Access to Sensitive Business Flows
-
-> **Risk**: Automated abuse of business logic
-
-**Real-World Impact**:
-- **Ticket scalping**: Bots buying all concert tickets
-- **E-commerce**: Inventory hoarding, price scraping
-- **Crypto**: Flash loan attacks via API manipulation
-
-**Attack Scenarios:**
-
-1. **Inventory Exhaustion**
-   ```http
-   POST /api/cart/add
-   {"product_id": 123, "quantity": 999999}  # Buy all inventory
-   ```
-
-2. **Automated Purchasing**
-   ```http
-   # Script that completes purchase faster than humans
-   # Bypassing any client-side rate limits
-   ```
-
-3. **Price Manipulation**
-   ```http
-   POST /api/order
-   {
-     "items": [...],
-     "total": 1.00  # Is total calculated server-side?
-   }
-   ```
-
-4. **Reservation Abuse**
-   ```http
-   POST /api/reservations
-   {"resource_id": 123, "start": "2024-01-01", "end": "2025-12-31"}
-   # Reserve resource for entire year
-   ```
-
-**Testing Approach:**
-
-1. **Business Logic Testing**:
-   - Attempt to complete purchases with modified prices
-   - Try to add negative quantities
-   - Test race conditions in multi-step flows
-   - Attempt to bypass payment steps
-
-2. **Automation Testing**:
-   ```python
-   # Script to test if flows can be automated
-   import requests
-   import time
-   
-   start = time.time()
-   for i in range(100):
-       requests.post('/api/purchase', json={...})
-   elapsed = time.time() - start
-   
-   # If no rate limiting, 100 requests complete quickly
-   ```
-
-**Remediation:**
-```python
-# Server-side price calculation
-def create_order(items, user):
-    total = sum(item.product.price * item.quantity for item in items)
-    # Never trust client-provided total
-    
-    # Inventory checks
-    for item in items:
-        if item.quantity > item.product.available_stock:
-            raise ValidationError("Insufficient inventory")
-    
-    # Rate limiting per user
-    if user.orders.filter(created_at__gte=timezone.now() - timedelta(hours=1)).count() > 10:
-        raise RateLimitError("Too many orders")
-    
-    return Order.objects.create(user=user, items=items, total=total)
-
-# CAPTCHA for sensitive operations
-from django_recaptcha.fields import ReCaptchaField
-
-class PurchaseForm(forms.Form):
-    recaptcha = ReCaptchaField()
-    # ... other fields
-```
-
-#### API7: Server-Side Request Forgery (SSRF)
-
-> **Risk**: Server makes requests to attacker-controlled or internal resources
-
-**Real-World Impact**:
-- **2019**: Capital One breach via SSRF (100M records)
-- **2021**: Multiple cloud metadata service exploits
-
-**Attack Scenarios:**
-
-1. **Cloud Metadata Access**
-   ```http
-   GET /api/fetch?url=http://169.254.169.254/latest/meta-data/iam/security-credentials/
-   # Retrieves AWS credentials
-   ```
-
-2. **Internal Service Access**
-   ```http
-   GET /api/fetch?url=http://localhost:8080/admin
-   GET /api/fetch?url=http://internal-api.company.local/secrets
-   ```
-
-3. **URL Bypass Techniques**
-   ```
-   http://127.0.0.1 → localhost bypass
-   http://0177.0.0.1 → Octal encoding
-   http://2130706433 → Decimal IP
-   http://0x7f.0x0.0x0.0x1 → Hex encoding
-   http://[::ffff:127.0.0.1] → IPv6
-   http://127.1 → Shortened
-   ```
-
-4. **DNS Rebinding**
-   ```
-   Attacker controls DNS that resolves to:
-   - First request: legitimate.com → 1.2.3.4
-   - Second request: attacker.com → 169.254.169.254
-   ```
-
-**Testing Approach:**
-
-1. **Basic SSRF Testing**:
-   ```bash
-   # Test internal IP access
-   curl "https://api.example.com/fetch?url=http://169.254.169.254/"
-   curl "https://api.example.com/fetch?url=http://localhost:22"
-   curl "https://api.example.com/fetch?url=file:///etc/passwd"
-   ```
-
-2. **Bypass Testing**:
-   ```bash
-   # Try various encodings
-   curl "https://api.example.com/fetch?url=http://0177.0.0.1/"
-   curl "https://api.example.com/fetch?url=http://2130706433/"
-   curl "https://api.example.com/fetch?url=http://[::ffff:127.0.0.1]/"
-   ```
-
-3. **Port Scanning via SSRF**:
-   ```bash
-   # Test if server can reach internal ports
-   for port in 22 80 443 3306 5432 6379 8080; do
-     curl "https://api.example.com/fetch?url=http://localhost:$port"
-   done
-   ```
-
-**Remediation:**
-```python
-import ipaddress
-import re
-from urllib.parse import urlparse
-
-def is_internal_ip(ip_str):
-    """Check if IP is internal/private"""
-    try:
-        ip = ipaddress.ip_address(ip_str)
-        return ip.is_private or ip.is_loopback or ip.is_reserved
-    except ValueError:
-        return False
-
-def validate_url(url):
-    """Validate URL for SSRF prevention"""
-    parsed = urlparse(url)
-    
-    # Allowlist approach (recommended)
-    allowed_hosts = ['api.trusted.com', 'cdn.trusted.com']
-    if parsed.hostname not in allowed_hosts:
-        raise ValidationError("URL not in allowlist")
-    
-    # Blocklist approach (supplementary)
-    blocked_schemes = ['file', 'ftp', 'gopher', 'dict']
-    if parsed.scheme in blocked_schemes:
-        raise ValidationError("Scheme not allowed")
-    
-    # Resolve and check IP
-    import socket
-    try:
-        ip = socket.gethostbyname(parsed.hostname)
-        if is_internal_ip(ip):
-            raise ValidationError("Internal IPs not allowed")
-    except socket.gaierror:
-        raise ValidationError("Could not resolve hostname")
-    
-    return url
-
-# Alternative: Use a dedicated SSRF protection library
-# pip install ssrf-protect
-from ssrf_protect import SSRFProtect
-
-@SSRFProtect()
-def fetch_url(request):
-    url = request.GET.get('url')
-    # Safe to fetch
-    return requests.get(url)
-```
-
-#### API8: Security Misconfiguration
-
-> **Risk**: Insecure default configurations expose APIs to attacks
-
-**Real-World Impact**:
-- **2018**: Tesla Kubernetes API exposed (cryptomining)
-- **2020**: Multiple Elasticsearch instances exposed without auth
-
-**Attack Scenarios:**
-
-1. **CORS Misconfiguration**
-   ```http
-   Access-Control-Allow-Origin: *  # Too permissive
-   Access-Control-Allow-Credentials: true  # Dangerous combination
-   ```
-
-2. **Verbose Error Messages**
-   ```json
-   {
-     "error": "SQL syntax error near 'user_id = 123'",
-     "stack_trace": "...",
-     "query": "SELECT * FROM users WHERE user_id = 123"
-   }
-   ```
-
-3. **Missing Security Headers**
-   ```http
-   # Missing headers:
-   X-Content-Type-Options: nosniff
-   X-Frame-Options: DENY
-   Content-Security-Policy: ...
-   Strict-Transport-Security: max-age=31536000
-   ```
-
-4. **Debug Mode Enabled**
-   ```
-   /api/debug/vars  # Exposes Go runtime variables
-   /api/swagger-ui/  # API documentation with try-it feature
-   /api/actuator/health  # Spring Boot endpoints
-   ```
-
-**Testing Approach:**
-
-1. **Security Headers Check**:
-   ```bash
-   curl -I https://api.example.com/endpoint | grep -i "access-control\|x-"
-   ```
-
-2. **Error Handling Test**:
-   ```bash
-   # Trigger errors and check responses
-   curl "https://api.example.com/endpoint?param=' OR 1=1--"
-   curl "https://api.example.com/endpoint" -X INVALID_METHOD
-   ```
-
-3. **Debug Endpoint Discovery**:
-   ```bash
-   # Common debug paths
-   /debug
-   /actuator
-   /swagger-ui
-   /api-docs
-   /health
-   /metrics
-   ```
-
-**Remediation:**
-```python
-# Django middleware for security headers
-class SecurityHeadersMiddleware:
-    def __init__(self, get_response):
-        self.get_response = get_response
-    
-    def __call__(self, request):
-        response = self.get_response(request)
-        
-        # Security headers
-        response['X-Content-Type-Options'] = 'nosniff'
-        response['X-Frame-Options'] = 'DENY'
-        response['X-XSS-Protection'] = '1; mode=block'
-        response['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains'
-        response['Content-Security-Policy'] = "default-src 'self'"
-        response['Referrer-Policy'] = 'strict-origin-when-cross-origin'
-        
-        # CORS (restrictive)
-        response['Access-Control-Allow-Origin'] = 'https://trusted-domain.com'
-        response['Access-Control-Allow-Methods'] = 'GET, POST, PUT, DELETE'
-        response['Access-Control-Allow-Headers'] = 'Content-Type, Authorization'
-        
-        return response
-
-# Disable debug mode in production
-DEBUG = False
-
-# Custom error handler (don't expose internals)
-from django.http import JsonResponse
-
-def custom_error_handler(request, exception=None):
-    return JsonResponse(
-        {"error": "An error occurred"},
-        status=500
-    )
-```
-
-#### API9: Improper Inventory Management
-
-> **Risk**: Shadow APIs and undocumented endpoints create attack surface
-
-**Real-World Impact**:
-- **2021**: Facebook API exposed user data via undocumented endpoint
-- **2022**: Twitter API v1.1 endpoints still accessible after v2 launch
-
-**Attack Scenarios:**
-
-1. **Shadow API Discovery**
-   ```
-   Compare OpenAPI spec with actual code
-   Look for endpoints not in documentation
-   ```
-
-2. **Deprecated API Usage**
-   ```http
-   GET /api/v1/users  # Old version still active
-   GET /api/v2/users  # New version
-   # v1 may have known vulnerabilities
-   ```
-
-3. **Environment Confusion**
-   ```
-   Production API: api.company.com
-   Staging API: api-staging.company.com  # Exposed?
-   Dev API: api-dev.company.com  # Exposed with debug enabled?
-   ```
-
-**Testing Approach:**
-
-1. **API Inventory**:
-   ```bash
-   # Extract all routes from code
-   grep -r "@app.route\|@GetMapping\|path(" --include="*.py" --include="*.java"
-   
-   # Compare with OpenAPI spec
-   # Identify undocumented endpoints
-   ```
-
-2. **Version Testing**:
-   ```bash
-   # Test old API versions
-   curl https://api.example.com/v1/users
-   curl https://api.example.com/v2/users
-   ```
-
-3. **Environment Discovery**:
-   ```bash
-   # Check for exposed environments
-   curl https://api-staging.example.com/health
-   curl https://api-dev.example.com/debug
-   ```
-
-**Remediation:**
-```yaml
-# API Gateway configuration (Kong example)
-plugins:
-  - name: request-termination
-    config:
-      status_code: 410
-      message: "API version deprecated"
-    route: api-v1-routes
-
-# Automated API discovery
-# Use tools like:
-# - OWASP ZAP API scanner
-# - Postman collection generator
-# - Swagger Codegen
-
-# Regular audits
-# Monthly: Compare deployed endpoints with documentation
-# Quarterly: Review and deprecate old API versions
-```
-
-#### API10: Unsafe Consumption of APIs
-
-> **Risk**: Trusting third-party API responses leads to injection attacks
-
-**Real-World Impact**:
-- **2020**: Multiple XXE attacks via external API responses
-- **2021**: Deserialization attacks from webhook payloads
-
-**Attack Scenarios:**
-
-1. **XXE via External API**
-   ```xml
-   <!-- Malicious response from third-party API -->
-   <?xml version="1.0"?>
-   <!DOCTYPE foo [
-     <!ENTITY xxe SYSTEM "file:///etc/passwd">
-   ]>
-   <data>&xxe;</data>
-   ```
-
-2. **Deserialization Attack**
-   ```python
-   # Attacker controls serialized data
-   import pickle
-   malicious = b'...crafted pickle payload...'
-   data = pickle.loads(malicious)  # RCE!
-   ```
-
-3. **Webhook Replay**
-   ```http
-   # Attacker captures webhook and replays it
-   POST /api/webhooks/payment
-   X-Webhook-Signature: valid_signature
-   {"event": "payment.success", "amount": 1000}
-   
-   # Replay same request to double credits
-   ```
-
-4. **JSON Injection**
-   ```json
-   // Malicious JSON from external API
-   {
-     "username": "admin",
-     "bio": "<script>alert('XSS')</script>"
-   }
-   ```
-
-**Testing Approach:**
-
-1. **XXE Testing**:
-   ```bash
-   # If API accepts XML from third parties
-   # Send malicious XML to test for XXE
-   ```
-
-2. **Deserialization Testing**:
-   ```bash
-   # Check for unsafe deserialization
-   # Look for pickle, ObjectInputStream, unserialize
-   ```
-
-3. **Webhook Security**:
-   ```bash
-   # Test webhook replay
-   # Check signature validation
-   # Verify timestamp/nonce checks
-   ```
-
-**Remediation:**
-```python
-# XXE Prevention
-import xml.etree.ElementTree as ET
-from defusedxml import ElementTree as DefusedET
-
-def parse_xml_safely(xml_string):
-    # Use defusedxml to prevent XXE
-    return DefusedET.fromstring(xml_string)
-
-# Deserialization Safety
-import json
-
-def safe_deserialize(data):
-    # Use JSON instead of pickle for untrusted data
-    return json.loads(data)
-    
-    # If you must use pickle, sign the data
-    import hmac
-    import hashlib
-    
-    signature = hmac.new(
-        SECRET_KEY,
-        data,
-        hashlib.sha256
-    ).hexdigest()
-    
-    if not hmac.compare_digest(signature, expected_signature):
-        raise ValueError("Invalid signature")
-    
-    return pickle.loads(data)
-
-# Webhook Security
-import hmac
-import hashlib
-import time
-
-def verify_webhook(request):
-    # Verify signature
-    signature = request.headers.get('X-Webhook-Signature')
-    expected = hmac.new(
-        WEBHOOK_SECRET,
-        request.body,
-        hashlib.sha256
-    ).hexdigest()
-    
-    if not hmac.compare_digest(signature, expected):
-        raise ValueError("Invalid signature")
-    
-    # Check timestamp (prevent replay)
-    timestamp = int(request.headers.get('X-Webhook-Timestamp'))
-    if abs(time.time() - timestamp) > 300:  # 5 minutes
-        raise ValueError("Request too old")
-    
-    # Check nonce (prevent replay)
-    nonce = request.headers.get('X-Webhook-Nonce')
-    if nonce in used_nonces:
-        raise ValueError("Nonce already used")
-    used_nonces.add(nonce)
-    
-    return True
-```
-
-### Phase 4: Automated Security Testing
-
-#### 4.1 API Security Scanning
-
-**OWASP ZAP**:
 ```bash
-# Automated API scan
-zap-api-scan.py -t https://api.example.com/openapi.json -f openapi
-
-# With authentication
-zap-api-scan.py -t https://api.example.com/openapi.json \
-  -f openapi \
-  -config "replacer.full_list(0).description=auth" \
-  -config "replacer.full_list(0).enabled=true" \
-  -config "replacer.full_list(0).matchtype=REQ_HEADER" \
-  -config "replacer.full_list(0).matchstr=Authorization" \
-  -config "replacer.full_list(0).replacement=Bearer $TOKEN"
+semgrep scan --config p/security-audit --metrics=off --json --output semgrep.json src/
 ```
 
-**Burp Suite**:
-- Import OpenAPI spec
-- Run active scan on all endpoints
-- Test for BOLA, authentication bypasses
+It exits 0 when it finds issues unless `--error` is given, so read `results[]`, and `errors[]` for files it could not scan.
 
-**Postman Security Tests**:
-```javascript
-// Test for sensitive data in response
-pm.test("Response does not contain sensitive data", function () {
-    pm.expect(pm.response.text()).to.not.include("password");
-    pm.expect(pm.response.text()).to.not.include("secret");
-});
+### 5. Verification
 
-// Test for security headers
-pm.test("Security headers present", function () {
-    pm.response.to.have.header("X-Content-Type-Options");
-    pm.response.to.have.header("X-Frame-Options");
-});
-```
+For each finding:
 
-#### 4.2 Custom Security Tests
+1. Try to disprove it: reopen the lines, resolve the effective middleware and gateway chain, check the common false positive for the category, and confirm the route is deployed.
+2. Set severity and confidence as defined in [templates/finding.md](../templates/finding.md). Severity goes up with unauthenticated reach, cross-tenant access, write access or bulk extraction, and down when it needs a privileged account or a value the attacker cannot obtain. A source-only result that depends on unseen configuration is not `HIGH` confidence.
+3. After a fix, repeat the same check and confirm that legitimate requests still work.
 
-**BOLA Testing Script**:
-```python
-import requests
+## Output
 
-def test_bola(base_url, token, user_a_id, user_b_id):
-    """Test for Broken Object Level Authorization"""
-    
-    # Get User A's token
-    headers = {"Authorization": f"Bearer {token}"}
-    
-    # Try to access User B's resources
-    endpoints = [
-        f"/api/users/{user_b_id}",
-        f"/api/users/{user_b_id}/orders",
-        f"/api/orders?user_id={user_b_id}",
-    ]
-    
-    for endpoint in endpoints:
-        response = requests.get(f"{base_url}{endpoint}", headers=headers)
-        if response.status_code == 200:
-            print(f"BOLA VULNERABILITY: {endpoint}")
-            print(f"User A can access User B's data!")
-```
+Assemble the report with [templates/report.md](../templates/report.md), and write each finding in the format of [templates/finding.md](../templates/finding.md). Add these sections:
 
-**Rate Limit Testing**:
-```python
-import requests
-import time
+- **API inventory**: the discovery table and the authentication mechanisms.
+- **Risk matrix**: all ten rows, each with `Finding`, `No finding`, `N/A` or `Not tested` (with the reason), and the highest severity.
+- **Endpoints not tested**: each one with the reason, including all dynamic checks when the preconditions were not met.
 
-def test_rate_limiting(url, headers, requests_count=100):
-    """Test if rate limiting is enforced"""
-    
-    success_count = 0
-    start_time = time.time()
-    
-    for i in range(requests_count):
-        response = requests.get(url, headers=headers)
-        if response.status_code == 200:
-            success_count += 1
-        elif response.status_code == 429:
-            print(f"Rate limit hit after {i} requests")
-            break
-    
-    elapsed = time.time() - start_time
-    print(f"Made {success_count} requests in {elapsed:.2f} seconds")
-    
-    if success_count == requests_count:
-        print("WARNING: No rate limiting detected!")
-```
+| Category | Status | Highest severity | Evidence or reason |
+|----------|--------|------------------|--------------------|
+| API1:2023 Broken object level authorization | No finding | - | Owner condition in every object query |
+| API2:2023 Broken authentication | Finding | HIGH | F-01 |
+| API3:2023 Broken object property level authorization | No finding | - | Explicit field lists on all serializers |
+| API4:2023 Unrestricted resource consumption | Not tested | - | Gateway configuration not provided |
+| API5:2023 Broken function level authorization | No finding | - | Role check on each admin route |
+| API6:2023 Unrestricted access to sensitive business flows | N/A | - | No flow where automation causes harm |
+| API7:2023 Server-side request forgery | N/A | - | No outbound request takes input |
+| API8:2023 Security misconfiguration | No finding | - | Production settings reviewed |
+| API9:2023 Improper inventory management | No finding | - | Code and definition routes match |
+| API10:2023 Unsafe consumption of APIs | N/A | - | No external API or webhook |
 
-### Phase 5: API Gateway & Infrastructure Review
-
-#### 5.1 Kong Gateway Configuration
-
-```yaml
-# kong.yml
-plugins:
-  # Rate limiting
-  - name: rate-limiting
-    config:
-      minute: 100
-      hour: 1000
-      policy: redis
-      redis_host: redis
-  
-  # CORS (restrictive)
-  - name: cors
-    config:
-      origins:
-        - "https://app.example.com"
-      methods:
-        - GET
-        - POST
-        - PUT
-        - DELETE
-      headers:
-        - Authorization
-        - Content-Type
-      credentials: true
-      max_age: 3600
-  
-  # Request size limiting
-  - name: request-size-limiting
-    config:
-      allowed_payload_size: 10  # MB
-  
-  # Bot detection
-  - name: bot-detection
-    config:
-      deny:
-        - "Mozilla/5.0 (compatible; Googlebot/2.1)"
-  
-  # IP restriction
-  - name: ip-restriction
-    config:
-      allow:
-        - "10.0.0.0/8"
-        - "172.16.0.0/12"
-```
-
-#### 5.2 nginx Configuration
-
-```nginx
-server {
-    listen 443 ssl http2;
-    server_name api.example.com;
-    
-    # SSL configuration
-    ssl_certificate /path/to/cert.pem;
-    ssl_certificate_key /path/to/key.pem;
-    ssl_protocols TLSv1.2 TLSv1.3;
-    ssl_ciphers 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256';
-    
-    # Security headers
-    add_header X-Frame-Options "DENY" always;
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header X-XSS-Protection "1; mode=block" always;
-    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
-    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-    
-    # Rate limiting
-    limit_req_zone $binary_remote_addr zone=api:10m rate=10r/s;
-    limit_req zone=api burst=20 nodelay;
-    
-    # Request size limit
-    client_max_body_size 10M;
-    
-    # Timeout settings
-    proxy_connect_timeout 30s;
-    proxy_send_timeout 30s;
-    proxy_read_timeout 30s;
-    
-    location / {
-        proxy_pass http://backend;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
-}
-```
-
-#### 5.3 AWS API Gateway
-
-```yaml
-# serverless.yml or CloudFormation
-Resources:
-  ApiGateway:
-    Type: AWS::ApiGateway::RestApi
-    Properties:
-      Name: SecureAPI
-      
-  # Throttling
-  ApiGatewayStage:
-    Type: AWS::ApiGateway::Stage
-    Properties:
-      RestApiId: !Ref ApiGateway
-      StageName: prod
-      MethodSettings:
-        - ResourcePath: /*
-          HttpMethod: *
-          ThrottlingBurstLimit: 100
-          ThrottlingRateLimit: 50
-          
-  # WAF
-  WebACL:
-    Type: AWS::WAFv2::WebACL
-    Properties:
-      Name: APIWAF
-      Rules:
-        - Name: RateLimit
-          Priority: 1
-          Statement:
-            RateBasedStatement:
-              Limit: 2000
-              AggregateKeyType: IP
-          Action:
-            Block: {}
-          VisibilityConfig:
-            SampledRequestsEnabled: true
-```
-
-## Output Format
+Example finding (fictitious target):
 
 ```markdown
-## API Security Assessment: [API Name]
+### [HIGH] Access tokens issued for another service are accepted
 
-### Executive Summary
-- **API Type**: REST | GraphQL | gRPC | SOAP
-- **Total Endpoints**: [count]
-- **Authentication**: [JWT | OAuth 2.0 | API Keys | Session]
-- **Risk Rating**: [Critical | High | Medium | Low]
-- **Overall Security Posture**: [Brief assessment]
-
-### API Surface Inventory
-
-#### Authentication Mechanisms
-| Mechanism | Implementation | Security Rating |
-|-----------|---------------|-----------------|
-| JWT | HS256, 15min expiry | ✅ Secure |
-| OAuth 2.0 | PKCE enabled | ✅ Secure |
-
-#### Endpoint Breakdown
-| Category | Count | Auth Required |
-|----------|-------|---------------|
-| Public | 5 | No |
-| Authenticated | 45 | Yes |
-| Admin | 8 | Yes + Admin role |
-
-### Risk Matrix
-
-| OWASP API Ref | Risk | Severity | Status | Evidence |
-|--------------|------|----------|--------|----------|
-| API1 | BOLA | HIGH | Finding | /api/orders/{id} lacks ownership check |
-| API2 | Broken Auth | MEDIUM | Finding | JWT alg=none accepted |
-| API3 | BOPA | HIGH | Finding | Mass assignment on /api/users |
-| API4 | Resource Consumption | LOW | Finding | No rate limiting on search |
-| API5 | BFLA | MEDIUM | Finding | Admin endpoints accessible to users |
-| API6 | Business Flows | N/A | N/A | Not applicable |
-| API7 | SSRF | CRITICAL | Finding | Cloud metadata accessible |
-| API8 | Misconfiguration | MEDIUM | Finding | Debug mode enabled |
-| API9 | Inventory | LOW | Finding | Undocumented /api/internal endpoints |
-| API10 | Unsafe Consumption | HIGH | Finding | Webhooks lack signature validation |
-
-### Critical Findings
-
-#### [CRITICAL] API7: SSRF - Cloud Metadata Exposure
-- **Location**: `/api/fetch?url=` parameter
-- **Impact**: AWS credentials can be extracted, leading to full cloud compromise
-- **Evidence**: 
-  ```
-  GET /api/fetch?url=http://169.254.169.254/latest/meta-data/iam/security-credentials/
-  Response: 200 OK with IAM role credentials
-  ```
-- **Remediation**: Implement URL allowlist, block internal IPs
-
-### High Findings
-[Additional findings...]
-
-### Positive Security Controls
-- ✅ JWT tokens use strong signing (RS256)
-- ✅ HTTPS enforced with TLS 1.2+
-- ✅ Security headers present
-- ✅ Input validation on all endpoints
-
-### Remediation Roadmap
-
-#### Immediate (Critical/High - 1 week)
-1. Fix SSRF vulnerability (API7)
-2. Implement BOLA checks on all object endpoints (API1)
-3. Disable debug mode (API8)
-
-#### Short-term (High/Medium - 1 month)
-4. Implement comprehensive rate limiting (API4)
-5. Add field-level authorization (API3)
-6. Secure admin endpoints (API5)
-
-#### Long-term (Medium/Low - 3 months)
-7. Implement API inventory management (API9)
-8. Add webhook signature validation (API10)
-9. Conduct regular security testing
-
-### Testing Artifacts
-- [ ] OWASP ZAP scan results
-- [ ] Burp Suite scan results
-- [ ] Custom test scripts output
-- [ ] API gateway configuration review
-
-### References
-- OWASP API Security Top 10 (2023)
-- OWASP ASVS v5.0 - V13: API and Web Service
-- OWASP Testing Guide: WSTG-APIT
+- **ID**: F-01
+- **CWE**: CWE-287
+- **OWASP Ref**: API2:2023, ASVS v5.0.0-9.2.3
+- **Location**: src/auth/verify.js:18
+- **Impact**: A holder of a token that the same issuer signed for another service can call the orders API as that token's subject.
+- **Evidence**: `jwt.verify(token, publicKey, { algorithms: ["RS256"], issuer: "https://id.example.test" })` sets no `audience`.
+- **Remediation**: Add `audience: "orders-api"` to the verify options and have the issuer set that `aud` value.
+- **Checked against**: No `aud` check in src/auth/ or in the middleware at src/app.js:12-30; gateway route in kong.yml:8-20 has no token plugin.
+- **Confidence**: HIGH
 ```
 
-## OWASP References
+## References
 
-- **OWASP API Security Top 10 (2023)** — [owasp.org/API-Security](https://owasp.org/API-Security/)
-- **OWASP ASVS v5.0** — V13: API and Web Service Verification
-- **OWASP Testing Guide** — WSTG-APIT: API Testing
-- **OWASP Cheat Sheet Series**:
-  - REST Security
-  - GraphQL Security
-  - JWT Security
-  - OAuth 2.0
-  - SAML Security
-- **OWASP ZAP** — API scanning capabilities
+- OWASP API Security Top 10 2023: <https://api-security.owasp.org/editions/2023/en/0x11-t10/>
+- OWASP ASVS v5.0: V4 API and Web Service, V6 Authentication, V8 Authorization, V9 Self-contained Tokens
+- ZAP API scan: <https://www.zaproxy.org/docs/docker/api-scan/>
+- [API security examples](../references/api-security-examples.md)

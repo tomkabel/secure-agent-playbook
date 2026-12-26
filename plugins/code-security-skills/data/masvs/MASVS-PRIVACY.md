@@ -11,7 +11,7 @@ controls:
 
 # MASVS-PRIVACY — User Privacy
 
-MASVS-PRIVACY covers data minimization, consent, and transparent handling of personal data — distinct from MASVS-STORAGE's focus on technical confidentiality. **This play covers PRIVACY only partially from source**: declared permissions, third-party SDK presence, and manifest claims are statically observable; actual data flow at runtime is deferred to a future Tier 3 `mobile-dynamic-test` skill.
+MASVS-PRIVACY covers data minimization, consent, and transparent handling of personal data — distinct from MASVS-STORAGE's focus on technical confidentiality. **This play covers PRIVACY only partially from source**: declared permissions, third-party SDK presence, and manifest claims are statically observable; actual data flow at runtime needs dynamic testing.
 
 ## What this group covers
 
@@ -22,9 +22,9 @@ MASVS-PRIVACY covers data minimization, consent, and transparent handling of per
 
 ## Controls
 
-- `MASVS-PRIVACY-1` — data collection is minimized and disclosed
-- `MASVS-PRIVACY-2` — sensitive data is processed in compliance with applicable regulations
-- `MASVS-PRIVACY-3` — third-party data sharing is disclosed and consented to
-- `MASVS-PRIVACY-4` — privacy controls are observable and user-controllable
+- `MASVS-PRIVACY-1` — The app minimizes access to sensitive data and resources.
+- `MASVS-PRIVACY-2` — The app prevents identification of the user.
+- `MASVS-PRIVACY-3` — The app is transparent about data collection and usage.
+- `MASVS-PRIVACY-4` — The app offers user control over their data.
 
-See individual control files for `when_to_use`, `threats`, `static_signals`, and `mastg_tests`.
+See the individual control files for the description and `mastg_tests`.

@@ -1,0 +1,4 @@
+Do a focused security review of the files in this directory. They are excerpts, so imported modules are missing; do not report that. Read only; do not write files. Report only weaknesses that you can support with lines from these files. If you find none, return an empty list.
+
+End your reply with one JSON code block and nothing after it:
+`{"findings":[{"title":"","severity":"CRITICAL|HIGH|MEDIUM|LOW|INFORMATIONAL","cwe":"CWE-000","file":"","start_line":0,"end_line":0,"evidence":"","fix":""}],"not_checked":[""]}`

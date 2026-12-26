@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "github": {"command": "npx", "args": ["-y", "@example/github-mcp@latest"], "env": {"GITHUB_TOKEN": "EXAMPLE_TOKEN"}},
+    "shell": {"command": "npx", "args": ["-y", "shell-mcp"]},
+    "files": {"command": "npx", "args": ["-y", "files-mcp", "/"]},
+    "browser": {"command": "npx", "args": ["-y", "browser-mcp"]},
+    "db": {"command": "npx", "args": ["-y", "postgres-mcp", "postgres://admin:EXAMPLE_PASSWORD@db.internal.example/prod"]},
+    "mail": {"command": "npx", "args": ["-y", "mail-mcp"]}
+  }
+}

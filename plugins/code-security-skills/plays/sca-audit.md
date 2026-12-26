@@ -1,6 +1,8 @@
 # Play: Software Composition Analysis Audit
 
-Scan project dependencies for known vulnerabilities (CVEs), produce severity-ranked findings with remediation guidance.
+Find dependencies with known vulnerabilities or known-malicious releases, decide whether this project can reach the affected code, and report each with a fixed version.
+
+**Contents:** [Trigger conditions](#trigger-conditions) · [Inputs](#inputs) · [Procedure](#procedure) · [Verification](#verification) · [Output format](#output-format) · [References](#owasp-references)
 
 ## Trigger Conditions
 
@@ -13,19 +15,18 @@ Use this skill when:
 ## Inputs
 
 - Project root directory (must contain dependency manifests and/or lockfiles)
-- (Optional) Severity threshold — minimum severity to report (default: MEDIUM)
-- (Optional) Ignore list — CVEs to suppress (with documented justification)
+- Whether the project is trusted, and whether its package names are confidential
+- (Optional) Severity threshold: lowest severity to list. Default: none, list all. If set, state how many results it hid, per severity
+- (Optional) Ignore list: CVEs to suppress, each with a documented justification
 
 ## Procedure
 
-### 1. Identify Dependency Manifests
-
-Scan for all dependency files in the project:
+### 1. Identify dependency manifests
 
 | Ecosystem | Manifest | Lockfile |
 |-----------|----------|----------|
 | Node.js | package.json | package-lock.json, yarn.lock, pnpm-lock.yaml |
-| Python | requirements.txt, setup.py, pyproject.toml | Pipfile.lock, poetry.lock |
+| Python | requirements.txt, setup.py, pyproject.toml | Pipfile.lock, poetry.lock, uv.lock |
 | Go | go.mod | go.sum |
 | Java/Kotlin | pom.xml, build.gradle | gradle.lockfile |
 | Ruby | Gemfile | Gemfile.lock |
@@ -33,80 +34,207 @@ Scan for all dependency files in the project:
 | .NET | *.csproj, packages.config | packages.lock.json |
 | PHP | composer.json | composer.lock |
 
-Prefer lockfiles over manifests — they capture the exact resolved versions including transitive dependencies.
+Scan lockfiles where they exist: they record the resolved versions, including transitive dependencies. A requirements.txt counts as a lockfile only if it pins every dependency, transitive ones included, with `==`.
 
-### 2. Run Vulnerability Scan
+A manifest that allows a version range and has no committed lockfile is a finding: the build can resolve versions that nobody scanned. A scanner may report the range's lowest version as installed (`osv-scanner --no-resolve` does), so mark results from such a manifest as unconfirmed. A requirement with no version can be extracted and then skipped by the advisory lookup. Reconcile the package inventory below with each manifest or lockfile.
 
-Use available tools in order of preference:
+### 2. Run the scan
 
-1. **osv-scanner** (recommended — uses OSV.dev database, covers all ecosystems):
-   ```bash
-   osv-scanner --lockfile=<lockfile_path> --format=json
-   ```
+**What leaves the machine:**
 
-2. **npm audit** (Node.js projects):
-   ```bash
-   npm audit --json
-   ```
+| Tool | Sent or fetched |
+|------|-----------------|
+| osv-scanner | Package names and versions to OSV.dev; for manifests, also to deps.dev. Nothing with `--offline` |
+| npm audit | The dependency tree, to the configured npm registry |
+| pip-audit | Package names and versions to PyPI (`-s osv`: to OSV) |
+| govulncheck | Module lookups against vuln.go.dev, which show which modules you use; Go may also download modules |
+| trivy | Downloads its database and matches locally; `--offline-scan` stops dependency lookups and `--skip-db-update` reuses a cached database |
 
-3. **pip-audit** (Python projects):
-   ```bash
-   pip-audit -r requirements.txt --format=json
-   ```
+If package identities or versions are confidential, get the user's approval for each online check before sharing them with a service. This applies to the OSV JSON scan and manual API fallback, ecosystem scanners, registry and source-host lookups, and license checks (deps.dev). Approval can cover all requests and pages for a named check and service. Otherwise use cached databases or locally available metadata, and list each check that cannot run offline under **Not Checked**.
 
-4. **govulncheck** (Go projects):
-   ```bash
-   govulncheck ./...
-   ```
+For an offline OSV scan, download the databases once and pass `--offline` to the JSON scan below:
 
-5. **trivy** (multi-ecosystem, container images too):
-   ```bash
-   trivy fs --format json --scanners vuln <project_path>
-   ```
-
-If no scanner is installed, **stop and ask the user to install one** rather than attempting manual analysis. Even small projects have 50+ dependencies — manually cross-referencing versions against CVE databases is not cost-effective. Recommend:
 ```bash
-# Fastest to install, covers all ecosystems
-brew install osv-scanner    # or: npm install -g osv-scanner
-# Node.js projects already have this
-npm audit --json
+osv-scanner scan source --offline --download-offline-databases --lockfile="<lockfile>"   # fetches whole databases
 ```
 
-For manual triage of individual packages, use the [OSV.dev vulnerability database](https://osv.dev/list) to search by package name or CVE.
+Offline with no cached database for an ecosystem, osv-scanner 2.8.0 prints an error, exits 127 and still shows a "0 vulnerabilities" summary. Treat that as not scanned.
 
-### 3. Analyze Results
+**Inputs osv-scanner 2.8.0 reads:** lockfiles, `go.mod` (not `go.sum`), and of the other manifests only requirements.txt, pom.xml, packages.config and *.csproj. Any other file (package.json, pyproject.toml, setup.py, build.gradle, Gemfile, Cargo.toml, composer.json) makes the whole run exit 127 with no report: leave it out and list it under Not Checked.
 
-For each vulnerability found:
+**Ignore files** in the repository (`osv-scanner.toml`, `.trivyignore`) hide results. List each entry with its reason under Not Checked, or disable them with `--config=<empty file>` (osv-scanner) and `--ignorefile=` (trivy).
 
-1. **Determine reachability**: Is the vulnerable code path actually used by this project?
-   - Check import statements and usage patterns
-   - A vulnerability in an unused function of a dependency is lower priority
-2. **Check exploitability context**: Is the vulnerability exploitable in this deployment?
-   - A client-side library vuln in a server-only project may not apply
-   - A DoS vulnerability may be less critical for internal tools
-3. **Identify fix availability**: Is there a patched version?
-   - Check if upgrading is a minor/patch bump (low risk) or major bump (breaking changes)
-   - Check if the fix is in a direct dependency or requires bumping a transitive dep
+**Untrusted repository:** scan those inputs, manifests with `--no-resolve`, with osv-scanner only, from outside the repository. Do not run npm, pip-audit, govulncheck, Gradle, Maven or other ecosystem tools in it: they read project configuration and some build or download packages. Add `--config="$empty" --no-resolve` to the OSV command below, with `empty` pointing to a fresh empty file outside the repository.
 
-### 4. Produce Findings
+**Commands.** Use osv-scanner first; add an ecosystem tool where it adds evidence. Set `out=$(mktemp)` and keep reports out of the repository.
 
-For each confirmed vulnerability, generate a finding with:
-- CVE/GHSA identifier
-- Affected package and version
-- Fixed version (if available)
-- CVSS score and severity
-- Whether the vulnerable code path is reachable
-- Upgrade command to fix
+**osv-scanner** (multi-ecosystem; repeat `--lockfile` for several files):
 
-### 5. Generate Dependency Health Summary
+```bash
+(
+  : > "$out" || exit 1
+  status=0
+  osv-scanner scan source --lockfile="<lockfile>" --all-packages --format=json --output-file="$out" || status=$?
+  case "$status" in
+    0|1) ;;
+    *) printf 'OSV scan incomplete (exit %s); reconcile inputs under Not Checked.\n' "$status" >&2; exit 1 ;;
+  esac
+  if ! jq -es 'length == 1 and (.[0].results | type == "array" and length > 0 and
+      all(.[]; (.source.path | type == "string") and (.packages | type == "array" and
+        all(.[]; (.package.name | type == "string" and length > 0)))) and
+      any(.[]; .packages | length > 0))' "$out" >/dev/null; then
+    printf 'OSV scan incomplete (missing or invalid package inventory).\n' >&2
+    exit 1
+  fi
 
-Beyond CVEs, flag:
-- **Unmaintained packages**: No commits in 2+ years, archived repos
-- **Typosquatting risk**: Package names that are suspiciously similar to popular packages
-- **License concerns**: Packages with no license or unexpected license changes
-- **Pinning issues**: Using ranges (^, ~) instead of exact versions in production lockfiles
+  printf 'Package inventory (source, ecosystem, name, version, status)\n'
+  jq -r '.results[] | .source.path as $source | .packages[] | .package
+    | [$source, .ecosystem, .name, (.version // ""),
+       (if (.version // "") == "" then "Not Checked (no version)" else "version reported" end)]
+    | @tsv' "$out" || exit 1
+
+  printf 'Advisory groups\n'
+  jq -r '.results[].packages[] | .package as $p | . as $e | .groups[]? as $g
+    | [$p.name, $p.version, ($g.ids|join(",")), ($g.aliases|join(",")), ($g.max_severity | if . == "" then "unrated" else . end),
+       ([$e.vulnerabilities[] | select(.id as $i | $g.ids | index($i)) | .affected[]
+         | select(.package.name==$p.name) | .ranges[]? | select(.type!="GIT") | .events[].fixed // empty] | unique | join(","))]
+    | @tsv' "$out"
+)
+```
+
+Advisory columns: package, installed version, advisory ID, aliases, CVSS score, fixed versions. Several fixed versions belong to different release branches: take the one for the installed branch. Exit 0 means no findings for versions checked. Exit 1 means findings, 128 means no packages found, and other codes mean errors.
+
+Compare the inventory with **every input file**, including referenced requirements and lockfiles for the selected build. Use the scanner diagnostics to identify local, unsupported or otherwise skipped packages. Put each missing or unversioned package and its source under **Not Checked**, along with any inputs or packages whose coverage cannot be established. A version in the inventory is extraction evidence, so confirm that the scanner could look it up and that it represents the resolved version before claiming coverage.
+
+**npm audit** (Node.js):
+
+```bash
+npm audit --package-lock-only --json > "$out"
+jq -r '.vulnerabilities[] | [.name, (.nodes|join(",")), ([.via[]|objects|.url + " " + .range]|join("; ")), (.fixAvailable|tostring)] | @tsv' "$out"
+```
+
+The advisory ID is the end of `.via[].url`. `.fixAvailable` is not the fixed version: it says what npm would upgrade (an object names a direct dependency and version; `true` or `false` names none), so take the fixed version from `.via[].range` or osv-scanner. The report has no installed version: read `.packages["<node>"].version` in package-lock.json. Exit 1 means vulnerabilities at or above `--audit-level`, or an error; check that the JSON has `.vulnerabilities`.
+
+**pip-audit** (Python, fully pinned file; these flags stop pip from resolving or building anything):
+
+```bash
+pip-audit -r requirements.txt --no-deps --disable-pip --format=json --output="$out"
+jq -r '.dependencies[] | .name as $n | .version as $v | .vulns[]? | [$n, $v, .id, (.aliases|join(",")), (.fix_versions|join(","))] | @tsv' "$out"
+jq -r '.dependencies[] | select(.skip_reason) | [.name, .skip_reason] | @tsv' "$out"    # not audited
+```
+
+List every skipped package under Not Checked: it does not make the run fail. Exit 1: vulnerabilities found, or an error. Without those two flags pip-audit resolves with pip, which can run package build code.
+
+**govulncheck** (Go; reads the source, so it also answers reachability):
+
+```bash
+govulncheck -format json ./... > "$out" &&
+jq -rs '[.[] | select(.finding) | .finding] | group_by([.osv, .trace[0].module])[] | . as $g
+  | ([$g[] | select(.trace[0].function)] | first) as $c | ($c // $g[0]) as $f
+  | [$f.osv, $f.trace[0].module, $f.trace[0].version, ($f.fixed_version // "-"),
+     (if $c then "reachable" else "not reachable" end), ($c.trace[0].function // "-"),
+     ($c.trace[-1].position // null | if . then "\(.filename):\(.line)" else "-" end)] | @tsv' "$out"
+```
+
+govulncheck emits module, package and symbol findings for one advisory, so group by advisory ID and affected module. A module row is `reachable` if any of its findings has a function. If you summarize across modules, report an advisory as reachable when any module row is reachable and retain every affected module and fixed version. Columns: advisory ID, module, installed version, fixed version, state, affected function, call site. CVE and GHSA aliases are in the `.osv.aliases` of the matching record. Record a nonzero JSON-mode exit under Not Checked. With `-format json` the exit code is 0 even with findings; in text mode 3 means vulnerabilities in called code.
+
+**trivy** (multi-ecosystem, also images; excludes development dependencies unless `--include-dev-deps`):
+
+```bash
+(
+  report=$(mktemp) || exit 1
+  trap 'rm -f -- "$report"' EXIT
+  if ! trivy fs --format json --scanners vuln --disable-telemetry --skip-version-check \
+      --list-all-pkgs --output "$report" "<project_path>"; then
+    printf 'Trivy scan incomplete (scanner failed). Record the affected scope under Not Checked.\n' >&2
+    exit 1
+  fi
+  if ! jq -es 'length == 1 and (.[0] | .SchemaVersion == 2 and
+      (.Results | type == "array" and length > 0 and
+        all(.[]; (.Target | type == "string" and length > 0) and
+          (if has("Packages") then (.Packages | type == "array") else true end) and
+          (if has("Vulnerabilities") then (.Vulnerabilities | type == "array" and
+            all(.[]; (.VulnerabilityID | type == "string" and length > 0))) else true end)) and
+        any(.[]; .Packages | type == "array" and length > 0)))' "$report" >/dev/null; then
+    printf 'Trivy scan incomplete (invalid report or no package inventory). Record the affected scope under Not Checked.\n' >&2
+    exit 1
+  fi
+  jq -r '.Results[] | .Target as $target |
+    (.Packages[]? | ["Package", $target, .Name, .Version] | @tsv),
+    (.Vulnerabilities[]? | ["Advisory", $target, .PkgName, .InstalledVersion,
+      .VulnerabilityID, .FixedVersion, .Severity] | @tsv)' "$report"
+)
+```
+
+Trivy exits 0 even with findings in this invocation. Compare the listed targets and packages with the intended inputs, and review diagnostics for skipped or failed analysis. Put any gaps under **Not Checked**. To scan without online dependency lookups or database updates, use a populated cache with `--offline-scan --skip-db-update --skip-java-db-update`.
+
+**No scanner available:** ask the user to install one. Apply the confidentiality rule above before using the OSV API. Query each exact lockfile version. Start with an unset or empty `page_token`. After each valid page, pass its `next_page_token` as `page_token` in the next request for the same package and version. Count a package as checked only after a valid page has no continuation token. An empty response object (`{}`) or empty `vulns` array on the final page means no advisories on that page.
+
+```bash
+(
+  page=$(mktemp) || exit 1
+  trap 'rm -f -- "$page"' EXIT
+  request=$(jq -n --arg name "<name>" --arg ecosystem "<ecosystem>" \
+    --arg version "<version>" --arg token "${page_token:-}" '
+    {package: {name: $name, ecosystem: $ecosystem}, version: $version}
+    + (if $token == "" then {} else {page_token: $token} end)') || exit 1
+  if ! http=$(curl --fail --silent --show-error --max-time 60 --output "$page" \
+      --write-out '%{http_code}' --json "$request" https://api.osv.dev/v1/query) ||
+      [ "$http" != 200 ] ||
+      ! jq -es 'length == 1 and (.[0] | type == "object" and
+        (keys - ["next_page_token", "vulns"] | length == 0) and
+        (if has("vulns") then (.vulns | type == "array" and
+          all(.[]; (.id | type == "string" and length > 0))) else true end) and
+        (if has("next_page_token") then (.next_page_token | type == "string") else true end))' "$page" >/dev/null; then
+    printf 'OSV query incomplete. Record the package and version under Not Checked.\n' >&2
+    exit 1
+  fi
+  cat "$page"
+)
+```
+
+Under **Not Checked**, list each package and version whose lookup failed, returned an invalid response, was skipped, or stopped before the last page (including a repeated continuation token). Retain any advisories already validated from earlier pages.
+
+### 3. Analyze results
+
+For each vulnerability:
+
+1. **Determine reachability** and record one state with its evidence:
+
+   | State | Evidence required |
+   |-------|-------------------|
+   | `reachable` | A call path from this project to the affected function, cited as file:line |
+   | `not reachable` | The affected function is known and no call to it exists; cite the search or tool output, including calls made inside other dependencies |
+   | `unknown` | Anything else, including an import with no function-level data |
+
+   `unknown` never lowers severity. For Go, use the govulncheck state per advisory and module; `not reachable` holds only for the scanned build, not for calls through reflection, behind other build tags or only from tests (`-test`).
+2. **Set severity**: start from the advisory's rating. If it has none, use the rating of its CVE or GHSA alias; if there is none, rate from the advisory text, mark it `unrated by source` and never omit it. Move a rating only for a stated reason about this deployment, such as the input the affected function receives or a `not reachable` result.
+3. **Identify the fix**: the fixed version, whether it is a major bump, and whether a direct dependency or a transitive one must change.
+
+Run osv-scanner even when another tool is used: of these, only it shows `MAL-` IDs. A `MAL-` ID, or an advisory describing malware or embedded malicious code (CWE-506), means the release is malicious: report it as CRITICAL, remove it, and rotate credentials that were present where it was installed or run.
+
+### 4. Check dependency health
+
+Report a flag only with the evidence in this table.
+
+| Check | Test | Result |
+|-------|------|--------|
+| Typosquat | A direct dependency's name differs from a widely used package by one character, separator or scope, and `npm view <name> time.created repository.url` (or the registry page) shows a new release history or a different or missing source repository | `Finding` for review, confidence LOW |
+| License | Only if the user gives an allowed list: `osv-scanner scan source --licenses="MIT,Apache-2.0" --lockfile=<lockfile>` (SPDX IDs; uses deps.dev) | List each package outside it |
+| Maintenance | The registry marks the package deprecated (`npm view <name> deprecated`), its source repository is archived, or an advisory has no fixed version | Flag with the source. Release age alone is not a flag |
+| End of life | A runtime or base-image version (Dockerfile `FROM`, `engines`, `.python-version`, `go` directive) is past the vendor's end-of-life date | Flag with the vendor page |
+| Unused | No import, script or configuration uses a direct dependency (cite the search) | Flag for removal |
+
+Apply the confidentiality rule in step 2 to registry, source-host and license lookups. Run approved registry lookups from outside the project directory so that its `.npmrc` does not redirect them.
+
+## Verification
+
+- Reopen each finding's lockfile entry and call site. Look for an override or resolution that already replaces the version, a development-only dependency, or a guard on the affected input.
+- After an upgrade, rerun the same scan command and report which advisories are gone and which are new.
 
 ## Output Format
+
+Use [templates/finding.md](../templates/finding.md) for Critical and High findings.
 
 ```markdown
 ## SCA Audit: [Project Name]
@@ -114,27 +242,48 @@ Beyond CVEs, flag:
 ### Scan Summary
 - **Ecosystems**: [Node.js, Python, etc.]
 - **Total dependencies**: [N direct, M transitive]
-- **Scanner used**: [tool name and version]
-- **Vulnerabilities found**: [X critical, Y high, Z medium, W low]
+- **Scanner used**: [tool, version, online or offline]
+- **Vulnerabilities found**: [X critical, Y high, Z medium, W low; note any `unrated by source`]
+- **Hidden by threshold**: [none, or count per severity]
 
 ### Critical & High Findings
-[Standard finding template for each, sorted by severity]
+[Finding template for each, sorted by severity]
 
 ### Medium & Low Findings
-[Condensed table format]
-| Package | Version | CVE | Severity | Fixed In | Reachable? |
+| Package | Version | CVE | Severity | Fixed In | Reachability (reachable / not reachable / unknown) |
 |---------|---------|-----|----------|----------|------------|
 
 ### Dependency Health
-[Flags for unmaintained, license, pinning issues]
+[Flags from step 4, each with its evidence]
 
 ### Remediation Commands
-[Exact commands to fix — e.g., `npm install package@version`]
+[Exact commands, e.g. `npm install package@version`]
+
+### Not Checked
+[Manifests without a lockfile, unversioned or skipped packages, incomplete lookups and scans, files no scanner read, ignore-file entries and ignored CVEs with reasons; OS packages, servers, DBMS and vendored or CDN-loaded scripts unless scanned]
+```
+
+Example finding (fake project):
+
+```markdown
+### [HIGH] Prototype pollution in minimist 1.2.5 reachable from the import job
+
+- **ID**: F-01
+- **CWE**: CWE-1321
+- **CVE**: CVE-2021-44906
+- **OpenCRE**: [042-550](https://www.opencre.org/cre/042-550) — Protect against mass parameter assignment attack
+- **OWASP Ref**: Top 10 A06:2021
+- **Location**: package-lock.json:15
+- **Impact**: A customer who sets import options can add properties to `Object.prototype` in the worker process. Rated HIGH, below the advisory's 9.8: no code that turns a polluted property into code execution was found.
+- **Evidence**: osv-scanner: `minimist 1.2.5, GHSA-xvch-5gv4-984h, fixed in 1.2.6`. `src/jobs/import.js:12` passes the customer's option string, split on spaces, to `minimist()`: reachable.
+- **Remediation**: `npm install minimist@1.2.6`, then rerun the scan.
+- **Checked against**: No key filtering between `src/routes/import.js:30` and `src/jobs/import.js:12`; no `overrides` entry in package.json.
+- **Confidence**: HIGH
 ```
 
 ## OWASP References
 
-- **A06:2021** — Vulnerable and Outdated Components
+- **A06:2021**: Vulnerable and Outdated Components
 - OWASP Dependency-Check
 - OWASP Software Component Verification Standard (SCVS)
 - OWASP Cheat Sheet: Vulnerable Dependency Management

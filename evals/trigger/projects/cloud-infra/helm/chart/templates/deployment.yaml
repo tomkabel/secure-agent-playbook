@@ -1,0 +1,14 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: "{{ .Release.Name }}-runner"}
+spec:
+  selector: {matchLabels: {app: runner}}
+  template:
+    metadata: {labels: {app: runner}}
+    spec:
+      containers:
+        - name: runner
+          image: "{{ .Values.image }}"
+          securityContext: {runAsUser: 0}
+          volumeMounts: [{name: docker, mountPath: /var/run/docker.sock}]
+      volumes: [{name: docker, hostPath: {path: /var/run/docker.sock}}]

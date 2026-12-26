@@ -1,10 +1,10 @@
 # Secure Code Prompts — Reference Data
 
-Structured security prompt data sourced from the [SecCodePrompts](https://github.com/theJonMccoy/SecCodePrompts) community project and adapted into the playbook's YAML frontmatter format.
+Structured security prompt data sourced from the SecCodePrompts community project (no longer available at its published address) and adapted into the playbook's YAML frontmatter format.
 
 ## Source & License
 
-Original prompts by [theJonMccoy/SecCodePrompts](https://github.com/theJonMccoy/SecCodePrompts), licensed under [MIT](https://opensource.org/licenses/MIT). Adapted with OWASP standard mappings and structured metadata.
+Original prompts by GitHub user theJonMccoy, licensed under [MIT](https://opensource.org/licenses/MIT). Adapted with OWASP standard mappings and structured metadata.
 
 ## File Format
 
