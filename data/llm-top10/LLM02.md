@@ -12,28 +12,29 @@ threats:
   - proprietary algorithm or business logic exposure
   - credential or API key disclosure via system prompts
 summary: "LLMs may inadvertently expose sensitive data — PII, credentials, proprietary algorithms, or confidential business information — through their outputs, training data memorization, or misconfigured system prompts."
+aisvs_version: "1.01"
 aisvs_mappings:
+  - section: "C1.1"
+    title: "Training Data Origin & Data Security"
+    requirements: ["1.1.1"]
+  - section: "C1.2"
+    title: "Data Labeling and Annotation Security"
+    requirements: ["1.2.3"]
+  - section: "C5.2"
+    title: "AI Resource Authorization & Classification"
+    requirements: ["5.2.2", "5.2.3", "5.2.4"]
   - section: "C7.3"
-    title: "Output Safety & Privacy Filtering"
-    requirements: ["7.3.2", "7.3.3"]
-  - section: "C5.4"
-    title: "Output Filtering & Data Loss Prevention"
-    requirements: ["5.4.1", "5.4.2", "5.4.3"]
-  - section: "C11.1"
-    title: "Anonymization & Data Minimization"
-    requirements: ["11.1.1", "11.1.2"]
+    title: "Output Safety"
+    requirements: ["7.3.2"]
+  - section: "C8.2"
+    title: "Embedding Sanitization & Validation"
+    requirements: ["8.2.1"]
   - section: "C11.2"
-    title: "Right-to-be-Forgotten & Deletion Enforcement"
-    requirements: ["11.2.1", "11.2.2"]
+    title: "Membership-Inference and Model-Inversion Mitigation"
+    requirements: ["11.2.1", "11.2.2", "11.2.3", "11.2.4", "11.2.5"]
   - section: "C11.3"
-    title: "Differential-Privacy Safeguards"
+    title: "Model-Extraction Defense"
     requirements: ["11.3.1", "11.3.2"]
-  - section: "C10.3"
-    title: "Membership-Inference Mitigation"
-    requirements: ["10.3.1", "10.3.2", "10.3.3"]
-  - section: "C10.4"
-    title: "Model-Inversion Resistance"
-    requirements: ["10.4.1", "10.4.2", "10.4.3"]
 ---
 
 # LLM02:2025 Sensitive Information Disclosure
@@ -67,17 +68,19 @@ This vulnerability encompasses unauthorized exposure of sensitive data through L
 2. **Targeted prompt injection** — Attackers bypass filters to extract sensitive information through manipulated inputs.
 3. **Training data leak** — Negligent inclusion of sensitive information in training datasets leads to disclosure.
 
-## AISVS Controls
+## AISVS Controls (1.01)
+
+Cite a requirement as `v1.01-Cx.y.z`.
 
 | AISVS Section | Control | Key Requirements |
-|---------------|---------|-----------------|
-| C7.3 Output Safety & Privacy Filtering | Scan and redact PII, block confidential data in outputs | 7.3.2, 7.3.3 |
-| C5.4 Output Filtering & DLP | Post-inference filtering, validate citations against entitlements, output format restrictions | 5.4.1, 5.4.2, 5.4.3 |
-| C11.1 Anonymization & Data Minimization | Remove/hash identifiers, automated audits for k-anonymity | 11.1.1, 11.1.2 |
-| C11.2 Right-to-be-Forgotten | Deletion propagation across datasets/checkpoints, machine-unlearning routines | 11.2.1, 11.2.2 |
-| C11.3 Differential-Privacy Safeguards | Privacy-loss dashboards, black-box privacy audits | 11.3.1, 11.3.2 |
-| C10.3 Membership-Inference Mitigation | Entropy regularization, differentially-private optimization | 10.3.1, 10.3.2, 10.3.3 |
-| C10.4 Model-Inversion Resistance | Attribute masking, query-rate limits, privacy-preserving noise | 10.4.1, 10.4.2, 10.4.3 |
+|---------------|---------|------------------|
+| [C1.1 Training Data Origin & Data Security](../aisvs/C1.1.md) | Limit training data to fields required for the model's purpose | 1.1.1 |
+| [C1.2 Data Labeling and Annotation Security](../aisvs/C1.2.md) | Protect sensitive information in training labels | 1.2.3 |
+| [C5.2 AI Resource Authorization & Classification](../aisvs/C5.2.md) | Preserve caller authorization in retrieval and filter unauthorized data from outputs | 5.2.2, 5.2.3, 5.2.4 |
+| [C7.3 Output Safety](../aisvs/C7.3.md) | Block output that discloses system prompts or backend data | 7.3.2 |
+| [C8.2 Embedding Sanitization & Validation](../aisvs/C8.2.md) | Mask, tokenize or drop sensitive fields before embedding | 8.2.1 |
+| [C11.2 Membership-Inference and Model-Inversion Mitigation](../aisvs/C11.2.md) | Protect inferred attributes and limit inference attacks | 11.2.1, 11.2.2, 11.2.3, 11.2.4, 11.2.5 |
+| [C11.3 Model-Extraction Defense](../aisvs/C11.3.md) | Detect model-copying attempts and limit exposure of raw model outputs | 11.3.1, 11.3.2 |
 
 ## Related Frameworks
 
