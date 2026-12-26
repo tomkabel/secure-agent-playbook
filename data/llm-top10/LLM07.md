@@ -12,22 +12,23 @@ threats:
   - content filtering bypass through revealed filter criteria
   - privilege escalation via disclosed role configurations
 summary: "System prompt leakage exposes instructions, credentials, business logic, or filtering criteria that were intended to guide LLM behavior — revealing attack surface to adversaries."
+aisvs_version: "1.01"
 aisvs_mappings:
   - section: "C2.1"
-    title: "Prompt Injection Defense"
-    requirements: ["2.1.2"]
-  - section: "C5.4"
-    title: "Output Filtering & Data Loss Prevention"
-    requirements: ["5.4.1", "5.4.2", "5.4.3"]
-  - section: "C4.4"
-    title: "Secrets & Cryptographic Key Management"
-    requirements: ["4.4.3"]
-  - section: "C7.5"
-    title: "Explainability & Transparency"
-    requirements: ["7.5.2"]
+    title: "Prompt Injection Defenses"
+    requirements: ["2.1.3", "2.1.6"]
   - section: "C5.2"
-    title: "Authorization & Policy"
-    requirements: ["5.2.1", "5.2.5"]
+    title: "AI Resource Authorization & Classification"
+    requirements: ["5.2.1", "5.2.3", "5.2.4"]
+  - section: "C7.3"
+    title: "Output Safety"
+    requirements: ["7.3.2"]
+  - section: "C9.5"
+    title: "Agent Authorization, Delegation, and Continuous Enforcement"
+    requirements: ["9.5.3", "9.5.4"]
+  - section: "C12.2"
+    title: "Detection and Alerting"
+    requirements: ["12.2.3"]
 ---
 
 # LLM07:2025 System Prompt Leakage
@@ -57,15 +58,17 @@ System prompt leakage occurs when instructions designed to guide LLM behavior in
 1. **Credential extraction** — Attackers extract system prompt credentials and reuse them to access backend systems.
 2. **Rule extraction and bypass** — Attackers extract prohibition rules, then use prompt injection to bypass restrictions and enable code execution.
 
-## AISVS Controls
+## AISVS Controls (1.01)
+
+Cite a requirement as `v1.01-Cx.y.z`.
 
 | AISVS Section | Control | Key Requirements |
-|---------------|---------|-----------------|
-| C2.1 Prompt Injection Defense | Enforce instruction hierarchy where system/developer messages override user instructions | 2.1.2 |
-| C5.4 Output Filtering & DLP | Post-inference filtering redacts PII and classified data, validate citations, output format restrictions | 5.4.1, 5.4.2, 5.4.3 |
-| C4.4 Secrets Management | Deploy secrets at runtime; never embed in code, configs, or prompts | 4.4.3 |
-| C7.5 Explainability & Transparency | Sanitize explanations to remove system prompts and backend data | 7.5.2 |
-| C5.2 Authorization & Policy | Access controls with default-deny, real-time alerts for unauthorized access | 5.2.1, 5.2.5 |
+|---------------|---------|------------------|
+| [C2.1 Prompt Injection Defenses](../aisvs/C2.1.md) | Screen for prompt injection and enforce instruction hierarchy | 2.1.3, 2.1.6 |
+| [C5.2 AI Resource Authorization & Classification](../aisvs/C5.2.md) | Apply default-deny access, retrieve sensitive data and filter unauthorized output | 5.2.1, 5.2.3, 5.2.4 |
+| [C7.3 Output Safety](../aisvs/C7.3.md) | Block disclosure of system prompt content or backend data | 7.3.2 |
+| [C9.5 Agent Authorization, Delegation, and Continuous Enforcement](../aisvs/C9.5.md) | Enforce access outside the model and keep runtime credentials out of model context | 9.5.3, 9.5.4 |
+| [C12.2 Detection and Alerting](../aisvs/C12.2.md) | Detect system prompt extraction attempts | 12.2.3 |
 
 ## Related Frameworks
 

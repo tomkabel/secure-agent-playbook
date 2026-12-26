@@ -21,10 +21,11 @@ threats:                              # Relevant threat categories
   - direct prompt injection via user input
   - indirect prompt injection via external content
 summary: "Brief description of the risk."
-aisvs_mappings:                       # OWASP AISVS v1.0 controls
+aisvs_version: "1.01"
+aisvs_mappings:                       # OWASP AISVS 1.01 controls
   - section: "C2.1"
-    title: "Prompt Injection Defense"
-    requirements: ["2.1.1", "2.1.2", "2.1.3"]
+    title: "Prompt Injection Defenses"
+    requirements: ["2.1.1", "2.1.2", "2.1.3", "2.1.6", "2.1.7", "2.1.8"]
 ---
 ```
 
@@ -70,40 +71,39 @@ Cross-reference with the agent security audit skill:
 
 ## OWASP AISVS Cross-Reference
 
-Each LLM risk file includes `aisvs_mappings` in the YAML frontmatter linking to specific [OWASP AI Security Verification Standard (AISVS)](https://github.com/OWASP/AISVS) v1.0 controls.
+Each LLM risk file includes `aisvs_mappings` in the YAML frontmatter linking to specific [OWASP AI Security Verification Standard (AISVS)](https://github.com/OWASP/AISVS) 1.01 controls. See the [section index](../aisvs/README.md) for the exact requirement text.
 
 ### AISVS Coverage by LLM Risk
 
-| LLM Risk | Primary AISVS Chapters |
+| LLM Risk | Mapped AISVS Chapters |
 |----------|----------------------|
-| LLM01 Prompt Injection | C2 (Input Validation), C10 (Adversarial Robustness) |
-| LLM02 Sensitive Information Disclosure | C7 (Model Behavior), C5 (Access Control), C11 (Privacy), C10 (Adversarial Robustness) |
-| LLM03 Supply Chain | C6 (Supply Chain), C3 (Model Lifecycle) |
-| LLM04 Data and Model Poisoning | C1 (Training Data Governance), C10 (Adversarial Robustness), C3 (Model Lifecycle) |
-| LLM05 Improper Output Handling | C7 (Model Behavior), C9 (Orchestration), C2 (Input Validation) |
-| LLM06 Excessive Agency | C9 (Orchestration), C5 (Access Control), C7 (Model Behavior), C13 (Human Oversight) |
-| LLM07 System Prompt Leakage | C2 (Input Validation), C5 (Access Control), C4 (Infrastructure), C7 (Model Behavior) |
-| LLM08 Vector and Embedding Weaknesses | C8 (Memory & Embeddings), C5 (Access Control) |
-| LLM09 Misinformation | C7 (Model Behavior), C10 (Adversarial Robustness), C13 (Human Oversight) |
-| LLM10 Unbounded Consumption | C2 (Input Validation), C4 (Infrastructure), C9 (Orchestration), C10 (Adversarial Robustness), C13 (Human Oversight) |
+| [LLM01 Prompt Injection](LLM01.md) | C2, C10, C11, C12 |
+| [LLM02 Sensitive Information Disclosure](LLM02.md) | C1, C5, C7, C8, C11 |
+| [LLM03 Supply Chain](LLM03.md) | C3, C4, C6 |
+| [LLM04 Data and Model Poisoning](LLM04.md) | C1, C3, C6, C11, C12 |
+| [LLM05 Improper Output Handling](LLM05.md) | C2, C7, C9 |
+| [LLM06 Excessive Agency](LLM06.md) | C5, C7, C9 |
+| [LLM07 System Prompt Leakage](LLM07.md) | C2, C5, C7, C9, C12 |
+| [LLM08 Vector and Embedding Weaknesses](LLM08.md) | C5, C8, C12 |
+| [LLM09 Misinformation](LLM09.md) | C7, C11, C12 |
+| [LLM10 Unbounded Consumption](LLM10.md) | C2, C7, C9, C10, C11, C12 |
 
 ### AISVS Chapter Index
 
 | Chapter | Title | Mapped From |
 |---------|-------|-------------|
-| C1 | Training Data Governance & Bias Management | LLM04 |
-| C2 | User Input Validation | LLM01, LLM05, LLM07, LLM10 |
+| C1 | Training Data Integrity & Traceability | LLM02, LLM04 |
+| C2 | Input Validation | LLM01, LLM05, LLM07, LLM10 |
 | C3 | Model Lifecycle Management & Change Control | LLM03, LLM04 |
-| C4 | Infrastructure, Configuration & Deployment | LLM07, LLM10 |
-| C5 | Access Control & Identity | LLM02, LLM06, LLM07, LLM08 |
-| C6 | Supply Chain Security | LLM03 |
-| C7 | Model Behavior, Output Control & Safety | LLM02, LLM05, LLM06, LLM07, LLM09 |
-| C8 | Memory, Embeddings & Vector Database | LLM08 |
-| C9 | Orchestration & Agentic Action | LLM05, LLM06, LLM10 |
-| C10 | Adversarial Robustness & Privacy Defense | LLM01, LLM02, LLM04, LLM09, LLM10 |
-| C11 | Privacy Protection | LLM02 |
-| C12 | Monitoring, Logging & Anomaly Detection | *(cross-cutting — applicable to all)* |
-| C13 | Human Oversight | LLM06, LLM09, LLM10 |
+| C4 | Infrastructure, Configuration & Deployment Security | LLM03 |
+| C5 | Access Control & Identity for AI Components & Users | LLM02, LLM06, LLM07, LLM08 |
+| C6 | Supply Chain Security for Models | LLM03, LLM04 |
+| C7 | Model Behavior, Output Control & Safety Assurance | LLM02, LLM05, LLM06, LLM07, LLM09, LLM10 |
+| C8 | Memory, Embeddings & Vector Database Security | LLM02, LLM08 |
+| C9 | Orchestration & Agentic Security | LLM05, LLM06, LLM07, LLM10 |
+| C10 | Model Context Protocol (MCP) Security | LLM01, LLM10 |
+| C11 | Adversarial Robustness | LLM01, LLM02, LLM04, LLM09, LLM10 |
+| C12 | Monitoring, Logging & Anomaly Detection | LLM01, LLM04, LLM07, LLM08, LLM09, LLM10 |
 
 ## Updating
 

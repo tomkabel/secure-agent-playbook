@@ -13,22 +13,26 @@ threats:
   - multimodal injection via images or audio
   - adversarial suffix attacks
 summary: "Prompt injection occurs when user inputs or external content manipulate LLM behavior in unintended ways, causing guideline violations, unauthorized access, or data exfiltration."
+aisvs_version: "1.01"
 aisvs_mappings:
   - section: "C2.1"
-    title: "Prompt Injection Defense"
-    requirements: ["2.1.1", "2.1.2", "2.1.3"]
+    title: "Prompt Injection Defenses"
+    requirements: ["2.1.1", "2.1.2", "2.1.3", "2.1.6", "2.1.7", "2.1.8"]
   - section: "C2.2"
-    title: "Adversarial-Example Resistance"
-    requirements: ["2.2.1", "2.2.2", "2.2.3", "2.2.4", "2.2.5"]
-  - section: "C2.7"
-    title: "Multi-Modal Input Validation"
-    requirements: ["2.7.1", "2.7.2", "2.7.3", "2.7.5"]
-  - section: "C2.8"
-    title: "Real-Time Adaptive Threat Detection"
-    requirements: ["2.8.1", "2.8.2", "2.8.3"]
-  - section: "C10.1"
-    title: "Model Alignment & Safety"
-    requirements: ["10.1.2", "10.1.4"]
+    title: "Content & Policy Screening"
+    requirements: ["2.2.3", "2.2.4"]
+  - section: "C10.4"
+    title: "Schema, Message, and Input Validation"
+    requirements: ["10.4.2"]
+  - section: "C11.1"
+    title: "Model Alignment, Safety, and Robustness Testing and Training"
+    requirements: ["11.1.1", "11.1.3", "11.1.4"]
+  - section: "C11.4"
+    title: "Model Runtime Anomaly Detection"
+    requirements: ["11.4.1", "11.4.2"]
+  - section: "C12.2"
+    title: "Detection and Alerting"
+    requirements: ["12.2.1", "12.2.3"]
 ---
 
 # LLM01:2025 Prompt Injection
@@ -72,15 +76,18 @@ Prompt injection vulnerabilities occur when user inputs manipulate LLM behavior 
 6. **Adversarial suffix** — Attacker appends seemingly meaningless character string to prompt, influencing output and bypassing safety measures.
 7. **Multilingual/obfuscated attack** — Attacker uses multiple languages or encodes instructions via Base64 or emojis to evade filters.
 
-## AISVS Controls
+## AISVS Controls (1.01)
+
+Cite a requirement as `v1.01-Cx.y.z`.
 
 | AISVS Section | Control | Key Requirements |
-|---------------|---------|-----------------|
-| C2.1 Prompt Injection Defense | Treat external inputs as untrusted, enforce instruction hierarchy, sanitize third-party content | 2.1.1, 2.1.2, 2.1.3 |
-| C2.2 Adversarial-Example Resistance | Input normalization, quarantine suspected inputs, anomaly detection, adversarial-hardened models | 2.2.1, 2.2.2, 2.2.3, 2.2.4, 2.2.5 |
-| C2.7 Multi-Modal Input Validation | Validate non-text inputs, scan for steganography, detect adversarial perturbations, cross-modal attacks | 2.7.1, 2.7.2, 2.7.3, 2.7.5 |
-| C2.8 Real-Time Adaptive Threat Detection | Pattern matching on inputs/outputs, risk-adaptive responses, contextual analysis | 2.8.1, 2.8.2, 2.8.3 |
-| C10.1 Model Alignment & Safety | Refusal guard-rails, counter-jailbreak training | 10.1.2, 10.1.4 |
+|---------------|---------|------------------|
+| [C2.1 Prompt Injection Defenses](../aisvs/C2.1.md) | Normalize inputs, screen for prompt injection, enforce instruction hierarchy, and handle reserved tokens | 2.1.1, 2.1.2, 2.1.3, 2.1.6, 2.1.7, 2.1.8 |
+| [C2.2 Content & Policy Screening](../aisvs/C2.2.md) | Screen non-text and combined inputs | 2.2.3, 2.2.4 |
+| [C10.4 Schema, Message, and Input Validation](../aisvs/C10.4.md) | Screen MCP tool definitions and responses for indirect injection | 10.4.2 |
+| [C11.1 Model Alignment, Safety, and Robustness Testing and Training](../aisvs/C11.1.md) | Apply safety training and evaluate and harden models against adversarial inputs | 11.1.1, 11.1.3, 11.1.4 |
+| [C11.4 Model Runtime Anomaly Detection](../aisvs/C11.4.md) | Detect anomalous inputs and apply gating | 11.4.1, 11.4.2 |
+| [C12.2 Detection and Alerting](../aisvs/C12.2.md) | Detect and alert on prompt injection and jailbreak attempts | 12.2.1, 12.2.3 |
 
 ## Related Frameworks
 

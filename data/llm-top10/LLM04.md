@@ -13,25 +13,35 @@ threats:
   - RAG knowledge base poisoning
   - malicious model serialization
 summary: "Data poisoning manipulates training data across pre-training, fine-tuning, and embedding stages to introduce vulnerabilities, backdoors, or biases — including 'sleeper agent' models that remain dormant until triggered."
+aisvs_version: "1.01"
 aisvs_mappings:
   - section: "C1.1"
-    title: "Training Data Provenance"
-    requirements: ["1.1.1", "1.1.2", "1.1.3", "1.1.4"]
+    title: "Training Data Origin & Data Security"
+    requirements: ["1.1.1", "1.1.2", "1.1.3", "1.1.4", "1.1.5"]
   - section: "C1.2"
-    title: "Training Data Security & Integrity"
-    requirements: ["1.2.1", "1.2.2", "1.2.4", "1.2.5", "1.2.7"]
-  - section: "C1.4"
-    title: "Training Data Quality & Security Assurance"
-    requirements: ["1.4.1", "1.4.2", "1.4.3", "1.4.4", "1.4.5"]
-  - section: "C1.5"
-    title: "Data Lineage & Traceability"
-    requirements: ["1.5.1", "1.5.2", "1.5.3"]
-  - section: "C10.6"
-    title: "Inference-Time Poisoned-Data Detection"
-    requirements: ["10.6.1", "10.6.2", "10.6.3", "10.6.4"]
+    title: "Data Labeling and Annotation Security"
+    requirements: ["1.2.1", "1.2.2"]
+  - section: "C1.3"
+    title: "Training Data Quality and Security Assurance"
+    requirements: ["1.3.1", "1.3.2", "1.3.4", "1.3.5"]
+  - section: "C3.1"
+    title: "Model Authorization & Integrity"
+    requirements: ["3.1.1", "3.1.2", "3.1.3"]
   - section: "C3.4"
     title: "Secure Development Practices"
-    requirements: ["3.4.3", "3.4.4"]
+    requirements: ["3.4.2"]
+  - section: "C3.5"
+    title: "Pipeline Fine-Tuning"
+    requirements: ["3.5.1", "3.5.3"]
+  - section: "C6.1"
+    title: "Model Artifact Integrity"
+    requirements: ["6.1.2", "6.1.3", "6.1.4"]
+  - section: "C11.4"
+    title: "Model Runtime Anomaly Detection"
+    requirements: ["11.4.1", "11.4.2", "11.4.3"]
+  - section: "C12.5"
+    title: "Training Data & Model Lifecycle Audit"
+    requirements: ["12.5.1", "12.5.2", "12.5.3", "12.5.4"]
 ---
 
 # LLM04:2025 Data and Model Poisoning
@@ -70,16 +80,21 @@ Data poisoning involves manipulating training data across pre-training, fine-tun
 3. **Falsified training documents** — Malicious actors introduce falsified documents, causing inaccurate model outputs.
 4. **Backdoor triggers** — Poisoning techniques embed triggers enabling authentication bypass, data exfiltration, or hidden command execution.
 
-## AISVS Controls
+## AISVS Controls (1.01)
+
+Cite a requirement as `v1.01-Cx.y.z`.
 
 | AISVS Section | Control | Key Requirements |
-|---------------|---------|-----------------|
-| C1.1 Training Data Provenance | Maintain inventory with origin/license, exclude unnecessary PII, approval workflow, watermarking | 1.1.1, 1.1.2, 1.1.3, 1.1.4 |
-| C1.2 Training Data Security | Access controls, audit logging, encryption, cryptographic integrity verification | 1.2.1, 1.2.2, 1.2.4, 1.2.5, 1.2.7 |
-| C1.4 Quality & Security Assurance | Automated validation, poisoning detection, confidence thresholds, adversarial defenses, label skew detection | 1.4.1, 1.4.2, 1.4.3, 1.4.4, 1.4.5 |
-| C1.5 Data Lineage & Traceability | Reconstruct lineage, immutable records, track synthetic data | 1.5.1, 1.5.2, 1.5.3 |
-| C10.6 Poisoned-Data Detection | Anomaly detector before inference, threshold tuning, soft-blocking, stress-testing | 10.6.1, 10.6.2, 10.6.3, 10.6.4 |
-| C3.4 Secure Development Practices | Isolated training environments, validated data with chain of custody | 3.4.3, 3.4.4 |
+|---------------|---------|------------------|
+| [C1.1 Training Data Origin & Data Security](../aisvs/C1.1.md) | Select training fields, inventory sources, verify integrity and watermark datasets | 1.1.1, 1.1.2, 1.1.3, 1.1.4, 1.1.5 |
+| [C1.2 Data Labeling and Annotation Security](../aisvs/C1.2.md) | Restrict annotation changes and protect labeling artifacts | 1.2.1, 1.2.2 |
+| [C1.3 Training Data Quality and Security Assurance](../aisvs/C1.3.md) | Detect poisoning and check automatic labels and training data | 1.3.1, 1.3.2, 1.3.4, 1.3.5 |
+| [C3.1 Model Authorization & Integrity](../aisvs/C3.1.md) | Track, sign and verify deployed model artifacts | 3.1.1, 3.1.2, 3.1.3 |
+| [C3.4 Secure Development Practices](../aisvs/C3.4.md) | Keep training environments isolated from production | 3.4.2 |
+| [C3.5 Pipeline Fine-Tuning](../aisvs/C3.5.md) | Version and verify models used in RLHF and verify each stage output before reuse | 3.5.1, 3.5.3 |
+| [C6.1 Model Artifact Integrity](../aisvs/C6.1.md) | Check sources, artifact integrity and model behavior before adoption | 6.1.2, 6.1.3, 6.1.4 |
+| [C11.4 Model Runtime Anomaly Detection](../aisvs/C11.4.md) | Gate anomalous inputs and screen feedback for poisoning with human review | 11.4.1, 11.4.2, 11.4.3 |
+| [C12.5 Training Data & Model Lifecycle Audit](../aisvs/C12.5.md) | Log dataset lineage, labeling and model changes, and tag ingested documents | 12.5.1, 12.5.2, 12.5.3, 12.5.4 |
 
 ## Related Frameworks
 
