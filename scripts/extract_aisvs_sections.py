@@ -10,6 +10,9 @@ destination that the source no longer has are removed.
 Usage:
     python scripts/extract_aisvs_sections.py <path/to/1.01/en> <dest_dir> --commit <sha>
     python scripts/extract_aisvs_sections.py <chapter.md> <dest_dir>
+
+The source directory (or the chapter file's parent) must contain
+0x00-Header.yaml with a "Version x.y" field value.
 """
 
 import argparse
@@ -36,16 +39,20 @@ def parse_chapter(text: str) -> dict:
         raise ValueError("no '# C<n> Title' chapter heading")
     number = int(chapter.group(1))
     sections = []
+    seen = set()
     for match in SECTION_RE.finditer(text):
         section_id = match.group(1)
         if int(section_id.split(".")[0]) != number:
             raise ValueError(f"section C{section_id} is in chapter C{number}")
+        if section_id in seen:
+            raise ValueError(f"duplicate section C{section_id}")
+        seen.add(section_id)
         end = NEXT_H2_RE.search(text, match.end())
         body = text[match.start() : end.start() if end else len(text)].strip()
         body = body.removesuffix("---").rstrip()
         requirements = []
         for line in body.splitlines():
-            if not line.startswith("| **") or REMOVED_RE.match(line):
+            if not (line.startswith("|") and line[1:].lstrip().startswith("**")) or REMOVED_RE.match(line):
                 continue
             row = REQUIREMENT_RE.match(line)
             if not row or not row.group(1).startswith(f"{section_id}."):

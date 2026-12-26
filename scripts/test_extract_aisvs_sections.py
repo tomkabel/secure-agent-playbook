@@ -71,13 +71,18 @@ class TestParseChapter(unittest.TestCase):
         self.assertEqual(chapter["sections"][0]["requirements"][1], ("2.1.2", "**Verify that** second.", 3))
         self.assertNotIn("References", chapter["sections"][1]["body"])
 
+    def test_requirement_rows_allow_optional_spacing(self):
+        chapter = parse_chapter(CHAPTER.replace("| **", "|  **").replace("|  **2.1.2", "|**2.1.2"))
+        self.assertEqual([len(s["requirements"]) for s in chapter["sections"]], [2, 1])
+
     def test_no_sections(self):
         with self.assertRaisesRegex(ValueError, "no sections matched"):
             parse_chapter("# C2 Input Validation\n\n### C2.1 Changed heading level\n")
 
     def test_bad_row_is_not_dropped(self):
         with self.assertRaisesRegex(ValueError, "unreadable requirement row"):
-            parse_chapter(CHAPTER.replace("third. | 2 |", "third. | two |"))
+            parse_chapter(CHAPTER.replace("| **2.2.1** | **Verify that** third. | 2 |",
+                                          "|  **2.2.1** | **Verify that** third. | two |"))
 
 
 class TestExtract(unittest.TestCase):
@@ -108,6 +113,7 @@ class TestExtract(unittest.TestCase):
         (self.dest / "notes.md").write_text("keep", encoding="utf-8")
         extract(self.source, self.dest, "abc123")
         first = {p.name: p.read_bytes() for p in self.dest.iterdir()}
+        self.assertEqual(first["notes.md"], b"keep")
         extract(self.source, self.dest, "abc123")
         self.assertEqual(first, {p.name: p.read_bytes() for p in self.dest.iterdir()})
         self.assertEqual(sorted(first), ["C1.1.md", "C2.1.md", "C2.2.md", "README.md", "notes.md"])
@@ -117,6 +123,17 @@ class TestExtract(unittest.TestCase):
         (self.dest / "C2.9.md").write_text("old", encoding="utf-8")
         extract(self.source / "0x10-C02-B.md", self.dest)
         self.assertEqual(sorted(p.name for p in self.dest.iterdir()), ["C1.1.md", "C2.1.md", "C2.2.md"])
+
+        self.assertEqual((self.dest / "C1.1.md").read_text(encoding="utf-8"), "other")
+
+    def test_duplicate_sections_leave_destination_untouched(self):
+        existing = self.dest / "C2.1.md"
+        existing.write_text("keep", encoding="utf-8")
+        (self.source / "0x10-C02-B.md").write_text(CHAPTER + CHAPTER[CHAPTER.index("## C2.1"):], encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "duplicate section C2.1"):
+            extract(self.source, self.dest, "abc123")
+        self.assertEqual(list(self.dest.iterdir()), [existing])
+        self.assertEqual(existing.read_text(encoding="utf-8"), "keep")
 
     def test_failures_exit_non_zero_and_leave_destination(self):
         (self.dest / "C1.1.md").write_text("keep", encoding="utf-8")
@@ -128,6 +145,7 @@ class TestExtract(unittest.TestCase):
         (self.source / "0x10-C01-A.md").unlink()  # leaves a gap: chapter 2 without 1
         self.assertNotEqual(main([str(self.source), str(self.dest), "--commit", "x"]), 0)
         self.assertEqual([p.name for p in self.dest.iterdir()], ["C1.1.md"])
+        self.assertEqual((self.dest / "C1.1.md").read_text(encoding="utf-8"), "keep")
 
 
 if __name__ == "__main__":
