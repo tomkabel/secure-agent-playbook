@@ -22,11 +22,11 @@ AISVS covers only what is specific to AI. It assumes the application is also ver
 
 1. Name the system, commit, environment and target level.
 2. List the components that exist, with the file or document that shows each one.
-3. Mark requirements `N/A` only where the component they govern does not exist, and write the reason.
+3. Mark requirements `N/A` when the governed component or activity is absent, or the provider exclusion below applies. Record the reason.
 
 | If the system has no | Usually `N/A` | Check before excluding |
 |---|---|---|
-| Training or fine-tuning | C1 except C1.3.3, C3.4.2, C3.5, C12.5.1, C12.5.2 | Feedback loops, embedding model tuning and adapters count as training; C1.3.3 applies to any model used in a security decision |
+| Applicable training or fine-tuning | Only requirements for an absent training or fine-tuning activity | Check both the organization and in-scope providers. A hosted model can have training data even if the organization never trains it. Check feedback loops, embedding model tuning and adapters. C1.3.3 applies to any model used in a security decision |
 | Self-operated model or accelerators | Nothing for this reason alone | Apply the provider rule to C4.1 and C4.2; `N/A` needs the user to rule them out of scope, or no accelerator in use anywhere (C4.2). C3.2.3, C6.2 and C11 stay in scope |
 | Edge or on-device inference | C4.3 | Mobile and desktop apps that ship a model |
 | Vector store, RAG or agent memory | C8, C7.4.1 to C7.4.3 | Semantic caches and conversation memory |
@@ -34,7 +34,7 @@ AISVS covers only what is specific to AI. It assumes the application is also ver
 | MCP client or server | C10 | Coding agents and IDE integrations in the pipeline |
 | Multiple tenants | C5.3, C8.1.1 | Internal teams with separate data can be tenants |
 
-Provider rule: a requirement that the model or platform provider fulfils is not `N/A`. Give it `Pass` on provider evidence that names the model or service in use, otherwise `Not tested`. If the user rules it outside the organization's control and out of scope, record `N/A` with that reason and who decided.
+Provider rule: apply the same evidence rules to applicable controls operated by an in-scope provider. Identify the deployed model or service in the evidence. Record `Pass` when evidence shows the requirement is met, `Fail` when evidence shows it is unmet, or `Not tested` when evidence is unavailable or inconclusive. If the user explicitly excludes a provider-operated requirement from scope because it is outside the organization's control, record `N/A` with the reason and who decided.
 
 ## Status rules
 
@@ -44,7 +44,7 @@ Give every requirement in scope exactly one status. These are AISVS verification
 |---|---|---|
 | `Pass` | The control covers every path the requirement names | file:line of the enforcement point, deployed configuration, or test or log output with date and model version |
 | `Fail` | The control is absent, bypassable, or covers only some paths | The unprotected path (file:line or configuration), or the search that found no control |
-| `N/A` | The governed component does not exist, or the provider rule applies | The reason and what shows it |
+| `N/A` | The governed component or activity is absent, or the user explicitly excluded the provider-operated requirement from scope | The reason and what shows it |
 | `Not tested` | The evidence was not provided or could not be reached, or the check needs an unauthorized active test | What is missing and who can supply it |
 
 A comment, a policy statement or a verbal "yes" is not enough for `Pass`.
@@ -107,7 +107,7 @@ Sections: `../data/aisvs/C4.1.md`, `../data/aisvs/C4.2.md`, `../data/aisvs/C4.3.
 | C4.1.2 L1 | Every model load call and the formats it accepts | No allow-list, or a format that can execute code on load is accepted | Loader code (see [Tools](#tools)) |
 | C4.1.3 L3, C4.1.4 L3 | Workload attestation before model load; confidential inference | Models load without an attestation check; weights are exposed to the host at runtime | Attestation policy, isolated environment configuration |
 | C4.2.1 L2 to C4.2.5 L3 | Accelerator firmware pinning and attestation, TEE, memory partitioning and sanitization, interconnect restrictions | C4.2.1: firmware is unpinned, unsigned or not attested at boot. C4.2.2: workloads run outside a TEE. C4.2.3: no hardware-based GPU attestation before each workload. C4.2.4: memory is not partitioned or not sanitized between jobs. C4.2.5: unapproved topologies or unauthenticated endpoints can use the interconnect | Node configuration, attestation logs, scheduler settings |
-| C4.3.1 L1, C4.3.2 L2 | Edge device authentication; signature check of on-device models | Devices connect with weak or shared credentials; the runtime loads without checking the signature or checksum | Enrolment configuration, loader code |
+| C4.3.1 L1, C4.3.2 L2 | Edge device authentication; packaging signatures and on-device validation | C4.3.1: devices connect with weak or shared credentials. C4.3.2: the model is unsigned at packaging, or the runtime loads or runs it without validating its signature or a checksum from an authenticated source | Enrolment configuration, signing step, loader code |
 | C4.3.3 L3, C4.3.4 L3, C4.3.5 L3 | On-device process isolation and protection of weights in the package and on disk | C4.3.3: the runtime does not isolate process, memory and file access. C4.3.4: stored weights are not encrypted with a hardware-backed key store or enclave. C4.3.5: packaged weights are unencrypted at rest or decrypted outside a trusted runtime or enclave | Runtime configuration, package listing, key store use |
 
 ### C5 Access Control & Identity for AI Components & Users
@@ -170,8 +170,8 @@ Sections: `../data/aisvs/C9.1.md`, `../data/aisvs/C9.2.md`, `../data/aisvs/C9.3.
 |---|---|---|---|
 | C9.1.1 L1, C9.1.2 L1 | Runtime quotas and timeouts per tool; depth, token and spend budgets per run | C9.1.1: a tool lacks a quota or a timeout. C9.1.2: a run has no depth, token or spend budget. Either: the limit exists only in the prompt | Runtime configuration |
 | C9.1.3 L2, C9.6.1 L1, C9.6.3 L3 | Kill switches for inference, outputs and all agent instances | C9.6.1: no manual stop of inference and outputs. C9.1.3: agent instances survive the swarm switch. C9.6.3: the command goes through the agent runtime instead of an isolated channel | Switch implementation, drill record |
-| C9.2.1 L1, C9.6.2 L2 | Approval gate on privileged and irreversible actions | The action can run without verified approval, or runs after the approval time expires | Gate code on each tool path, timeout branch |
-| C9.2.2 L2 to C9.2.4 L2 | Approval display and reversibility classes | Parameters are truncated or transformed; an action has no trusted class; the class does not restrict execution | Approval screen, tool registry, enforcement code |
+| C9.2.1 L1, C9.6.2 L2 | Human approval gate and approval timeout | C9.2.1: a privileged or irreversible action can run without verified human approval. C9.6.2: a pending action can run after its approval window expires without approval | Gate code on each tool path, timeout branch |
+| C9.2.2 L2 to C9.2.4 L2 | Approval display and reversibility classes | Parameters are truncated or transformed, a high-impact action has no trusted class, or the runtime fails to enforce the class by blocking, gating or restricting execution. Every permitted high-impact action needs a trusted approval checkpoint. Restrictions alone do not satisfy that checkpoint or replace the verified human approval required for privileged or irreversible actions | Approval screen, tool registry, enforcement code |
 | C9.2.5 L2, C9.2.6 L2, C9.2.7 L2 | Limits on self-modification; AI review of high-risk plans | The agent can change its boundaries; no AI review, or it replaces the policy gate, or injected text can override it | Runtime policy, review step and its inputs |
 | C9.2.8 L3 to C9.2.11 L3 | Binding of approvals and of multi-step chains | C9.2.8: approval is not bound to parameters, requester, context and a single-use nonce. C9.2.9: the agent runtime can read or use approval keys. C9.2.10: a chain is rated below its riskiest step, or the gated agent defines the chain. C9.2.11: execution beyond the approved chain runs without new approval, or re-approval ignores the cumulative chain | Token format, key access policy, replay test |
 | C9.3.1 L1, C9.3.2 L1 | Tool sandboxes and validation of tool output | A tool runs with the agent's privileges; output is used unvalidated | Sandbox configuration, schemas |
@@ -263,7 +263,7 @@ AISVS 1.01 leaves general application security, data protection operations (cons
 
 ## Verification step
 
-1. Before recording `Fail`, look for the control in middleware, gateway, provider settings and infrastructure code. For a missing control on a code path, confirm that the path is reachable in the reviewed environment; for a missing artifact, confirm that every place it would be kept was searched.
+1. Before recording `Fail`, look for the control in middleware, gateway, provider settings and infrastructure code. For a missing control on a code path, confirm that the path is reachable in the reviewed environment; for a missing artifact, record the search of every place it would be kept or the owner's confirmation that it does not exist.
 2. Before recording `Pass`, look for a second path to the same sink: batch job, streaming endpoint, retry, fallback model, admin route.
 3. Active tests (injection strings, cross-tenant queries, replay, limit probing) need confirmed authorization and a non-production target.
 4. After a fix, repeat the check that failed and update the status with the new evidence and date.
