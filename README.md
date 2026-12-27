@@ -279,4 +279,4 @@ New plays should:
 
 ## License
 
-Licensed under [Creative Commons Attribution 4.0 International](LICENSE.md) (CC-BY-4.0). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for attribution of upstream OWASP project content.
+The default license is [Creative Commons Attribution 4.0 International](LICENSE.md). The third-party notices list upstream licenses and identify the adapted AISVS play as CC BY-SA 4.0. [Third-Party Notices](THIRD_PARTY_NOTICES.md)
