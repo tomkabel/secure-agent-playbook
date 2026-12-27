@@ -281,7 +281,7 @@ class CommandLineTest(unittest.TestCase):
                                   env=env, capture_output=True, text=True, timeout=30)
             self.assertEqual((done.returncode, len(done.stdout.splitlines()), done.stderr), (0, 1, ""))
 
-    def run_fake(self, lines, *argv, hang=False, hold_stdout=False, detached=True, final_newline=True, out=None, error=""):
+    def run_fake(self, lines, *argv, hang=False, hold_stdout=False, detached=True, final_newline=True, cleanup=False, out=None, error=""):
         """run.py with a launcher that prints canned lines instead of calling claude."""
         with tempfile.TemporaryDirectory() as folder:
             temp = Path(folder) / "trials"
@@ -295,6 +295,8 @@ class CommandLineTest(unittest.TestCase):
                                "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(5)'], "
                                f"start_new_session={detached})\n" if hold_stdout else "")
                             + f'print({chr(10).join(lines)!r}, end={(chr(10) if final_newline else "")!r}, flush=True)\n'
+                            + ("import os\nos.close(1)\ntime.sleep(.2)\n"
+                               "print('launcher cleanup completed', file=sys.stderr, flush=True)\n" if cleanup else "")
                             + ("time.sleep(60)\n" if hang else ""))
             out = out or Path(folder) / "out"
             stdout, stderr = io.StringIO(), io.StringIO()
@@ -578,6 +580,16 @@ class CommandLineTest(unittest.TestCase):
                 self.assertEqual(code, 0)
                 self.assertEqual(report["trigger"]["missing"], 1)
                 self.assertEqual(report["trigger"]["cost_usd"], .35)
+
+    def test_terminal_result_allows_cleanup_after_stdout_closes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            code, report, _, _ = self.run_fake([final(answer())], "detection", "--limit", "1",
+                                               cleanup=True, out=out)
+            [diagnostics] = list((out / "transcripts").glob("*.err"))
+            self.assertIn("launcher cleanup completed", diagnostics.read_text())
+        self.assertEqual(code, 0)
+        self.assertEqual(report["detection"]["trials"], 1)
 
     def test_unterminated_result_survives_when_a_descendant_holds_stdout(self):
         started = time.monotonic()

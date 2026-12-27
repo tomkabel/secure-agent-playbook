@@ -359,7 +359,6 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                         if not selector.select(min(remaining, 0.25)):
                             # A detached descendant can keep stdout open after the launcher exits.
                             if process.poll() is not None:
-                                kill(signal.SIGKILL)
                                 break
                             continue
                         chunk = process.stdout.read1(65536)
@@ -392,17 +391,18 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                                 and time.monotonic() < timeout_at):
                             stopped = stream.should_stop(cfg["follow"], plugins)
             finally:
-                timer.cancel()
-                if time.monotonic() >= deadline:
-                    kill(signal.SIGKILL)
-                elif process.poll() is None:
-                    kill()
                 process.stdout.close()
+                if stopped or stream.result is None:
+                    kill()
+                    deadline = min(deadline, time.monotonic() + 1)
                 try:
-                    process.wait(timeout=10)
+                    process.wait(timeout=max(0, deadline - time.monotonic()))
                 except subprocess.TimeoutExpired:
                     kill(signal.SIGKILL)
                     process.wait()
+                finally:
+                    timer.cancel()
+                    kill(signal.SIGKILL)  # clean up helpers left in the trial group
         return stream, stopped, error_path.read_text(encoding="utf-8", errors="replace")
     finally:
         if project.exists():
