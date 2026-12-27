@@ -141,6 +141,7 @@ class Transcript:
         self.unidentified_usage = None
         self.unmatched_replies = 0
         self.active_final_output = False
+        self.active_delta_output = False
         self.active_stream_stopped = False
         self.unidentified_streams = []
         self.anonymous_usage = None
@@ -166,6 +167,17 @@ class Transcript:
             elif self.unidentified_open:
                 self.incomplete_anonymous_usage = True
 
+    def close_stream(self):
+        self.active_stream_stopped = True
+        if self.active_delta_output:
+            self.active_final_output = True
+            self.incomplete_usage_ids.discard(self.active_stream_id)
+            self.incomplete_anonymous_usage = False
+        else:
+            self.note_unfinished_stream()
+        self.open = None
+        self.unidentified_open = False
+
     def feed(self, line):
         try:
             event = json.loads(line)
@@ -182,6 +194,7 @@ class Transcript:
                 usage = usage_counters(start.get("usage"))
                 self.note_unfinished_stream()
                 self.active_final_output = False
+                self.active_delta_output = False
                 self.active_stream_stopped = False
                 if self.anonymous_usage is not None:
                     self.unidentified_streams.append(self.anonymous_usage)
@@ -209,18 +222,12 @@ class Transcript:
                     self.usage[ident] = merge_usage(self.usage[ident], usage)
                 elif self.anonymous_usage is not None:
                     self.anonymous_usage = merge_usage(self.anonymous_usage, usage)
-                if "output_tokens" in usage:
-                    self.active_final_output = True
-                    self.active_stream_stopped = True
-                    self.incomplete_usage_ids.discard(self.active_stream_id)
-                    self.incomplete_anonymous_usage = False
-                    self.open = None
-                    self.unidentified_open = False
+                self.active_delta_output |= "output_tokens" in usage
+                stop_reason = object_fields(part.get("delta")).get("stop_reason")
+                if isinstance(stop_reason, str) and stop_reason:
+                    self.close_stream()
             elif part.get("type") == "message_stop":
-                self.note_unfinished_stream()
-                self.active_stream_stopped = True
-                self.open = None
-                self.unidentified_open = False
+                self.close_stream()
         elif kind == "assistant":
             ident = message.get("id")
             usage = usage_counters(message.get("usage"))
@@ -353,7 +360,7 @@ class Transcript:
         call = self.trigger_skill(plugins)
         if call is None:
             return self.trigger_window_closed()
-        if self.open:
+        if self.open or self.unidentified_open:
             return False  # let the message finish, so that its cost is known
         return not follow or bool(self.opened(plugins, after_skill=call))
 
@@ -544,17 +551,17 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                             # The reader reports this if the process was reaped externally.
                             return
                         if reason == "timeout" and stop_requested is not None:
-                            reason = "trigger"
+                            return  # The reader owns the trigger grace period.
                         termination_reason = reason
                         kill()
 
-            def consume(raw, newline):
+            def consume(raw, newline, provisional_at=None):
                 nonlocal result_received
                 line = raw.decode("utf-8", errors="replace")
                 log.write(line + newline)
                 stream.feed(line)
                 if stream.result is not None and result_received is None:
-                    result_received = time.monotonic()
+                    result_received = provisional_at if provisional_at is not None else time.monotonic()
 
             timer = threading.Timer(cfg["timeout"], terminate, args=("timeout",))
             timer.start()
@@ -568,21 +575,15 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                 with selectors.DefaultSelector() as selector:
                     selector.register(process.stdout, selectors.EVENT_READ)
                     pending = bytearray()
+                    pending_result_at = None
                     while (remaining := deadline - time.monotonic()) > 0:
                         poll_timeout = .25
                         launcher_exited = exited()
                         if launcher_exited:
                             deadline = min(deadline, time.monotonic() + 1)
                             remaining = deadline - time.monotonic()
-                        if stream.result is None and pending.rstrip().endswith(b"}"):
-                            try:
-                                record = object_fields(json.loads(pending))
-                            except ValueError:
-                                record = {}
-                            if record.get("type") == "result":
-                                stream.result = record
-                                result_received = time.monotonic()
-                        if stop_requested is not None and not stopped and stream.result is None:
+                        if (stop_requested is not None and not stopped and stream.result is None
+                                and pending_result_at is None):
                             settle = stop_requested + .15 - time.monotonic()
                             if settle <= 0:
                                 stopped = True
@@ -602,22 +603,41 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                             break
                         lines = chunk.split(b"\n")
                         pending.extend(lines[0])
-                        if len(lines) == 1:
-                            continue
-                        for raw in [pending, *lines[1:-1]]:
-                            consume(raw, "\n")
-                            if (stop_requested is None and stream.result is None and cfg["kind"] == "trigger"
-                                    and time.monotonic() < timeout_at and stream.should_stop(cfg["follow"], plugins)):
-                                stop_requested = time.monotonic()
-                        pending = bytearray(lines[-1])
+                        if len(lines) > 1:
+                            for raw in [pending, *lines[1:-1]]:
+                                consume(raw, "\n", pending_result_at)
+                                pending_result_at = None
+                                if (stop_requested is None and stream.result is None and cfg["kind"] == "trigger"
+                                        and time.monotonic() < timeout_at and stream.should_stop(cfg["follow"], plugins)):
+                                    stop_requested = time.monotonic()
+                            pending = bytearray(lines[-1])
+                        # A complete-looking record can buy time for cleanup, but
+                        # only a delimited line or EOF can commit it.
+                        record = {}
+                        if stream.result is None and pending.rstrip().endswith(b"}"):
+                            try:
+                                record = object_fields(json.loads(pending))
+                            except ValueError:
+                                pass
+                        if record.get("type") == "result":
+                            if pending_result_at is None:
+                                pending_result_at = time.monotonic()
+                        else:
+                            pending_result_at = None
                     if pending:
-                        consume(pending, "")
-                    if not stopped and stream.result is None and cfg["kind"] == "trigger":
-                        stopped = stop_requested is not None or (
-                            time.monotonic() < timeout_at and stream.should_stop(cfg["follow"], plugins))
+                        consume(pending, "", pending_result_at)
+                    if (stop_requested is None and stream.result is None and cfg["kind"] == "trigger"
+                            and time.monotonic() < timeout_at and stream.should_stop(cfg["follow"], plugins)):
+                        stop_requested = time.monotonic()
+                    stopped = stopped or (stop_requested is not None and stream.result is None)
             finally:
                 try:
                     process.stdout.close()
+                    if stopped and stop_requested is not None:
+                        # EOF can precede a launcher's own exit status.
+                        settle_at = stop_requested + .15
+                        while not exited() and (remaining := settle_at - time.monotonic()) > 0:
+                            time.sleep(min(remaining, .025))
                     if (stopped or stream.result is None) and not exited():
                         terminate("trigger" if stopped else "no_result")
                         deadline = min(deadline, time.monotonic() + 10)
@@ -630,7 +650,8 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                         kill(signal.SIGKILL)
                         status = process.wait()
         stderr = error_path.read_text(encoding="utf-8", errors="replace")
-        stream.timed_out = termination_reason == "timeout" and (result_received is None or result_received >= timeout_at)
+        stream.timed_out = (result_received >= timeout_at if result_received is not None
+                            else termination_reason == "timeout")
         if stream.result is None and status:
             stopped = stopped and termination_reason == "trigger"
             if not stopped:

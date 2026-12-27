@@ -116,7 +116,11 @@ class TranscriptTest(unittest.TestCase):
             assistant("m1", use("a", "Skill", skill="x:sca-audit"), output=1),
         ])
         self.assertFalse(stream.should_stop(False, PLUGINS))
-        stream.feed(event(type="message_delta", usage={"output_tokens": 500, "cache_creation_input_tokens": 100,
+        stream.feed(event(type="message_delta", usage={"output_tokens": 10}))
+        self.assertTrue(stream.usage_incomplete())
+        self.assertFalse(stream.should_stop(False, PLUGINS))
+        stream.feed(event(type="message_delta", delta={"stop_reason": "tool_use"},
+                          usage={"output_tokens": 500, "cache_creation_input_tokens": 100,
                                                        "cache_creation": {"ephemeral_1h_input_tokens": 100}}))
         self.assertTrue(stream.should_stop(False, PLUGINS))
         self.assertAlmostEqual(stream.cost()[0], (1000 * 2.0 + 500 * 10.0 + 100 * 4.0) / 1e6)
@@ -386,7 +390,9 @@ class CommandLineTest(unittest.TestCase):
 
     def run_fake(self, lines, *argv, hang=False, hold_stdout=False, detached=True, final_newline=True,
                  cleanup=False, cleanup_on_term=False, split_result=False, separate_result=False,
-                 terminal_on_term=None, exit_code=0, finish_delay=None, out=None, error=""):
+                 join_result_parts=False,
+                 terminal_on_term=None, exit_code=0, finish_delay=None, out=None, error="",
+                 cleanup_delay=.2, emit_delay=0):
         """run.py with a launcher that prints canned lines instead of calling claude."""
         if not (run.WAITID_SUPPORTED or run.KQUEUE_SUPPORTED):
             self.skipTest("trial process cleanup requires waitid with WNOWAIT or kqueue")
@@ -398,7 +404,8 @@ class CommandLineTest(unittest.TestCase):
             if split_result or separate_result:
                 prefix, terminal = payload.rsplit(chr(10), 1)
                 midpoint = len(terminal) // 2 if split_result else 0
-                emit = (f"sys.stdout.write({(prefix + chr(10) + terminal[:midpoint])!r})\n"
+                separator = "" if join_result_parts else chr(10)
+                emit = (f"sys.stdout.write({(prefix + separator + terminal[:midpoint])!r})\n"
                         f"sys.stdout.flush()\ntime.sleep(.03)\nprint({terminal[midpoint:]!r}, flush=True)\n")
             else:
                 emit = f'print({payload!r}, end={(chr(10) if final_newline else "")!r}, flush=True)\n'
@@ -420,8 +427,8 @@ class CommandLineTest(unittest.TestCase):
                             + ("import subprocess\n"
                                "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(5)'], "
                                f"start_new_session={detached})\n" if hold_stdout else "")
-                            + signal_handler + emit
-                            + ("import os\nos.close(1)\ntime.sleep(.2)\n"
+                            + signal_handler + f"time.sleep({emit_delay!r})\n" + emit
+                            + (f"import os\nos.close(1)\ntime.sleep({cleanup_delay!r})\n"
                                "print('launcher cleanup completed', file=sys.stderr, flush=True)\n" if cleanup else "")
                             + ("time.sleep(60)\n" if hang or cleanup_on_term or terminal_on_term else "")
                             + (f"time.sleep({finish_delay!r})\n" if finish_delay is not None else "")
@@ -748,6 +755,34 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(report["detection"]["trials"], 1)
         self.assertEqual(report["detection"]["cost_usd"], .35)
+
+    def test_invalid_suffix_discards_an_unterminated_candidate_result(self):
+        code, report, _, _ = self.run_fake(
+            [final(answer(), cost=.35), "ignored invalid suffix"],
+            "detection", "--limit", "1", separate_result=True, join_result_parts=True,
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(report["detection"]["missing"], 1)
+        self.assertEqual(report["detection"]["cost_usd"], 0)
+
+    def test_late_terminal_result_is_only_billed_when_the_timer_did_not_run(self):
+        settings = run.settings
+        with (mock.patch.object(run, "settings", side_effect=lambda kind, args:
+                                {**settings(kind, args), "timeout": .1}),
+              mock.patch.object(run.threading.Timer, "start"),
+              mock.patch.object(run.threading.Timer, "join")):
+            code, report, _, _ = self.run_fake([final(answer(), cost=.35)], "detection",
+                                               "--limit", "1", emit_delay=.25)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["detection"]["missing"], 1)
+        self.assertEqual(report["detection"]["cost_usd"], .35)
+
+    def test_trigger_waits_for_natural_failure_during_stdout_cleanup(self):
+        call = assistant("a", use("skill", "Skill", skill="code-security-skills:sca-audit"))
+        code, report, _, _ = self.run_fake([call], "trigger", "--limit", "1",
+                                           cleanup=True, cleanup_delay=.06, exit_code=3)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["missing"], 1)
 
     def test_late_cli_budget_cutoff_does_not_block_resume_after_timeout(self):
         terminal = final("", subtype="error_max_budget_usd", cost=.35, error=True)
