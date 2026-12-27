@@ -172,6 +172,7 @@ class Transcript:
         self.ok = set()
         self.result = None
         self.timed_out = False
+        self.truncated_record = False
         self.open = None  # id of the message whose final token count has not arrived
 
     def note_unfinished_stream(self):
@@ -256,6 +257,9 @@ class Transcript:
                         self.incomplete_usage_ids.discard(active)
                 elif self.anonymous_usage is not None:
                     self.anonymous_usage = merge_usage(self.anonymous_usage, usage)
+                    if self.active_stream_stopped and self.active_stream_matched:
+                        self.incomplete_unidentified_usage = True
+                    self.active_stream_matched |= self.active_stream_stopped
                     self.anonymous_had_assistant = True
                     reported_final = self.active_stream_stopped and "output_tokens" in usage
                     self.active_final_output |= reported_final
@@ -383,7 +387,7 @@ class Transcript:
     def usage_incomplete(self):
         terminal = usage_counters((self.result or {}).get("usage"))
         required = {"input_tokens", "output_tokens"}
-        if (self.open is not None or self.unidentified_open or self.incomplete_usage_ids
+        if (self.truncated_record or self.open is not None or self.unidentified_open or self.incomplete_usage_ids
                 or self.incomplete_unidentified_usage or self.incomplete_anonymous_usage):
             return True
         if required <= terminal.keys():
@@ -625,7 +629,6 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                         if not selector.select(max(0, min(remaining, poll_timeout))):
                             # A detached descendant can keep stdout open after the launcher exits.
                             if launcher_exited:
-                                stream_closed = True
                                 break
                             continue
                         chunk = process.stdout.read1(65536)
@@ -657,6 +660,7 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                         if stream_closed:
                             consume(pending, "", pending_result_at)
                         else:
+                            stream.truncated_record = True
                             log.write(pending.decode("utf-8", errors="replace"))
                     request_trigger_stop()
                     stopped = stopped or (stop_requested is not None and stream.result is None)
@@ -731,7 +735,8 @@ def run_trial(trial, cfg, args, plugins, auth, out):
                 follow_up_incomplete = follow and not opened
         observed_turns = max(len(stream.usage), stream.unknown_turn or 0)
         incomplete = trigger and call is None and not stream.trigger_window_complete(observed_turns)
-        missing = stream.timed_out or incomplete or (not result and not stopped) or (failed and not decided)
+        missing = (stream.timed_out or stream.truncated_record or incomplete
+                   or (not result and not stopped) or (failed and not decided))
         error = "launcher timed out" if stream.timed_out else ""
         if incomplete:
             error = (error + " incomplete assistant evidence in trigger window").strip()
@@ -1218,11 +1223,15 @@ def main(argv=None):
             (out / "transcripts").mkdir(parents=True, exist_ok=True)
             try:
                 requested = (args.command,) if args.command else ("trigger", "detection")
-                for config_path in (out / f"{kind}.config.json" for kind in requested):
+                for kind in requested:
+                    config_path = out / f"{kind}.config.json"
+                    rows_path = out / f"{kind}.jsonl"
                     if config_path.exists():
                         config = json.loads(config_path.read_text(encoding="utf-8"))
                         if config.get("accounting_version") != ACCOUNTING_VERSION:
                             raise RunnerError(f"{config_path} has an incompatible accounting_version; use another --out")
+                    elif rows_path.exists() and rows_path.stat().st_size:
+                        raise RunnerError(f"{rows_path} has results without {config_path.name}; use another --out")
                 if args.command:
                     notes.append(run_kind(args.command, args, plugins, auth, out, args.budget_usd))
                 else:

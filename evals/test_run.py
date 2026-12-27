@@ -200,6 +200,16 @@ class TranscriptTest(unittest.TestCase):
         stream = read([assistant(None, output=100), assistant(None, output=200)])
         self.assertTrue(stream.usage_incomplete())
 
+    def test_repeated_unidentified_assistant_replies_leave_active_estimate_incomplete(self):
+        start = json.dumps({"type": "stream_event", "event": {
+            "type": "message_start", "message": {}}})
+        stop = json.dumps({"type": "stream_event", "event": {"type": "message_stop"}})
+        stream = read([start, stop, assistant(None, output=100)])
+        self.assertFalse(stream.usage_incomplete())
+        stream.feed(assistant(None, output=400))
+        self.assertEqual(stream.cost(), (.006, True))
+        self.assertTrue(stream.usage_incomplete())
+
     def test_anonymous_reply_after_a_matched_stream_keeps_its_own_charge(self):
         start = json.dumps({"type": "stream_event", "event": {"type": "message_start",
             "message": {"id": "a", "usage": {"input_tokens": 1000}}}})
@@ -461,6 +471,22 @@ class CommandLineTest(unittest.TestCase):
             self.assertEqual(list(temp.iterdir()), [], "trial copies were left behind")
             report = json.loads((out / "report.json").read_text())
             return code, report, stdout.getvalue(), stderr.getvalue()
+
+    def test_resume_rejects_rows_without_their_configuration(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            args = ("detection", "--limit", "1")
+            self.run_fake([final(answer())], *args, out=out)
+            config = out / "detection.config.json"
+            rows = out / "detection.jsonl"
+            original = rows.read_bytes()
+            config.unlink()
+
+            code, _, _, stderr = self.run_fake([final(answer())], *args, out=out)
+            self.assertEqual(code, 1)
+            self.assertIn("results without detection.config.json", stderr)
+            self.assertFalse(config.exists())
+            self.assertEqual(rows.read_bytes(), original)
 
     def test_legacy_run_reports_incomplete_accounting_and_cannot_resume(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -939,7 +965,7 @@ class CommandLineTest(unittest.TestCase):
                 self.assertLess(time.monotonic() - started, 4)
                 self.assertEqual(code, 0)
                 self.assertEqual(report["trigger"]["missing"], 1)
-                self.assertEqual(report["trigger"]["cost_usd"], .35)
+                self.assertEqual(report["trigger"]["cost_usd"], .35 if final_newline else .0021)
 
     def test_terminal_result_allows_cleanup_after_stdout_closes(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -973,13 +999,14 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(report["trigger"]["trials"], 1)
 
-    def test_unterminated_result_survives_when_a_descendant_holds_stdout(self):
+    def test_unterminated_result_is_not_committed_when_a_descendant_holds_stdout(self):
         started = time.monotonic()
         code, report, _, _ = self.run_fake([final(answer(), cost=.35)], "detection", "--limit", "1",
                                            hold_stdout=True, final_newline=False)
         self.assertLess(time.monotonic() - started, 4)
         self.assertEqual(code, 0)
-        self.assertEqual(report["detection"]["cost_usd"], .35)
+        self.assertEqual(report["detection"]["cost_usd"], 0)
+        self.assertEqual(report["detection"]["missing"], 1)
 
     def test_launcher_exit_reaps_helpers_remaining_in_the_trial_group(self):
         with mock.patch.object(run.os, "killpg", wraps=os.killpg) as killpg:
