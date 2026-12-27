@@ -1,4 +1,5 @@
 """Unit tests for run.py. No network and no real claude call: python -m unittest discover -s evals"""
+import argparse
 import contextlib
 import io
 import json
@@ -114,6 +115,12 @@ class TranscriptTest(unittest.TestCase):
         stream.feed(assistant("c", use("skill", "Skill", skill=known)))
         self.assertEqual(stream.skill_calls(), [{"skill": known, "turn": 3}])
         self.assertFalse(stream.trigger_window_complete())
+
+    def test_an_unidentified_tool_before_skill_blocks_first_call_scoring(self):
+        unknown = use("unknown", None)
+        known = use("known", "Skill", skill="code-security-skills:sca-audit")
+        self.assertIsNone(read([assistant("a", unknown, known)]).trigger_skill(PLUGINS))
+        self.assertEqual(read([assistant("a", known, unknown)]).trigger_skill(PLUGINS), "sca-audit")
 
     def test_a_trial_stops_only_when_the_message_is_priced(self):
         def event(**part):
@@ -996,6 +1003,18 @@ class CommandLineTest(unittest.TestCase):
             self.assertEqual(report["detection"]["trials"], 1)
             self.assertEqual(report["detection"]["cost_usd"], .36)
 
+    def test_pre_output_timeout_with_a_late_zero_cost_limit_is_retried(self):
+        stream = read([final("", subtype="error_max_budget_usd", cost=0, error=True)])
+        stream.timed_out = True
+        trial = {"key": "fixture", "unit": "fixture", "k": 0}
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(
+                run, "attempt", return_value=(stream, False, "")) as attempt:
+            args = argparse.Namespace(retry_wait=0)
+            row = run.run_trial(trial, {"kind": "detection"}, args, PLUGINS, {}, Path(folder))
+        self.assertTrue(row["missing"])
+        self.assertFalse(row["capped"])
+        self.assertEqual(attempt.call_count, 3)
+
     def test_stopping_at_the_next_turn_records_unfinished_usage(self):
         next_turn = json.dumps({"type": "stream_event", "event": {
             "type": "message_start", "message": {"id": "next", "usage": {"input_tokens": 1000}}}})
@@ -1129,13 +1148,29 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(report["trigger"]["trials"], 1)
 
+    def test_on_time_unterminated_assistant_scores_after_a_delayed_delimiter(self):
+        settings = run.settings
+        call = assistant("a", use("skill", "Skill", skill="code-security-skills:sca-audit"))
+        with mock.patch.object(run, "settings", side_effect=lambda kind, args:
+                               {**settings(kind, args), "timeout": .4}):
+            code, report, _, _ = self.run_fake([call], "trigger", "--limit", "1",
+                                               final_newline=False, terminal_on_term=" ")
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["trials"], 1)
+
     def test_turn_limit_with_missing_assistant_content_is_not_a_score(self):
         malformed = json.dumps({"type": "assistant", "message": {"id": "lost", "content": None}})
         terminal = final("", subtype="error_max_turns", cost=.01, error=True)
-        code, report, _, _ = self.run_fake([malformed, assistant("second"), assistant("third"), terminal],
-                                          "trigger", "--limit", "1")
-        self.assertEqual(code, 0)
-        self.assertEqual(report["trigger"]["missing"], 1)
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            code, report, _, _ = self.run_fake([malformed, assistant("second"), assistant("third"), terminal],
+                                               "trigger", "--limit", "1", out=out)
+            self.assertEqual(code, 0)
+            self.assertEqual(report["trigger"]["missing"], 1)
+            code, report, _, _ = self.run_fake([assistant("a"), assistant("b"), assistant("c"), terminal],
+                                               "trigger", "--limit", "1", out=out)
+            self.assertEqual(code, 0)
+            self.assertEqual(report["trigger"]["trials"], 1)
 
     def test_malformed_result_subtype_retains_the_charge(self):
         code, report, _, _ = self.run_fake([final("", subtype=[], cost=.05, error=True)], "detection", "--limit", "1")

@@ -305,6 +305,7 @@ class Transcript:
                     name = block.get("name")
                     if not isinstance(name, str) or not name.strip():
                         self.malformed_turns.add(turn)
+                        self.tools.append({"id": None, "name": None, "input": {}, "turn": turn})
                         continue
                     if not isinstance(tool_id, str) or not tool_id:
                         if name != "Skill":
@@ -340,14 +341,20 @@ class Transcript:
         # A typed Skill record can establish its own identity among unrelated
         # malformed blocks. An unreadable Skill record can hide an earlier call.
         calls = []
-        for call in self.skill_calls():
-            if call["turn"] > TRIGGER_WINDOW:
+        for tool in self.tools:
+            turn = tool["turn"]
+            if turn > TRIGGER_WINDOW:
                 continue
-            if not call["skill"] or not self.trigger_window_complete(call["turn"] - 1):
+            if tool["name"] is None:
                 break
-            if self.unknown_turn is not None and call["turn"] >= self.unknown_turn:
+            if tool["name"] != "Skill":
+                continue
+            skill = tool["input"].get("skill", "")
+            if not skill or not self.trigger_window_complete(turn - 1):
                 break
-            calls.append(call)
+            if self.unknown_turn is not None and turn >= self.unknown_turn:
+                break
+            calls.append({"skill": skill, "turn": turn})
         return scored_trigger_skill(calls, *self.skill_catalog(plugins)) if calls else None
 
     def opened(self, plugins, after_skill=None):
@@ -616,7 +623,8 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                 with selectors.DefaultSelector() as selector:
                     selector.register(process.stdout, selectors.EVENT_READ)
                     pending = bytearray()
-                    pending_result_at = None
+                    pending_record_at = None
+                    pending_result = False
                     stream_closed = False
                     while (remaining := deadline - time.monotonic()) > 0:
                         poll_timeout = .25
@@ -625,7 +633,7 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                             deadline = min(deadline, time.monotonic() + 1)
                             remaining = deadline - time.monotonic()
                         if (stop_requested is not None and not stopped and stream.result is None
-                                and (pending_result_at is None or time.monotonic() >= timeout_at)):
+                                and (not pending_result or time.monotonic() >= timeout_at)):
                             settle = stop_requested + TRIGGER_SETTLE - time.monotonic()
                             if settle <= 0:
                                 stopped = True
@@ -649,10 +657,10 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                         pending.extend(lines[0])
                         if len(lines) > 1:
                             for raw in [pending, *lines[1:-1]]:
-                                received_at = pending_result_at if pending_result_at is not None else chunk_at
+                                received_at = pending_record_at if pending_record_at is not None else chunk_at
                                 consume(raw, "\n", received_at)
-                                pending_result_at = None
-                                request_trigger_stop(chunk_at)
+                                pending_record_at = None
+                                request_trigger_stop(received_at)
                             pending = bytearray(lines[-1])
                         # A complete-looking record can buy time for cleanup, but
                         # only a delimited line or EOF can commit it.
@@ -662,14 +670,15 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                                 record = object_fields(json.loads(pending))
                             except ValueError:
                                 pass
-                        if record.get("type") == "result":
-                            if pending_result_at is None:
-                                pending_result_at = chunk_at
+                        pending_result = record.get("type") == "result"
+                        if record:
+                            if pending_record_at is None:
+                                pending_record_at = chunk_at
                         else:
-                            pending_result_at = None
+                            pending_record_at = None
                     if pending:
                         if stream_closed:
-                            received_at = pending_result_at if pending_result_at is not None else chunk_at
+                            received_at = pending_record_at if pending_record_at is not None else chunk_at
                             consume(pending, "", received_at)
                             request_trigger_stop(received_at)
                         else:
@@ -758,12 +767,13 @@ def run_trial(trial, cfg, args, plugins, auth, out):
             error = " ".join(str(part).strip() for part in [error, terminal_error, *errors, stderr] if part).strip()
         fatal = missing and any(s in error.lower() for s in FATAL)
         terminal_output = usage_counters(result.get("usage")).get("output_tokens", 0)
-        if (not missing or stop in LIMIT_STOPS or fatal or stream.usage or terminal_output
+        capped = missing and stop in LIMIT_STOPS and not stream.timed_out and not incomplete
+        if (not missing or capped or fatal or stream.usage or terminal_output
                 or stream.unknown_turn is not None or cost or number == 3):
             break
         time.sleep(args.retry_wait)
     return {"key": trial["key"], "unit": trial["unit"], "k": trial["k"], "named": trial.get("named"),
-            "stop": stop, "stopped": stopped, "timed_out": stream.timed_out, "text": result.get("result") or "",
+            "stop": stop, "stopped": stopped, "timed_out": stream.timed_out, "capped": capped, "text": result.get("result") or "",
             "skill_calls": calls, "opened": opened,
             "follow_up_incomplete": follow_up_incomplete,
             "cost": round(spent, 6), "estimated": estimated, "cost_unknown_attempts": unknown,
@@ -810,7 +820,7 @@ def run_kind(kind, args, plugins, auth, out, budget):
     path = out / f"{kind}.jsonl"
     previous = {row["key"]: row for row in read_jsonl(path)}
     done = {key for key, row in previous.items() if not row.get("missing")}
-    capped = {key for key, row in previous.items() if row.get("missing") and not row.get("timed_out") and row.get("stop") in LIMIT_STOPS}
+    capped = {key for key, row in previous.items() if row.get("capped")}
     wanted = trials(kind, args)
     queue = [t for t in wanted if t["key"] not in done and t["key"] not in capped]
     wanted_keys = {trial["key"] for trial in wanted}
