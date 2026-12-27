@@ -176,10 +176,12 @@ class Transcript:
             amounts = {key: usage[key] * price for key, price in PRICES.items()
                        if not key.startswith("ephemeral_") and valid(usage.get(key))}
             written = usage.get("cache_creation")
-            breakdown = {key: written[key] * price for key, price in PRICES.items()
-                         if key.startswith("ephemeral_") and isinstance(written, dict) and valid(written.get(key))}
-            if breakdown:
-                amounts["cache_creation"] = sum(breakdown.values())
+            written = written if isinstance(written, dict) else {}
+            breakdown = {key: written[key] if valid(written.get(key)) else usage.get(key)
+                         for key in PRICES if key.startswith("ephemeral_")}
+            cache_amounts = [tokens * PRICES[key] for key, tokens in breakdown.items() if valid(tokens)]
+            if cache_amounts:
+                amounts["cache_creation"] = sum(cache_amounts)
             elif valid(usage.get("cache_creation_input_tokens")):
                 amounts["cache_creation"] = usage["cache_creation_input_tokens"] * PRICES["ephemeral_5m_input_tokens"]
             return amounts
@@ -791,6 +793,11 @@ def main(argv=None):
             plugins = plugin_dirs(args.plugins)
             (out / "transcripts").mkdir(parents=True, exist_ok=True)
             try:
+                for config_path in (out / f"{kind}.config.json" for kind in ("trigger", "detection", "invoked")):
+                    if config_path.exists():
+                        config = json.loads(config_path.read_text(encoding="utf-8"))
+                        if config.get("accounting_version") != ACCOUNTING_VERSION:
+                            raise RunnerError(f"{config_path} has an incompatible accounting_version; use another --out")
                 if args.command:
                     notes.append(run_kind(args.command, args, plugins, auth, out, args.budget_usd))
                 else:

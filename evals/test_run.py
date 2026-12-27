@@ -107,6 +107,7 @@ class TranscriptTest(unittest.TestCase):
             ({"input_tokens": 2000, "output_tokens": 100}, .005),
             ({"input_tokens": 0}, .003),
             ({"input_tokens": 2000}, .005),
+            ({"input_tokens": 1000, "ephemeral_1h_input_tokens": 1000}, .007),
         ]:
             with self.subTest(usage=usage):
                 terminal = json.dumps({"type": "result", "usage": usage})
@@ -262,7 +263,8 @@ class CommandLineTest(unittest.TestCase):
             rows = json.dumps(row) + "\n"
             rows_path.write_text(rows)
 
-            code, report, _, stderr = self.run_fake([final(answer())], *args, out=out)
+            code, report, _, stderr = self.run_fake([final(answer())], "--limit", "1", "--k", "1", out=out)
+            self.assertFalse((out / "trigger.jsonl").exists())
             self.assertEqual(code, 1)
             self.assertIn("accounting_version", stderr)
             self.assertEqual(rows_path.read_text(), rows)
