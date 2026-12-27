@@ -169,16 +169,22 @@ class Transcript:
         if self.result and self.result.get("total_cost_usd") is not None:
             return self.result["total_cost_usd"], False
         terminal_usage = (self.result or {}).get("usage")
-        usages = [terminal_usage] if terminal_usage else self.usage.values()
-        total, known = 0.0, False
-        for usage in usages:
-            written = usage.get("cache_creation") or {"ephemeral_5m_input_tokens": usage.get("cache_creation_input_tokens")}
-            for key, price in PRICES.items():
-                tokens = written.get(key, usage.get(key))
-                if tokens is not None:
-                    total += tokens * price
-                    known = True
-        return (total / 1e6, True) if known else (None, False)
+        for usages in ([terminal_usage], self.usage.values()):
+            total, known = 0.0, False
+            for usage in usages:
+                if not isinstance(usage, dict):
+                    continue
+                written = usage.get("cache_creation")
+                if not isinstance(written, dict) or not written:
+                    written = {"ephemeral_5m_input_tokens": usage.get("cache_creation_input_tokens")}
+                for key, price in PRICES.items():
+                    tokens = written.get(key, usage.get(key))
+                    if type(tokens) in (int, float):
+                        total += tokens * price
+                        known = True
+            if known:
+                return total / 1e6, True
+        return None, False
 
 
 # ---------------------------------------------------------------- running

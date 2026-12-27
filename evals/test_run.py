@@ -100,6 +100,17 @@ class TranscriptTest(unittest.TestCase):
         self.assertAlmostEqual(cost, (1000 * 2.0 + 100 * 10.0) / 1e6)
         self.assertEqual(read([final("ok", cost=0.5)]).cost(), (0.5, False))
 
+    def test_usable_terminal_usage_takes_priority_over_stream_usage(self):
+        for usage, expected in [
+            ({"unpriced_counter": 1, "input_tokens": None}, .003),
+            ({"cache_creation": "unavailable", "input_tokens": "unavailable"}, .003),
+            ({"input_tokens": 2000, "output_tokens": 100}, .005),
+            ({"input_tokens": 0}, 0),
+        ]:
+            with self.subTest(usage=usage):
+                terminal = json.dumps({"type": "result", "usage": usage})
+                self.assertEqual(read([assistant("m1", output=100), terminal]).cost(), (expected, True))
+
 
 class DetectionGradingTest(unittest.TestCase):
     def setUp(self):
