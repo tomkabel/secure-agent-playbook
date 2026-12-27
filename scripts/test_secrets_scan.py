@@ -78,7 +78,8 @@ class TestSecretsScan(unittest.TestCase):
         source.parent.mkdir(parents=True)
         source.write_text('SYNTH_VALUE SYNTH_VALUE\n')
         for args in (['init', '-q'], ['add', '.'],
-                     ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Fixture']):
+                     ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                      '-c', 'commit.gpgSign=false', 'commit', '-qm', 'Fixture']):
             subprocess.run(['git', '-C', self.repo, *args], check=True, capture_output=True)
         self.bin = work / 'bin'
         self.bin.mkdir()

@@ -299,7 +299,8 @@ Record whether each control is present. Use a fixed control name or an opaque re
 
 ## Verification
 
-- Use the owner’s private lookup to corroborate each finding and determine whether it is a placeholder, a fixture or already revoked.
+- Before reporting an individual finding, have the owner corroborate it through the private lookup in step 1 and share only the opaque reference and a redacted assessment. Use `lookup=yes` in the owner's private terminal for the run that supplies reportable findings.
+- If `lookup=no` already removed the reference map, treat that run's hits as leads. Repeat the same scan privately with `lookup=yes` on the same stable input, and use only references corroborated in the new run. If private lookup is unavailable, record the verification gap and withhold individual uncorroborated findings.
 - After remediation: rotate or revoke first, then rerun the same scan. Rewriting git history does not undo exposure and breaks clones, so it is the repository owner's decision.
 
 ## Output Format
