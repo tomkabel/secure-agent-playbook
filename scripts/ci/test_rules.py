@@ -72,10 +72,11 @@ class RuleTest(unittest.TestCase):
         self.assertTrue(any(f[1] == path and fragment in f[3] for f in found), found)
 
     def test_advisory_urls_include_html_blocks_but_skip_code_fences(self):
-        self.write(PLAY, '<details>\n<a href="https://owasp.org/guide">Guide</a>\n</details>\n\n'
+        self.write(PLAY, '<details>\n<a href="https://owasp.org/guide">Guide</a>\n<video src="https://owasp.org/media.mp4"></video>\n</details>\n\n'
                    '```text\nhttps://owasp.org/literal\n```\n')
         urls, _, _ = links.cited(self.root)
         self.assertIn("https://owasp.org/guide", urls)
+        self.assertIn("https://owasp.org/media.mp4", urls)
         self.assertNotIn("https://owasp.org/literal", urls)
 
     def test_advisory_urls_skip_preformatted_html_example_text(self):

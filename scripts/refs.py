@@ -16,6 +16,12 @@ from pathlib import Path
 from typing import NamedTuple, Optional
 from urllib.parse import unquote
 
+try:
+    import yaml
+except ImportError:
+    yaml = None
+
+
 ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}/"
 BLOCK_LINE = re.compile(r"^[ \t]{0,3}(?:#{1,6}(?:[ \t]|$)|(?:=+|-+|\*(?:[ \t]*\*){2,}|_(?:[ \t]*_){2,}|-(?:[ \t]*-){2,})[ \t]*$)")
 LIST_ITEM = re.compile(r"^(?:[ \t]*>[ \t]*)*[ \t]*(?:[-+*]|([0-9]{1,9})[.)])(?:[ \t]+|$)")
@@ -37,6 +43,8 @@ HTML_BLOCK = re.compile(
     r"title|tr|track|ul)(?=[\s>]|/>|$)", re.I,
 )
 HTML_INLINE = r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>"""
+HTML_DESTINATIONS = {"a": "href", "audio": "src", "iframe": "src", "img": "src",
+                     "source": "src", "track": "src", "video": "src"}
 HTML_ATTR = re.compile(r"""\s+([^\s="'<>/`]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?""")
 REFERENCE_TITLE = r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\))"""
 LINK_DEFINITION = re.compile(
@@ -144,9 +152,9 @@ class HTMLLinks(HTMLParser):
         if tag in ("pre", "code"):
             self.literal_tags.append(tag)
         self.ids.update(value for key, value in attrs if value and (key == "id" or (tag == "a" and key == "name")))
-        if tag not in ("a", "iframe", "img"):
+        name = HTML_DESTINATIONS.get(tag)
+        if name is None:
             return
-        name = "href" if tag == "a" else "src"
         text = self.get_starttag_text()
         for attr in HTML_ATTR.finditer(text, len(tag) + 1):
             if attr[1].lower() != name:
@@ -294,7 +302,7 @@ def lines_outside_fences(text, *, heading_context=None):
             html = block_content.lstrip(" \t")
             raw_start = HTML_RAW.match(html)
             if raw_start:
-                html_block = (raw_start[1] or "").lower() == "pre"
+                html_block = not raw_start[1] or raw_start[1].lower() == "pre"
                 closing = r"</" + raw_start[1] + r"\s*>" if raw_start[1] else "-->"
                 raw_end = re.compile(closing, re.I)
             else:
@@ -487,8 +495,8 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None):
         if fenced:
             continue
         start = offsets[index]
-        raw_line = "".join(raw[start : start + len(line)])
-        line_scan = LINE_SPAN.sub(lambda span: " " * len(span[0]), raw_line)
+        masked_line = "".join(masked[start : start + len(line)])
+        line_scan = LINE_SPAN.sub(lambda span: " " * len(span[0]), masked_line)
         for match in LINK_DESTINATION.finditer(line_scan):
             target = match[1].rstrip(".:")
             if target and not URI_SCHEME.match(match[1]):
@@ -629,11 +637,20 @@ def slug(heading):
 def front_matter(lines):
     if not lines or lines[0].rstrip() != "---":
         return 0
-    has_mapping = False
     for number, line in enumerate(lines[1:], 2):
-        if line.rstrip() in ("---", "..."):
-            return number if has_mapping else 0
-        has_mapping |= bool(re.match(r"^[\w-]+[ \t]*:", line))
+        if line.rstrip() not in ("---", "..."):
+            continue
+        body = lines[1:number - 1]
+        if yaml is not None:
+            try:
+                return number if isinstance(yaml.safe_load("\n".join(body)), dict) else 0
+            except (yaml.YAMLError, ValueError):
+                return 0
+        # The standalone packager can recognize the bundled metadata without PyYAML.
+        keys = [line for line in body if line and not line.startswith((" ", "\t", "#", "- "))]
+        if keys and all(re.fullmatch(r"[\w-]+[ \t]*:[ \t]*(?![ \t]*[\[{]).*", line) for line in keys):
+            return number
+        return 0
     return 0
 
 

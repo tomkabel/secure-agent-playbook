@@ -7,6 +7,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import package  # noqa: E402
@@ -575,6 +576,25 @@ class PackageTest(unittest.TestCase):
         self.write(PLAY, "# Procedure\n\n[Guide](../references/guide.md#notes)\n")
         self.write(f"{PLUGIN}/references/guide.md", 'Literal HTML: \\<a id="notes">Notes</a>\n')
         self.assert_fails("guide.md#notes (no heading)")
+
+    def test_thematic_breaks_do_not_mask_markdown_as_front_matter(self):
+        text = '---\nGuide: [Read the guide](../../references/guide.md)\n# Guide\n---\n'
+        for parser in (package.refs.yaml, None):
+            with self.subTest(parser=parser), mock.patch.object(package.refs, "yaml", parser):
+                self.assertIn("../../references/guide.md", [ref.target for ref in package.refs.find_refs(text)])
+                self.assertIn("guide", package.refs.anchors(text))
+
+    def test_html_link_after_comment_closes_remains_visible(self):
+        self.write(SKILL, FILES[SKILL] + '\n<!-- <a href="../../references/missing.md">Example</a>\n'
+                   'end --> <a href="../../references/after-comment.md">Guide</a>\n')
+        self.write(f"{PLUGIN}/references/after-comment.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/after-comment.md", self.read_zip("skills/demo.zip"))
+
+    def test_multiline_inline_example_has_no_fallback_link(self):
+        self.write(PLAY, "# Procedure\n\nExample follows\n"
+                   "    ```\n    [Example](missing.md)\n    ```\n")
+        self.assertEqual(self.run_package(), (0, ""))
 
     def test_front_matter_html_cannot_hide_the_first_body_link(self):
         self.write(SKILL, '---\nname: demo\ndescription: |\n  <div id="phantom">\n---\n'
