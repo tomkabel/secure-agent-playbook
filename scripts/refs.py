@@ -25,6 +25,13 @@ FENCE = re.compile(r"^\s*(`{3,}(?!`)|~{3,}(?!~))(.*)$")
 SPAN = re.compile(r"(?<![\\`])(?:\\\\)*(?:\\`)?(`+)(?!`)((?:[^\n]|\n(?![ \t]*\n))+?)(?<!`)\1(?!`)")
 EXTERNAL_URL = re.compile(r"<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]+>|\b(?:https?|ftp)://[^<>\s`|)]+", re.I)
 HTML_RAW = re.compile(r"^[ \t]{0,3}(?:<!--|<(pre|script|style|textarea)(?=[ \t>]|$))", re.I)
+HTML_BLOCK = re.compile(
+    r"^</?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|"
+    r"dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|"
+    r"h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|"
+    r"ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|"
+    r"title|tr|track|ul)(?=[\s/>]|$)", re.I,
+)
 HTML_INLINE = r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>"""
 INLINE_TOKEN = re.compile(SPAN.pattern + "|" + HTML_INLINE)
 BRACKETS = re.compile(HTML_INLINE + r"|\\[^\n]|[\[\]]|\n[ \t]*\n")
@@ -83,23 +90,28 @@ def lines_outside_fences(text):
                 list_indents[depth] = len(marker) + (not marker.endswith(" "))
             elif content.strip() and content_column < list_indents.get(depth, 0):
                 list_indents.pop(depth)
-        raw_start = HTML_RAW.match(content) if not fence and not raw_end else None
-        if raw_start:
-            closing = r"</" + raw_start[1] + r"\s*>" if raw_start[1] else "-->"
-            raw_end = re.compile(closing, re.I)
-            block_depth = depth
-            outer_indent = list_indents.get(0, 0)
-            inner_indent = list_indents.get(depth, 0) if depth else 0
+        block_content = content[item.end():] if item else content
+        relative_indent = 0 if item else content_column - list_indents.get(depth, 0)
+        if not fence and not raw_end and relative_indent < 4:
+            html = block_content.lstrip(" \t")
+            raw_start = HTML_RAW.match(html)
+            if raw_start:
+                closing = r"</" + raw_start[1] + r"\s*>" if raw_start[1] else "-->"
+                raw_end = re.compile(closing, re.I)
+            elif HTML_BLOCK.match(html):
+                raw_end = re.compile(r"^[ \t]*$")
+            if raw_end:
+                block_depth = depth
+                outer_indent = list_indents.get(0, 0)
+                inner_indent = list_indents.get(depth, 0) if depth else 0
         if raw_end:
             paragraph_open = False
             yield number, line, True
             if raw_end.search(content):
                 raw_end = None
             continue
-        # Four leading columns after the quote and any list marker indicate indented code.
-        relative_indent = content_column - list_indents.get(depth, 0)
-        fence_content = content[item.end():] if item else content
-        match = None if quote and relative_indent >= 4 else FENCE.match(fence_content)
+        # Four leading columns after the container indentation indicate indented code.
+        match = FENCE.match(block_content) if relative_indent < 4 else None
         if fence:
             paragraph_open = False
             yield number, line, True

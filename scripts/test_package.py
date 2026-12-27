@@ -297,6 +297,18 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
 
+    def test_indented_examples_do_not_open_html_blocks_or_fences(self):
+        for example in ("\t<pre>\n", "    ```text\n    ``` literal\n"):
+            with self.subTest(example=example):
+                self.write(PLAY, "# Procedure\n\n" + example + "\n[Guide](../references/guide.md)\n")
+                self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+                self.assertEqual(self.run_package(), (0, ""))
+                self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
+    def test_literal_paths_inside_html_blocks_are_ignored(self):
+        self.write(PLAY, "# Procedure\n\n<div>\n`\n../data/example-only/\n`\n</div>\n")
+        self.assertEqual(self.run_package(), (0, ""))
+
     def test_markdown_after_a_comment_with_an_unclosed_html_tag_is_visible(self):
         self.write(PLAY, "# Procedure\n\n<!--\n<pre>\n-->\n"
                    "# Details\n[Guide](../references/guide.md)\n")
