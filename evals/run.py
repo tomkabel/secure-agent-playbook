@@ -270,10 +270,11 @@ class Transcript:
                     self.unmatched_replies += 1
                     self.unidentified_usage = merge_usage(self.unidentified_usage or {}, usage)
                 return True
-            associated = ident == self.active_stream_id or (
-                self.anonymous_usage is not None and ident not in self.usage)
+            recover_anonymous = (self.anonymous_usage is not None and not self.active_stream_matched
+                                 and ident not in self.usage)
+            associated = ident == self.active_stream_id or recover_anonymous
             final_output = "output_tokens" in usage and (not associated or self.active_stream_stopped)
-            if self.anonymous_usage is not None and ident not in self.usage:
+            if recover_anonymous:
                 usage = merge_usage(self.anonymous_usage, usage)
                 self.active_stream_id = ident
                 self.open = ident if self.unidentified_open else None
@@ -755,7 +756,8 @@ def run_trial(trial, cfg, args, plugins, auth, out):
         if missing or failed:
             error = " ".join(str(part).strip() for part in [error, result.get("result"), *errors, stderr] if part).strip()
         fatal = missing and any(s in error.lower() for s in FATAL)
-        if (not missing or stop in LIMIT_STOPS or fatal or stream.usage
+        terminal_output = usage_counters(result.get("usage")).get("output_tokens", 0)
+        if (not missing or stop in LIMIT_STOPS or fatal or stream.usage or terminal_output
                 or stream.unknown_turn is not None or cost or number == 3):
             break
         time.sleep(args.retry_wait)

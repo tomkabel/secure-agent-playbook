@@ -208,6 +208,14 @@ class TranscriptTest(unittest.TestCase):
         stream = read([assistant(None, output=100), assistant(None, output=200)])
         self.assertTrue(stream.usage_incomplete())
 
+    def test_identified_reply_does_not_absorb_a_matched_anonymous_stream(self):
+        start = json.dumps({"type": "stream_event", "event": {
+            "type": "message_start", "message": {"usage": {"input_tokens": 1000}}}})
+        stop = json.dumps({"type": "stream_event", "event": {"type": "message_stop"}})
+        stream = read([start, stop, assistant(None, output=100), assistant("next", output=100)])
+        self.assertEqual(stream.cost(), (.006, True))
+        self.assertFalse(stream.usage_incomplete())
+
     def test_repeated_unidentified_assistant_replies_leave_active_estimate_incomplete(self):
         start = json.dumps({"type": "stream_event", "event": {
             "type": "message_start", "message": {}}})
@@ -780,6 +788,19 @@ class CommandLineTest(unittest.TestCase):
                 code, report, _, _ = self.run_fake(lines, "trigger", "--limit", "1")
                 self.assertEqual(code, 0)
                 self.assertEqual(report["trigger"]["missing"], 1)
+
+    def test_zero_charge_terminal_output_prevents_pre_output_retry(self):
+        terminal = json.dumps({"type": "result", "is_error": True,
+                               "subtype": "error_during_execution", "total_cost_usd": 0,
+                               "usage": {"output_tokens": 100}})
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            code, report, _, _ = self.run_fake([terminal], "detection", "--limit", "1", out=out)
+            [row] = run.read_jsonl(out / "detection.jsonl")
+        self.assertEqual(code, 0)
+        self.assertEqual(report["detection"]["cost_usd"], 0)
+        self.assertEqual(report["detection"]["missing"], 1)
+        self.assertEqual(row["attempts"], 1)
 
     def test_unloaded_skill_namespace_does_not_score_a_budget_cutoff(self):
         call = assistant("a", use("skill", "Skill", skill="unloaded:sca-audit"))
