@@ -89,7 +89,11 @@ def lines_outside_fences(text):
                     outer.pop()
             stack = list_indents.setdefault(depth, [])
             previous_indent = list_indent(depth)
-            if content.strip():
+            stripped = content.strip()
+            lazy = (paragraph_open and previous_depth == depth and not block_line
+                    and not PLAIN_LIST_ITEM.match(content) and not FENCE.match(content)
+                    and not HTML_RAW.match(stripped) and not HTML_BLOCK.match(stripped))
+            if stripped and not lazy:
                 while stack and content_column < stack[-1]:
                     stack.pop()
             if not block_line and content_column - list_indent(depth) < 4:
@@ -101,6 +105,10 @@ def lines_outside_fences(text):
                 marker = item[0].expandtabs(4)
                 stack.append(len(marker) + (not marker.endswith(" ")))
         block_content = content[item.end():] if item else content
+        opener_depth = depth
+        if item and (inner_quote := QUOTE_START.match(block_content)):
+            opener_depth += inner_quote[0].count(">")
+            block_content = block_content[inner_quote.end():]
         relative_indent = 0 if item else content_column - list_indent(depth)
         if not fence and not raw_end and (
                 (relative_indent >= 4 and (indented_code or not paragraph_open))
@@ -118,7 +126,7 @@ def lines_outside_fences(text):
             elif HTML_BLOCK.match(html):
                 raw_end = re.compile(r"^[ \t]*$")
             if raw_end:
-                block_depth = depth
+                block_depth = opener_depth
                 outer_indent = list_indent(0)
                 inner_indent = list_indent(depth) if depth else 0
         if raw_end:
@@ -137,7 +145,7 @@ def lines_outside_fences(text):
                 fence = None
         elif match and (match[1][0] == "~" or "`" not in match[2]):
             paragraph_open = False
-            fence, block_depth = match[1], depth
+            fence, block_depth = match[1], opener_depth
             outer_indent = list_indent(0)
             inner_indent = list_indent(depth) if depth else 0
             yield number, line, True

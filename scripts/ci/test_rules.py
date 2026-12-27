@@ -91,6 +91,11 @@ class RuleTest(unittest.TestCase):
         self.replace(SKILL, "Read [plays/demo.md](../../plays/demo.md) first.", "")
         self.assert_fails("R3", SKILL, "does not cite its play")
 
+    def test_r3_uses_the_actual_destination_with_a_repeated_path_label(self):
+        self.write(f"{CODE}/skills/demo/plays/demo.md", "# Local play\n")
+        self.replace(SKILL, "[plays/demo.md](../../plays/demo.md)", "[`plays/demo.md`](plays/demo.md)")
+        self.assert_fails("R3", SKILL, "does not cite its play")
+
     def test_r4_references(self):
         self.write(f"{CODE}/skills/demo/references/index.md", "[one](../../../data/asvs/V1.1.md)\n")
         self.replace(SKILL, "## Steps\n", "## Steps\n\nSee `references/index.md`.\n"
