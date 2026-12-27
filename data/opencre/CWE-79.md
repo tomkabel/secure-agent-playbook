@@ -28,8 +28,9 @@ summary: "Cross-site scripting occurs when untrusted data is included in web out
 
 ## Cross-Standard References
 
+The equivalent checked against the bundled ASVS 5.0.0 is `v5.0.0-1.2.1`, which requires context-appropriate output encoding for HTTP responses and HTML or XML documents.
+
 Via OpenCRE 366-835:
-- **ASVS**: V5.3.3 — Verify context-aware output encoding
 - **WSTG**: WSTG-INPV-01 — Testing for Reflected XSS
 - **OWASP Cheat Sheet**: XSS Prevention
 - **NIST 800-53**: SI-10 — Information Input Validation
