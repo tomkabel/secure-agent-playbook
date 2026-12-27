@@ -191,6 +191,13 @@ class PackageTest(unittest.TestCase):
                 self.assertEqual(self.run_package(), (0, ""))
                 self.assertIn("demo/plays/other.md", self.read_zip("skills/demo.zip"))
 
+    def test_escaped_backticks_and_thematic_breaks_do_not_hide_links(self):
+        for prefix in ("\\` text\n", "`\n***\n", "`\n- - -\n"):
+            with self.subTest(prefix=prefix):
+                self.write(PLAY, "# Procedure\n" + prefix + "[Sibling](other.md) `\n")
+                self.assertEqual(self.run_package(), (0, ""))
+                self.assertIn("demo/plays/other.md", self.read_zip("skills/demo.zip"))
+
     def test_multiline_code_span_stages_hidden_path(self):
         self.write(PLAY, "# Procedure\n`\n../data/asvs/README.md\n`\n")
         self.assertEqual(self.run_package(), (0, ""))
