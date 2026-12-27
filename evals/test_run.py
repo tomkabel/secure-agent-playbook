@@ -4,6 +4,7 @@ import io
 import json
 import os
 import shlex
+import signal
 import subprocess
 import sys
 import tempfile
@@ -280,7 +281,7 @@ class CommandLineTest(unittest.TestCase):
                                   env=env, capture_output=True, text=True, timeout=30)
             self.assertEqual((done.returncode, len(done.stdout.splitlines()), done.stderr), (0, 1, ""))
 
-    def run_fake(self, lines, *argv, hang=False, hold_stdout=False, final_newline=True, out=None, error=""):
+    def run_fake(self, lines, *argv, hang=False, hold_stdout=False, detached=True, final_newline=True, out=None, error=""):
         """run.py with a launcher that prints canned lines instead of calling claude."""
         with tempfile.TemporaryDirectory() as folder:
             temp = Path(folder) / "trials"
@@ -292,7 +293,7 @@ class CommandLineTest(unittest.TestCase):
                             f"print({error!r}, file=sys.stderr, flush=True)\n"
                             + ("import subprocess\n"
                                "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(5)'], "
-                               "start_new_session=True)\n" if hold_stdout else "")
+                               f"start_new_session={detached})\n" if hold_stdout else "")
                             + f'print({chr(10).join(lines)!r}, end={(chr(10) if final_newline else "")!r}, flush=True)\n'
                             + ("time.sleep(60)\n" if hang else ""))
             out = out or Path(folder) / "out"
@@ -585,6 +586,14 @@ class CommandLineTest(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 4)
         self.assertEqual(code, 0)
         self.assertEqual(report["detection"]["cost_usd"], .35)
+
+    def test_launcher_exit_reaps_helpers_remaining_in_the_trial_group(self):
+        with mock.patch.object(run.os, "killpg", wraps=os.killpg) as killpg:
+            code, report, _, _ = self.run_fake([final(answer())], "detection", "--limit", "1",
+                                               hold_stdout=True, detached=False)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["detection"]["trials"], 1)
+        self.assertTrue(any(call.args[1] == signal.SIGKILL for call in killpg.call_args_list))
 
     def test_a_qualifying_call_latches_stop_even_when_next_turn_shares_read(self):
         call = assistant("a", use("skill", "Skill", skill="code-security-skills:sca-audit"))

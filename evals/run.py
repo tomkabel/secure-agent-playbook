@@ -359,6 +359,7 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                         if not selector.select(min(remaining, 0.25)):
                             # A detached descendant can keep stdout open after the launcher exits.
                             if process.poll() is not None:
+                                kill(signal.SIGKILL)
                                 break
                             continue
                         chunk = process.stdout.read1(65536)
