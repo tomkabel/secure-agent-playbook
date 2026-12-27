@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths-ignore:
       - '.github/**'
+      - 'evals/**'
       - 'README.md'
       - 'CONTRIBUTING.md'
       - 'CODE_OF_CONDUCT.md'
