@@ -649,6 +649,13 @@ class PackageTest(unittest.TestCase):
                    "    ```\n    [Example](missing.md)\n    ```\n")
         self.assertEqual(self.run_package(), (0, ""))
 
+    def test_standalone_front_matter_keeps_multiline_quoted_values_out_of_markdown(self):
+        text = ('---\nname: demo\ndescription: "First line\n'
+                '<a href=manual.pdf>Example</a>"\n---\n# Demo\n')
+        with mock.patch.object(package.refs, "yaml", None):
+            self.assertEqual(package.refs.anchors(text), {"demo"})
+            self.assertEqual(package.refs.find_refs(text), [])
+
     def test_standalone_front_matter_accepts_flow_values(self):
         text = ('---\n"name": demo\nallowed-tools: [Read, Grep]\nmetadata: {\n'
                 '  category: [examples, "other }"],\n  id: test\n}\n'

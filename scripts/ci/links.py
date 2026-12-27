@@ -49,7 +49,7 @@ def cited(root):
         blocks = list(refs.lines_outside_fences(text, container_prefixes=prefixes))
         blocks = refs.mask_html_examples(text, blocks)
         html_urls = {}
-        for number, target in refs.scan_html(blocks, convert_charrefs=True, container_prefixes=prefixes).urls:
+        for number, target in refs.scan_html(blocks, container_prefixes=prefixes).urls:
             html_urls.setdefault(number, []).append(target)
         for number, line, block in blocks:
             place = f"{path.relative_to(root).as_posix()}:{number}"

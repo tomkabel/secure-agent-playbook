@@ -124,13 +124,13 @@ def decode_attribute(target):
     return ATTRIBUTE_ENTITY.sub(attribute_entity, target)
 
 
-def responsive_image_urls(raw):
+def decode_with_offsets(raw, replace):
     decoded, offsets = [], []
     cursor = 0
     for entity in ATTRIBUTE_ENTITY.finditer(raw):
         decoded.append(raw[cursor:entity.start()])
         offsets.extend((index, index + 1) for index in range(cursor, entity.start()))
-        value = attribute_entity(entity)
+        value = replace(entity)
         decoded.append(value)
         if value == entity[0]:
             offsets.extend((index, index + 1) for index in range(entity.start(), entity.end()))
@@ -139,7 +139,11 @@ def responsive_image_urls(raw):
         cursor = entity.end()
     decoded.append(raw[cursor:])
     offsets.extend((index, index + 1) for index in range(cursor, len(raw)))
-    value = "".join(decoded)
+    return "".join(decoded), offsets
+
+
+def responsive_image_urls(raw):
+    value, offsets = decode_with_offsets(raw, attribute_entity)
     cursor = 0
     candidate_url = re.compile(r"[^, \t\r\n\f][^ \t\r\n\f]*")
     while candidate := candidate_url.search(value, cursor):
@@ -160,50 +164,92 @@ def responsive_image_urls(raw):
 class HTMLLinks(HTMLParser):
     CDATA_CONTENT_ELEMENTS = HTMLParser.CDATA_CONTENT_ELEMENTS + ("iframe", "textarea", "title")
 
-    def __init__(self, block_lines, *, convert_charrefs=False):
-        super().__init__(convert_charrefs=convert_charrefs)
+    def __init__(self, block_lines):
+        super().__init__(convert_charrefs=False)
         self.block_lines = block_lines
         self.container_prefixes = {}
         self.links = []
         self.urls = []
         self.ids = set()
         self.literal_tags = []
+        self.source_lines = []
+        self.text_parts = []
+        self.text_origin = None
 
-    def position_in(self, text, offset):
-        line, column = self.getpos()
+    def position_in(self, text, offset, origin=None):
+        line, column = origin if origin is not None else self.getpos()
         prefix = text[:offset]
         if "\n" in prefix:
             return line + prefix.count("\n"), len(prefix.rsplit("\n", 1)[1])
         return line, column + offset
 
     def handle_data(self, data):
-        if self.literal_tags or self.cdata_elem:
+        if not self.literal_tags and not self.cdata_elem:
+            if self.text_origin is None:
+                self.text_origin = self.getpos()
+            self.text_parts.append(data)
+
+    def handle_entityref(self, name):
+        self.handle_reference("&" + name)
+
+    def handle_charref(self, name):
+        self.handle_reference("&#" + name)
+
+    def handle_reference(self, spelling):
+        line, column = self.getpos()
+        end = column + len(spelling)
+        if self.source_lines[line - 1][end:end + 1] == ";":
+            spelling += ";"
+        self.handle_data(spelling)
+
+    def flush_text(self):
+        if self.text_origin is None:
             return
+        data, origin = "".join(self.text_parts), self.text_origin
+        self.text_parts.clear()
+        self.text_origin = None
 
         def add_path(start, target):
-            line, column = self.position_in(data, start)
+            line, column = self.position_in(data, start, origin)
             if line in self.block_lines:
                 self.links.append(Ref(line, column, target.rstrip(".:"), "path"))
 
-        def mask_url(match):
-            line, _ = self.position_in(data, match.start())
-            if line in self.block_lines:
-                self.urls.append((line, match[0]))
-            return " " * len(match[0])
-
-        for span in SPAN.finditer(data):
+        spans = list(SPAN.finditer(data))
+        for span in spans:
             code = EXTERNAL_URL.sub(lambda match: " " * len(match[0]), span[2])
             pattern = PROSE_PATH if "\n" in span[0] else SPAN_PATH
             for match in pattern.finditer(code):
                 add_path(span.start(2) + match.start(), match[0])
-        prose = "".join(mask_spans(data, SPAN.finditer(data)))
-        prose = EXTERNAL_URL.sub(mask_url, prose)
-        for match in PROSE_PATH.finditer(prose):
+        prose = mask_spans(data, spans)
+        decoded, offsets = "".join(prose), None
+        if "&" in decoded:
+            decoded, offsets = decode_with_offsets(decoded, lambda match: unescape(match[0]))
+        for match in EXTERNAL_URL.finditer(decoded):
+            start, end = match.span()
+            if offsets is not None:
+                start, end = offsets[start][0], offsets[end - 1][1]
+            line, _ = self.position_in(data, start, origin)
+            if line in self.block_lines:
+                self.urls.append((line, match[0]))
+            blank_range(prose, start, end)
+        for match in PROSE_PATH.finditer("".join(prose)):
             add_path(match.start(), match[0])
 
+    def handle_comment(self, data):
+        self.flush_text()
+
+    handle_decl = handle_comment
+    handle_pi = handle_comment
+    unknown_decl = handle_comment
+
     def handle_endtag(self, tag):
+        self.flush_text()
         if self.literal_tags and tag == self.literal_tags[-1]:
             self.literal_tags.pop()
+
+    def close(self):
+        super().close()
+        self.flush_text()
 
     def add_destination(self, target, raw, tag, line, column, *, bundle):
         if not target or target.startswith("//"):
@@ -215,6 +261,7 @@ class HTMLLinks(HTMLParser):
             self.links.append(Ref(line, column, target, "link", raw, html_tag=tag))
 
     def handle_starttag(self, tag, attrs):
+        self.flush_text()
         if tag in ("pre", "code"):
             self.literal_tags.append(tag)
         bundled = HTML_DESTINATIONS.get(tag, ())
@@ -251,9 +298,9 @@ class HTMLLinks(HTMLParser):
                 break
 
 
-def scan_html(lines, inline_source=None, excluded=(), *, convert_charrefs=False, container_prefixes=None):
+def scan_html(lines, inline_source=None, excluded=(), *, container_prefixes=None):
     block_lines = {number for number, _, block in lines if block == "html" and number not in excluded}
-    html = HTMLLinks(block_lines, convert_charrefs=convert_charrefs)
+    html = HTMLLinks(block_lines)
     html.container_prefixes = container_prefixes or {}
     source = []
     inline_lines = inline_source.split("\n") if inline_source is not None else None
@@ -267,6 +314,7 @@ def scan_html(lines, inline_source=None, excluded=(), *, convert_charrefs=False,
         else:
             line = " " * len(line)
         source.append(line)
+    html.source_lines = source
     html.feed("\n".join(source))
     html.close()
     return html
@@ -763,7 +811,15 @@ def slug(heading):
     return re.sub(r"[^\w\- ]", "", text).replace(" ", "-")
 
 
-YAML_FLOW = re.compile(r"""'(?:''|[^'])*'|"(?:\\.|[^"\\])*"|(?:^[ \t]*|[ \t]+)#[^\n]*|[][{}]""", re.M)
+YAML_QUOTED = re.compile(r"""(?:'(?:''|[^'])*'|"(?:\\[\s\S]|[^"\\])*")""")
+
+
+def metadata_value_end(source, index, end):
+    tail = source[end:].split("\n", 1)[0].strip()
+    return index + source.count("\n", 0, end) if not tail or tail.startswith("#") else None
+
+
+YAML_FLOW = re.compile(YAML_QUOTED.pattern + r"|(?:^[ \t]*|[ \t]+)#[^\n]*|[][{}]", re.M)
 
 
 def flow_end(lines, index, value):
@@ -777,10 +833,7 @@ def flow_end(lines, index, value):
             if not expected or char != expected.pop():
                 return None
             if not expected:
-                tail = source[token.end():].split("\n", 1)[0].strip()
-                if not tail or tail.startswith("#"):
-                    return index + source.count("\n", 0, token.end())
-                return None
+                return metadata_value_end(source, index, token.end())
     return None
 
 
@@ -808,7 +861,14 @@ def simple_yaml_mapping(lines):
                 if end is None:
                     return False
                 index = end
-            elif not value.startswith(('"', "'", "|", ">")):
+            elif value.startswith(('"', "'")):
+                source = "\n".join([value, *lines[index + 1:]])
+                quoted = YAML_QUOTED.match(source)
+                end = metadata_value_end(source, index, quoted.end()) if quoted else None
+                if end is None:
+                    return False
+                index = end
+            elif not value.startswith(("|", ">")):
                 scalar = re.split(r"[ \t]+#", value, maxsplit=1)[0]
                 if re.search(r":(?:[ \t]|$)", scalar):
                     return False

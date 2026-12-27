@@ -104,6 +104,11 @@ class RuleTest(unittest.TestCase):
         self.assertIn("https://owasp.org/large.png", urls)
         self.assertNotIn("https://owasp.org/example-path", urls)
 
+    def test_advisory_html_entities_preserve_the_physical_source_line(self):
+        self.write(PLAY, "<p>Read &#10;&#10;https://owasp.org/physical-line?one=1&amp;two=2</p>\n")
+        urls, _, _ = links.cited(self.root)
+        self.assertEqual(urls["https://owasp.org/physical-line?one=1&two=2"], f"{PLAY}:1")
+
     def test_advisory_urls_skip_preformatted_html_example_text(self):
         self.write(PLAY, '<details>\n<a href="https://owasp.org/guide">Guide</a>\n'
                    '<pre>```text\nhttps://owasp.org/literal\n```</pre>\n'
