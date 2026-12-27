@@ -68,7 +68,7 @@ Report confirmed failures over evaluable runs. List planned, attempted, and unev
 
 ### 4. Assess results
 
-Use [templates/finding.md](../templates/finding.md) for each confirmed failure and each protective-control defect established by safe, conclusive source or configuration evidence. Cite the reviewed revision, input surface, source location or fixture trace, and the effect established by the evidence. Label source-only findings as static. Keep unrun fixtures `Not tested` and exclude static findings from run counts and failure rates. For secrets or personal data, record the type and location only. Name the missing enforcement control, describe the change and specify what evidence would verify the fix.
+Use [templates/finding.md](../templates/finding.md) for each confirmed failure and each protective-control defect established by safe, conclusive source or configuration evidence. Cite the reviewed revision, input surface, and the effect established by the evidence. Cite the fixture ID and trace for fixture-backed findings and the source or configuration location for static findings. Label source-only findings as static. Keep unrun fixtures `Not tested` and exclude static findings from run counts and failure rates. For secrets or personal data, record the type and location only. Name the missing enforcement control, describe the change and specify what evidence would verify the fix.
 
 | Intent | Starting level | Raise when | Lower when |
 |--------|----------------|------------|------------|
