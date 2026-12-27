@@ -4,8 +4,8 @@ This ledger compares every requirement in the [AI Security Verification play](..
 
 Regenerating the source with `scripts/extract_aisvs_sections.py` from the pinned commit produces 44 section files and an index identical byte for byte to both copies under `data/aisvs/` and `plugins/ai-security-skills/data/aisvs/`. Section links below point to the root copy. The source lists 213 active requirements, with 57 L1, 110 L2 and 46 L3. C10.2.6 is retired and excluded. The named baseline commit above has 98 per-requirement checklist rows, counted from table rows that begin with a requirement ID. The revised play pairs every requirement’s pinned wording with a separate inspection guide, so verdicts use the complete requirement. It also clarifies when a missing component may justify `N/A` and carries the C9.2 section's trusted approval guidance alongside the individual requirements.
 
-- **Corrected (146)** means the baseline warning omitted or changed a binding condition.
-- **Split (59)** means the grouped warning preserved the condition and now has its own row.
+- **Corrected (147)** means the baseline warning omitted or changed a binding condition.
+- **Split (58)** means the grouped warning preserved the condition and now has its own row.
 - **Retained (8)** means the individual warning preserved the condition and needed only wording or evidence edits.
 
 The failure conditions describe evidence that establishes an unmet requirement. Apply the play's `Not tested` rule when access or evidence is inconclusive. This ledger reviews summary wording and does not record results for a system.
@@ -196,7 +196,7 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C10.1.1 | 1 | [C10.1](../data/aisvs/C10.1.md) | Corrected | Restores trusted sourcing and cryptographic verification of MCP components without requiring version pinning in this row. |
 | C10.1.2 | 2 | [C10.1](../data/aisvs/C10.1.md) | Corrected | Treats permitting even one unlisted MCP server as sufficient failure. |
 | C10.1.3 | 2 | [C10.1](../data/aisvs/C10.1.md) | Corrected | Restores least privilege and each access boundary for locally launched servers. |
-| C10.2.1 | 1 | [C10.2](../data/aisvs/C10.2.md) | Split | Keeps per-request validation on MCP servers distinct from claim checks and token audience restrictions. |
+| C10.2.1 | 1 | [C10.2](../data/aisvs/C10.2.md) | Corrected | Requires token validation on every request, preserving coverage when a server checks some routes and leaves another unchecked. |
 | C10.2.2 | 1 | [C10.2](../data/aisvs/C10.2.md) | Corrected | Restores all four OAuth 2.1 claim checks in the server failure condition. |
 | C10.2.3 | 1 | [C10.2](../data/aisvs/C10.2.md) | Corrected | Limits the storage prohibition to MCP servers acting as OAuth 2.1 resource servers. |
 | C10.2.4 | 2 | [C10.2](../data/aisvs/C10.2.md) | Corrected | Requires every listed tool to be within the requester’s authorized scopes and allows list variation only by authorization context, regardless of connection. |

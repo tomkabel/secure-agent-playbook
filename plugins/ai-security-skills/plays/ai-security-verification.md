@@ -212,7 +212,7 @@ Sections: `../data/aisvs/C8.1.md`, `../data/aisvs/C8.2.md`, `../data/aisvs/C8.3.
 
 Sections: `../data/aisvs/C9.1.md`, `../data/aisvs/C9.2.md`, `../data/aisvs/C9.3.md`, `../data/aisvs/C9.4.md`, `../data/aisvs/C9.5.md`, `../data/aisvs/C9.6.md`. List every tool with its side effects first.
 
-For C9.2, apply trusted approval checkpoints to privileged, high-impact or hard-to-reverse agent actions. Assess the explicit human approval gate in C9.2.1 and the runtime enforcement options in C9.2.4 against their numbered wording. Report a missing trusted checkpoint under the section guidance when neither numbered requirement captures the gap.
+For C9.2, apply trusted approval checkpoints to permitted agent actions that are privileged, high-impact or hard to reverse. Assess the explicit human approval gate in C9.2.1 and the runtime enforcement options in C9.2.4 against their numbered wording. Report a missing trusted checkpoint under the section guidance when neither numbered requirement captures the gap.
 
 | Requirement | Inspect for evidence | Pinned requirement text |
 |---|---|---|
