@@ -17,12 +17,13 @@ from urllib.parse import unquote
 ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}/"
 BLOCK_LINE = re.compile(r"^[ \t]{0,3}(?:#{1,6}(?:[ \t]|$)|(?:=+|-+|\*(?:[ \t]*\*){2,}|_(?:[ \t]*_){2,}|-(?:[ \t]*-){2,})[ \t]*$)")
 LIST_ITEM = re.compile(r"^(?:[ \t]*>[ \t]*)*[ \t]*(?:[-+*]|([0-9]{1,9})[.)])[ \t]+")
+TABLE_ROW = re.compile(r"^[ \t]*\|.*\|[ \t]*$")
 QUOTE_START = re.compile(r"^[ \t]{0,3}(?:>[ \t]*)+")
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 SPAN = re.compile(r"(?<![\\`])(?:\\\\)*(`+)(?!`)((?:[^\n]|\n(?![ \t]*\n))+?)(?<!`)\1(?!`)")
-BRACKETS = re.compile(
-    r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>|\\[^\n]|[\[\]]|\n[ \t]*\n"""
-)
+HTML_INLINE = r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>"""
+BRACKETS = re.compile(HTML_INLINE + r"|\\[^\n]|[\[\]]|\n[ \t]*\n")
+LINE_SPAN = re.compile(r"(`+)(.+?)\1")
 LINK_DESTINATION = re.compile(r"\]\([ \t]*<?([^)<>\s]+)>?(?:[ \t]+\"[^\n\"]*\")?[ \t]*\)")
 FOLDERS = r"(?:plays|templates|data|references)"
 END = r"[^\s\"'`)\],;|]*"
@@ -86,11 +87,14 @@ def find_refs(text, *, doc=None, plugin=None):
         offsets.append(cursor)
         quote = QUOTE_START.match(line)
         depth = quote[0].count(">") if quote else 0
+        item = LIST_ITEM.match(line)
+        standalone = fenced or BLOCK_LINE.match(line) or TABLE_ROW.match(line)
+        if not quote and paragraph_open and line.strip() and not standalone and not item:
+            depth = quote_depth  # a lazy continuation of the quoted paragraph
         if depth != quote_depth:
             boundaries.add(cursor)
             paragraph_open, in_list, quote_depth = False, False, depth
-        item = LIST_ITEM.match(line)
-        if fenced or BLOCK_LINE.match(line):
+        if standalone:
             boundaries.update((cursor, cursor + len(line) + 1))
             paragraph_open, in_list = False, False
         elif not line.strip():
@@ -107,7 +111,9 @@ def find_refs(text, *, doc=None, plugin=None):
     source = "\n".join(masked_lines)
     raw = list(text)
     masked = list(source)
-    spans = [span for start, end in blocks for span in SPAN.finditer(source, start, end)]
+    code_scan = re.sub(HTML_INLINE, lambda match: "".join(
+        "\n" if char == "\n" else " " for char in match[0]), source)
+    spans = [span for start, end in blocks for span in SPAN.finditer(code_scan, start, end)]
     for span in spans:
         masked[span.start() : span.end()] = ["\n" if char == "\n" else " " for char in span[0]]
     source = "".join(masked)
@@ -124,6 +130,21 @@ def find_refs(text, *, doc=None, plugin=None):
         # Keep independent paths in the label and mask the destination.
         raw[match.start() : match.end()] = " " * len(match[0])
         masked[match.start() : match.end()] = " " * len(match[0])
+
+    # Preserve existing same-line destination discovery in Markdown blocks
+    # that the structural matcher does not fully model.
+    for index, (number, line, fenced) in enumerate(lines):
+        if fenced:
+            continue
+        line_scan = LINE_SPAN.sub(lambda span: " " * len(span[0]), line)
+        for match in LINK_DESTINATION.finditer(line_scan):
+            target = match[1].rstrip(".:")
+            if not target or re.match(r"[a-z][a-z0-9+.-]*:", target, re.I):
+                continue
+            links.setdefault(index, {}).setdefault(match.start(1), Ref(number, match.start(1), target, "link"))
+            start = offsets[index] + match.start()
+            end = offsets[index] + match.end()
+            raw[start:end] = masked[start:end] = " " * len(match[0])
 
     code_paths = {}
     for span in spans:
