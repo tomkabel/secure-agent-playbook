@@ -568,12 +568,26 @@ class CommandLineTest(unittest.TestCase):
     def test_trigger_stop_bounds_stdout_drain_when_a_descendant_holds_the_pipe(self):
         terminal = final("fixture execution failed", subtype="error_during_execution", cost=.35, error=True)
         lines = [assistant("a", use("skill", "Skill", skill="code-security-skills:sca-audit")), terminal]
-        started = time.monotonic()
-        code, report, _, _ = self.run_fake(lines, "trigger", "--limit", "1", hold_stdout=True, final_newline=False)
-        self.assertLess(time.monotonic() - started, 4)
-        self.assertEqual(code, 0)
-        self.assertEqual(report["trigger"]["missing"], 1)
-        self.assertEqual(report["trigger"]["cost_usd"], .35)
+        for final_newline in (True, False):
+            with self.subTest(final_newline=final_newline):
+                started = time.monotonic()
+                code, report, _, _ = self.run_fake(lines, "trigger", "--limit", "1",
+                                                   hold_stdout=True, final_newline=final_newline)
+                self.assertLess(time.monotonic() - started, 4)
+                self.assertEqual(code, 0)
+                self.assertEqual(report["trigger"]["missing"], 1)
+                self.assertEqual(report["trigger"]["cost_usd"], .35)
+
+    def test_a_qualifying_call_latches_stop_even_when_next_turn_shares_read(self):
+        call = assistant("a", use("skill", "Skill", skill="code-security-skills:sca-audit"))
+        next_turn = json.dumps({"type": "stream_event", "event": {
+            "type": "message_start", "message": {"id": "b", "usage": {}}}})
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            self.run_fake([call, next_turn], "trigger", "--limit", "1", hang=True, out=out)
+            [row] = run.read_jsonl(out / "trigger.jsonl")
+        self.assertTrue(row["stopped"])
+        self.assertFalse(row["missing"])
 
     def test_turn_limit_with_missing_assistant_content_is_not_a_score(self):
         malformed = json.dumps({"type": "assistant", "message": {"id": "lost", "content": None}})

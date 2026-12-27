@@ -363,18 +363,21 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                         pending.extend(lines[0])
                         if len(lines) == 1:
                             continue
+                        want_stop = False
                         for raw in [pending, *lines[1:-1]]:
                             line = raw.decode("utf-8", errors="replace")
                             log.write(line + "\n")
                             stream.feed(line)
+                            if (not stopped and not want_stop and stream.result is None
+                                    and cfg["kind"] == "trigger" and time.monotonic() < timeout_at):
+                                want_stop = stream.should_stop(cfg["follow"], plugins)
                         pending = bytearray(lines[-1])
-                        if (not stopped and stream.result is None and cfg["kind"] == "trigger"
-                                and stream.should_stop(cfg["follow"], plugins)
-                                and time.monotonic() < timeout_at):
-                            stopped = True
-                            kill()
-                            # Retain terminal records during shutdown, with or without EOF.
+                        if stream.result is not None or want_stop:
+                            # A terminal event can arrive even if a descendant holds stdout open.
                             deadline = min(deadline, time.monotonic() + 1)
+                            if stream.result is None:
+                                stopped = True
+                                kill()
                     if pending:
                         line = pending.decode("utf-8", errors="replace")
                         log.write(line)
