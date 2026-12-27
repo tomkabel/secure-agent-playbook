@@ -49,6 +49,8 @@ PASSED_ENV = ("ANTHROPIC_BASE_URL", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
 FATAL = ("invalid api key", "authentication_error", "please run /login", "oauth token",
          "credit balance", "usage limit")
 ACCOUNTING_VERSION = 2
+TRIGGER_SETTLE = .15
+SHUTDOWN_GRACE = 10
 WAITID_SUPPORTED = hasattr(os, "waitid") and hasattr(os, "WNOWAIT")
 KQUEUE_SUPPORTED = hasattr(select, "kqueue")
 LIMIT_STOPS = {"error_max_turns", "error_max_budget_usd"}
@@ -550,7 +552,7 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                         except RunnerError:
                             # The reader reports this if the process was reaped externally.
                             return
-                        if reason == "timeout" and stop_requested is not None:
+                        if reason == "timeout" and stop_requested is not None and result_received is None:
                             return  # The reader owns the trigger grace period.
                         termination_reason = reason
                         kill()
@@ -562,10 +564,22 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                 stream.feed(line)
                 if stream.result is not None and result_received is None:
                     result_received = provisional_at if provisional_at is not None else time.monotonic()
+                    if time.monotonic() >= timeout_at:
+                        terminate("timeout")
+
+            def request_trigger_stop():
+                nonlocal stop_requested
+                if (stop_requested is not None or stream.result is not None or cfg["kind"] != "trigger"
+                        or not stream.should_stop(cfg["follow"], plugins)):
+                    return
+                with termination_lock:
+                    now = time.monotonic()
+                    if now < timeout_at and termination_reason is None:
+                        stop_requested = now
 
             timer = threading.Timer(cfg["timeout"], terminate, args=("timeout",))
             timer.start()
-            deadline = timeout_at + 10
+            deadline = timeout_at + SHUTDOWN_GRACE
             try:
                 try:
                     process.stdin.write(trial["prompt"].encode("utf-8"))
@@ -576,6 +590,7 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                     selector.register(process.stdout, selectors.EVENT_READ)
                     pending = bytearray()
                     pending_result_at = None
+                    stream_closed = False
                     while (remaining := deadline - time.monotonic()) > 0:
                         poll_timeout = .25
                         launcher_exited = exited()
@@ -583,23 +598,25 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                             deadline = min(deadline, time.monotonic() + 1)
                             remaining = deadline - time.monotonic()
                         if (stop_requested is not None and not stopped and stream.result is None
-                                and pending_result_at is None):
-                            settle = stop_requested + .15 - time.monotonic()
+                                and (pending_result_at is None or time.monotonic() >= timeout_at)):
+                            settle = stop_requested + TRIGGER_SETTLE - time.monotonic()
                             if settle <= 0:
                                 stopped = True
                                 if not launcher_exited:
                                     terminate("trigger")
-                                    deadline = min(deadline, time.monotonic() + 10)
+                                    deadline = min(deadline, time.monotonic() + SHUTDOWN_GRACE)
                                 remaining = deadline - time.monotonic()
                             else:
                                 poll_timeout = min(poll_timeout, settle)
                         if not selector.select(max(0, min(remaining, poll_timeout))):
                             # A detached descendant can keep stdout open after the launcher exits.
                             if launcher_exited:
+                                stream_closed = True
                                 break
                             continue
                         chunk = process.stdout.read1(65536)
                         if not chunk:
+                            stream_closed = True
                             break
                         lines = chunk.split(b"\n")
                         pending.extend(lines[0])
@@ -607,9 +624,7 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                             for raw in [pending, *lines[1:-1]]:
                                 consume(raw, "\n", pending_result_at)
                                 pending_result_at = None
-                                if (stop_requested is None and stream.result is None and cfg["kind"] == "trigger"
-                                        and time.monotonic() < timeout_at and stream.should_stop(cfg["follow"], plugins)):
-                                    stop_requested = time.monotonic()
+                                request_trigger_stop()
                             pending = bytearray(lines[-1])
                         # A complete-looking record can buy time for cleanup, but
                         # only a delimited line or EOF can commit it.
@@ -625,22 +640,23 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                         else:
                             pending_result_at = None
                     if pending:
-                        consume(pending, "", pending_result_at)
-                    if (stop_requested is None and stream.result is None and cfg["kind"] == "trigger"
-                            and time.monotonic() < timeout_at and stream.should_stop(cfg["follow"], plugins)):
-                        stop_requested = time.monotonic()
+                        if stream_closed:
+                            consume(pending, "", pending_result_at)
+                        else:
+                            log.write(pending.decode("utf-8", errors="replace"))
+                    request_trigger_stop()
                     stopped = stopped or (stop_requested is not None and stream.result is None)
             finally:
                 try:
                     process.stdout.close()
                     if stopped and stop_requested is not None:
                         # EOF can precede a launcher's own exit status.
-                        settle_at = stop_requested + .15
+                        settle_at = stop_requested + TRIGGER_SETTLE
                         while not exited() and (remaining := settle_at - time.monotonic()) > 0:
                             time.sleep(min(remaining, .025))
                     if (stopped or stream.result is None) and not exited():
                         terminate("trigger" if stopped else "no_result")
-                        deadline = min(deadline, time.monotonic() + 10)
+                        deadline = min(deadline, time.monotonic() + SHUTDOWN_GRACE)
                     while not exited() and (remaining := deadline - time.monotonic()) > 0:
                         time.sleep(min(remaining, .025))
                 finally:
@@ -650,8 +666,8 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                         kill(signal.SIGKILL)
                         status = process.wait()
         stderr = error_path.read_text(encoding="utf-8", errors="replace")
-        stream.timed_out = (result_received >= timeout_at if result_received is not None
-                            else termination_reason == "timeout")
+        stream.timed_out = stop_requested is None and (
+            result_received >= timeout_at if result_received is not None else termination_reason == "timeout")
         if stream.result is None and status:
             stopped = stopped and termination_reason == "trigger"
             if not stopped:

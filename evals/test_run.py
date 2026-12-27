@@ -784,6 +784,42 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(report["trigger"]["missing"], 1)
 
+    def test_stalled_launcher_does_not_commit_an_unterminated_result(self):
+        settings = run.settings
+        terminal = final(answer(), cost=.35)
+        with (mock.patch.object(run, "SHUTDOWN_GRACE", .3),
+              mock.patch.object(run, "settings", side_effect=lambda kind, args:
+                                {**settings(kind, args), "timeout": .25})):
+            code, report, _, _ = self.run_fake([terminal], "detection", "--limit", "1",
+                                               final_newline=False, terminal_on_term=terminal)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["detection"]["missing"], 1)
+        self.assertEqual(report["detection"]["cost_usd"], 0)
+
+    def test_terminal_result_after_intentional_stop_keeps_trigger_score(self):
+        settings = run.settings
+        call = assistant("a", use("skill", "Skill", skill="code-security-skills:sca-audit"))
+        with mock.patch.object(run, "settings", side_effect=lambda kind, args:
+                               {**settings(kind, args), "timeout": .6}):
+            code, report, _, _ = self.run_fake([call], "trigger", "--limit", "1",
+                                               terminal_on_term=final(answer(), cost=.35))
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["trials"], 1)
+        self.assertEqual(report["trigger"]["cost_usd"], .35)
+
+    def test_terminal_trigger_record_does_not_prevent_timeout_cleanup(self):
+        settings = run.settings
+        call = assistant("a", use("skill", "Skill", skill="code-security-skills:sca-audit"))
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(
+                run, "settings", side_effect=lambda kind, args: {**settings(kind, args), "timeout": .6}):
+            out = Path(folder)
+            code, report, _, _ = self.run_fake([call, final(answer())], "trigger", "--limit", "1",
+                                               cleanup_on_term=True, out=out)
+            [diagnostics] = list((out / "transcripts").glob("*.err"))
+            self.assertIn("launcher cleanup completed", diagnostics.read_text())
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["trials"], 1)
+
     def test_late_cli_budget_cutoff_does_not_block_resume_after_timeout(self):
         terminal = final("", subtype="error_max_budget_usd", cost=.35, error=True)
         settings = run.settings
