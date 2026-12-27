@@ -162,7 +162,8 @@ def rewrite(name, source, plugin, skill, staged):
         if (ref.kind == "path" and not relative) or ref.target.startswith("#"):
             continue
         target = refs.resolve(source, plugin, ref)
-        path, mark, anchor = ref.target.partition("#")
+        # Inline paths use #### as a filename placeholder.
+        path, mark, anchor = ref.target.partition("#") if ref.kind == "link" else (ref.target, "", "")
         new = None
         if target.exists() and target.is_relative_to(plugin):
             if refs.PLACEHOLDER.search(path.replace(refs.ROOT_VAR, "")):
@@ -200,7 +201,7 @@ def check_links(entries):
             relative = ref.target.startswith("../") or ref.target.startswith(refs.ROOT_VAR)
             if ref.kind == "path" and not relative:
                 continue
-            target, _, fragment = ref.target.partition("#")
+            target, _, fragment = ref.target.partition("#") if ref.kind == "link" else (ref.target, "", "")
             target = target.replace(refs.ROOT_VAR, "/")
             if refs.PLACEHOLDER.search(target):
                 continue
