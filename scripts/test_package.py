@@ -184,6 +184,13 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/plays/other.md", self.read_zip("skills/demo.zip"))
 
+    def test_unclosed_list_item_backtick_does_not_mask_next_item_link(self):
+        for first, second in (("-", "-"), ("1.", "2.")):
+            with self.subTest(first=first):
+                self.write(PLAY, f"# Procedure\n{first} Example `\n{second} [Sibling](other.md) `\n")
+                self.assertEqual(self.run_package(), (0, ""))
+                self.assertIn("demo/plays/other.md", self.read_zip("skills/demo.zip"))
+
     def test_multiline_code_span_stages_hidden_path(self):
         self.write(PLAY, "# Procedure\n`\n../data/asvs/README.md\n`\n")
         self.assertEqual(self.run_package(), (0, ""))

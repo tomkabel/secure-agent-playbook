@@ -16,6 +16,7 @@ from urllib.parse import unquote
 
 ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}/"
 BLOCK_LINE = re.compile(r"^[ \t]{0,3}(?:#{1,6}(?:[ \t]|$)|(?:=+|-+)[ \t]*$)")
+LIST_ITEM = re.compile(r"^(?:[ \t]*>[ \t]*)*[ \t]*(?:[-+*]|[0-9]{1,9}[.)])[ \t]+")
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 SPAN = re.compile(r"(?<!`)(`+)(?!`)((?:[^\n]|\n(?![ \t]*\n))+?)(?<!`)\1(?!`)")
 BRACKETS = re.compile(
@@ -82,6 +83,8 @@ def find_refs(text, *, doc=None, plugin=None):
         offsets.append(cursor)
         if fenced or BLOCK_LINE.match(line):
             boundaries.update((cursor, cursor + len(line) + 1))
+        elif LIST_ITEM.match(line):
+            boundaries.add(cursor)
         cursor += len(line) + 1
         masked_lines.append(" " * len(line) if fenced else line)
     ordered = sorted(boundaries)
