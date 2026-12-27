@@ -72,7 +72,7 @@ Sections: `../data/aisvs/C1.1.md`, `../data/aisvs/C1.2.md`, `../data/aisvs/C1.3.
 | C1.3.1 L2 | Detection configuration for training and fine-tuning pipelines | A training or fine-tuning pipeline lacks detection for potential training-data poisoning or unintentional corruption. |
 | C1.3.2 L2 | Auto-labeling thresholds and consistency checks | Automatically generated labels lack confidence thresholds or consistency checks for misleading or low-confidence labels. |
 | C1.3.3 L2 | Model usage and bias evaluation records | A model used in a security-relevant decision has not been evaluated for bias patterns. |
-| C1.3.4 L2 | Pre-training content filters and results | Disallowed content is either undetected or left in the training data. |
+| C1.3.4 L2 | Pre-training content filters and results | Training starts without detecting and removing disallowed content from the training data. |
 | C1.3.5 L3 | Training defenses | There are no defenses against clean-label poisoning. |
 
 ### C2 Input Validation
