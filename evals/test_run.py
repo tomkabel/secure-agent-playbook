@@ -1158,7 +1158,7 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(report["trigger"]["trials"], 1)
 
-    def test_turn_limit_with_missing_assistant_content_is_not_a_score(self):
+    def test_turn_limit_with_missing_assistant_content_is_unscored_on_resume(self):
         malformed = json.dumps({"type": "assistant", "message": {"id": "lost", "content": None}})
         terminal = final("", subtype="error_max_turns", cost=.01, error=True)
         with tempfile.TemporaryDirectory() as folder:
@@ -1170,7 +1170,9 @@ class CommandLineTest(unittest.TestCase):
             code, report, _, _ = self.run_fake([assistant("a"), assistant("b"), assistant("c"), terminal],
                                                "trigger", "--limit", "1", out=out)
             self.assertEqual(code, 0)
-            self.assertEqual(report["trigger"]["trials"], 1)
+            self.assertEqual(report["trigger"]["missing"], 1)
+            [row] = run.read_jsonl(out / "trigger.jsonl")
+            self.assertTrue(row["capped"])
 
     def test_malformed_result_subtype_retains_the_charge(self):
         code, report, _, _ = self.run_fake([final("", subtype=[], cost=.05, error=True)], "detection", "--limit", "1")

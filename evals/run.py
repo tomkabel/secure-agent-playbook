@@ -767,7 +767,7 @@ def run_trial(trial, cfg, args, plugins, auth, out):
             error = " ".join(str(part).strip() for part in [error, terminal_error, *errors, stderr] if part).strip()
         fatal = missing and any(s in error.lower() for s in FATAL)
         terminal_output = usage_counters(result.get("usage")).get("output_tokens", 0)
-        capped = missing and stop in LIMIT_STOPS and not stream.timed_out and not incomplete
+        capped = missing and stop in LIMIT_STOPS and not stream.timed_out
         if (not missing or capped or fatal or stream.usage or terminal_output
                 or stream.unknown_turn is not None or cost or number == 3):
             break
@@ -851,9 +851,8 @@ def run_kind(kind, args, plugins, auth, out, budget):
                 if row:
                     state["spent"] += row["cost"]
                     state["scored"] += not row["missing"]
-                    limit_stop = row["stop"] in LIMIT_STOPS and not row["timed_out"]
-                    state["capped"] += row["missing"] and limit_stop
-                    execution_failed = row["missing"] and not limit_stop
+                    state["capped"] += row["capped"]
+                    execution_failed = row["missing"] and not row["capped"]
                     state["missing"] = state["missing"] + 1 if execution_failed else 0
                     if row["fatal"] or state["missing"] >= 5:
                         state["abort"] = state["abort"] or f"claude failed: {row['error'] or 'no output'}"
