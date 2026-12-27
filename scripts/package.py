@@ -109,7 +109,7 @@ def collect(plugin, skill, *, masvs_selectors=()):
             index += 1
             bundled_data = doc.is_relative_to(plugin / "data")
             for ref in refs.find_refs(doc.read_text(encoding="utf-8"), doc=doc, plugin=plugin):
-                if bundled_data and data_path_is_implicit(ref):
+                if ref.target.startswith("#") or (bundled_data and data_path_is_implicit(ref)):
                     continue
                 target = refs.resolve(doc, plugin, ref)
                 where = f"{doc}:{ref.line}: {ref.target}"
@@ -289,6 +289,8 @@ def replace_targets(text, replacements, paths):
         target = new
         if ref.raw_target is not None:
             new = escape(new).replace(" ", "&#32;").replace("\t", "&#9;")
+        elif ref.html_text:
+            new = escape(new, quote=False)
         if ref.yaml_quote == '"':
             new = json.dumps(new, ensure_ascii=False)[1:-1]
         elif ref.yaml_quote == "'":

@@ -98,8 +98,9 @@ class Ref(NamedTuple):
     raw_target: Optional[str] = None  # original HTML attribute value
     repeated_label: bool = False
     html_tag: Optional[str] = None
-    source_target: Optional[str] = None  # physical YAML spelling of the target
+    source_target: Optional[str] = None  # physical spelling before YAML or HTML decoding
     yaml_quote: Optional[str] = None
+    html_text: bool = False
 
     def path_component(self, target):
         return target.partition("?")[0] if self.raw_target is not None else target
@@ -218,31 +219,33 @@ class HTMLLinks(HTMLParser):
         self.text_parts.clear()
         self.text_origin = None
 
+        decoded, offsets = decode_with_offsets(data, lambda match: unescape(match[0])) if "&" in data else (data, None)
+
         def add_path(start, target):
+            target = target.rstrip(".:")
+            end = start + len(target)
+            if offsets is not None:
+                start, end = offsets[start][0], offsets[end - 1][1]
             line, column = self.position_in(data, start, origin)
             if line in self.block_lines:
-                self.links.append(Ref(line, column, target.rstrip(".:"), "path"))
+                self.links.append(Ref(line, column, target, "path", source_target=data[start:end], html_text=True))
 
         if "code" in self.literal_tags:
-            code = EXTERNAL_URL.sub(lambda match: " " * len(match[0]), data)
+            code = EXTERNAL_URL.sub(lambda match: " " * len(match[0]), decoded)
             for match in SPAN_PATH.finditer(code):
                 add_path(match.start(), match[0])
             return
 
-        spans = list(SPAN.finditer(data))
+        spans = list(SPAN.finditer(decoded))
         for span in spans:
             code = EXTERNAL_URL.sub(lambda match: " " * len(match[0]), span[2])
             for match in SPAN_PATH.finditer(code):
                 add_path(span.start(2) + match.start(), match[0])
-        prose = mask_spans(data, spans)
-        decoded, offsets = "".join(prose), None
-        if "&" in decoded:
-            decoded, offsets = decode_with_offsets(decoded, lambda match: unescape(match[0]))
-        for match in EXTERNAL_URL.finditer(decoded):
+        prose = mask_spans(decoded, spans)
+        for match in EXTERNAL_URL.finditer("".join(prose)):
             start, end = match.span()
-            if offsets is not None:
-                start, end = offsets[start][0], offsets[end - 1][1]
-            line, column = self.position_in(data, start, origin)
+            physical_start = offsets[start][0] if offsets is not None else start
+            line, column = self.position_in(data, physical_start, origin)
             if line in self.block_lines:
                 self.urls.append((line, column, match[0].rstrip(".,:;")))
             blank_range(prose, start, end)
@@ -817,14 +820,13 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
         return refs
     by_position = {(ref.line, ref.start): ref for ref in refs}
     for _, first_line, values in metadata_values(text.split("\n")):
-        value = metadata_markdown(values)
-        decoded, positions = decode_metadata(value)
+        value, decoded, positions = metadata_markdown(values)
         value_lines = value.split("\n")
         offsets = [0, *(match.end() for match in re.finditer("\n", value))]
         decoded_offsets = [0, *(match.end() for match in re.finditer("\n", decoded))]
         for ref in find_refs(decoded, doc=doc, plugin=plugin, archive_has_path=archive_has_path, inside_metadata=True):
             start = decoded_offsets[ref.line - 1] + ref.start
-            end = start + len(ref.raw_target if ref.raw_target is not None else ref.target)
+            end = start + len(ref.source_target or ref.raw_target or ref.target)
             quote = None
             if positions:
                 start, end, quote = positions[start][0], positions[end - 1][1], positions[start][2]
@@ -1043,22 +1045,28 @@ def metadata_values(lines):
     end = front_matter(lines)
     if not end:
         return
-    body = lines[1:end - 1]
+    yield from yaml_block_values(lines[1:end - 1], 2)
+
+
+def yaml_block_values(body, first_line):
     flow = flow_mapping_start(body)
     if flow is not None:
-        yield "", flow + 2, body[flow:]
+        yield "", first_line + flow, body[flow:]
         return
     indent = metadata_indent(body)
     index = 0
     while index < len(body):
         line = body[index]
-        key = YAML_KEY.fullmatch(line[indent:]) or YAML_EXPLICIT_VALUE.fullmatch(line[indent:])
-        if not key:
+        content = line[indent:]
+        sequence = re.match(r"-[ \t]+", content)
+        prefix = indent + (sequence.end() if sequence else 0)
+        key = YAML_KEY.fullmatch(line[prefix:]) or YAML_EXPLICIT_VALUE.fullmatch(content)
+        if not key and not sequence:
             if line.strip() and not line.lstrip().startswith(("#", "? ")):
-                yield "", index + 2, [line]
+                yield "", first_line + index, [line]
             index += 1
             continue
-        start = indent + key.start("value")
+        start = prefix + key.start("value") if key else prefix
         value = line[start:]
         last = index
         if value.startswith(('"', "'")):
@@ -1071,11 +1079,16 @@ def metadata_values(lines):
         else:
             for next_index in range(index + 1, len(body)):
                 candidate = body[next_index]
-                nested = candidate.startswith(" " * (indent + 1)) or candidate[indent:].startswith("- ")
+                nested = candidate.startswith(" " * (indent + 1)) or (
+                    key is not None and not sequence and candidate[indent:].startswith("- "))
                 if candidate.strip() and not nested:
                     break
                 last = next_index
-        yield key.groupdict().get("name", "").strip().strip("\"'"), index + 2, [" " * start + value, *body[index + 1:last + 1]]
+        if last > index and (not value or value.startswith("#")):
+            yield from yaml_block_values(body[index + 1:last + 1], first_line + index + 1)
+        else:
+            name = key.groupdict().get("name", "").strip().strip("\"'") if key else ""
+            yield name, first_line + index, [" " * start + value, *body[index + 1:last + 1]]
         index = last + 1
 
 
@@ -1084,17 +1097,47 @@ def metadata_markdown(values):
     block_scalar = bool(re.fullmatch(r"[|>][+\-0-9]*(?:[ \t]+#.*)?", first))
     body = textwrap.dedent("\n".join(values[1:]))
     if block_scalar:
-        return "\n" + body
+        value = "\n" + body
+        if first.startswith(">"):
+            decoded, positions = fold_metadata(value)
+            return value, decoded, positions
+        return value, value, []
     value = first + "\n" + body
-    return YAML_FLOW.sub(lambda token: " " * len(token[0]) if token[0].lstrip().startswith("#")
+    value = YAML_FLOW.sub(lambda token: " " * len(token[0]) if token[0].lstrip().startswith("#")
                          else token[0], value)
+    decoded, positions = decode_metadata(value)
+    return value, decoded, positions
+
+
+def fold_metadata(value):
+    parts, positions = [], []
+    cursor = 0
+    separator = re.compile(r"(?<=[^\n])\n(?:[ \t]*\n)*(?=[^ \t\n])")
+    for match in separator.finditer(value):
+        start, end = match.span()
+        line_start = value.rfind("\n", 0, start) + 1
+        if value[line_start] in " \t":
+            continue
+        parts.append(value[cursor:start])
+        positions.extend((index, index + 1, None) for index in range(cursor, start))
+        replacement = "\n" * (match[0].count("\n") - 1) or " "
+        parts.append(replacement)
+        positions.extend((start, end, None) for _ in replacement)
+        cursor = end
+    parts.append(value[cursor:])
+    positions.extend((index, index + 1, None) for index in range(cursor, len(value)))
+    return "".join(parts), positions
 
 
 YAML_ESCAPES = {
     "0": "\0", "a": "\a", "b": "\b", "t": "\t", "n": "\n", "v": "\v", "f": "\f", "r": "\r",
     "e": "\x1b", " ": " ", '"': '"', "\\": "\\", "/": "/", "N": "\x85", "_": "\xa0", "L": "\u2028", "P": "\u2029",
 }
-YAML_ESCAPE = re.compile(r"""\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|\n[ \t]*|[\s\S])""")
+YAML_QUOTED_BREAK = r"[ \t]*\n(?:[ \t]*\n)*[ \t]*"
+YAML_DOUBLE_ESCAPE = re.compile(
+    r"""\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|\n[ \t]*|[\s\S])""" + "|" + YAML_QUOTED_BREAK
+)
+YAML_SINGLE_ESCAPE = re.compile("''|" + YAML_QUOTED_BREAK)
 
 
 def decode_metadata(value):
@@ -1121,11 +1164,13 @@ def decode_metadata(value):
         parts.append(" ")
         positions.append((start, start + 1, None))
         cursor = start + 1
-        escapes = YAML_ESCAPE if quote == '"' else re.compile("''")
+        escapes = YAML_DOUBLE_ESCAPE if quote == '"' else YAML_SINGLE_ESCAPE
         for escape in escapes.finditer(value, cursor, end - 1):
             copy(cursor, escape.start(), quote)
             code = escape[0][1:]
-            if quote == "'":
+            if not escape[0].startswith(("\\", "'")):
+                decoded = "\n" * (escape[0].count("\n") - 1) or " "
+            elif quote == "'":
                 decoded = "'"
             elif code.startswith("\n"):
                 decoded = ""

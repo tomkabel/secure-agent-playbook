@@ -71,8 +71,7 @@ def document_urls(text):
     for offset, target in url_positions(text):
         targets.setdefault(bisect_right(offsets, offset), []).append(target)
     for _, start, values in refs.metadata_values(text.split("\n")):
-        value = refs.metadata_markdown(values)
-        decoded, positions = refs.decode_metadata(value)
+        value, decoded, positions = refs.metadata_markdown(values)
         if value.startswith(("[", "{")):
             decoded = "".join(" " if char in "[]{}," and (not positions or positions[index][2] is None)
                               else char for index, char in enumerate(decoded))

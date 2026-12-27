@@ -84,7 +84,7 @@ class PackageTest(unittest.TestCase):
     def test_pruning_mastg_drops_dependencies_of_unlisted_tests(self):
         self.write(SKILL, "`${CLAUDE_PLUGIN_ROOT}/data/mastg/`\n")
         self.write(f"{PLUGIN}/data/mastg/MASTG-TEST-0001.md", "[Control](../masvs/MASVS-A.md)\n")
-        self.write(f"{PLUGIN}/data/mastg/MASTG-TEST-0002.md", "[Companion](../../references/companion.md)\n")
+        self.write(f"{PLUGIN}/data/mastg/MASTG-TEST-0002.md", "# Contents\n[Contents](#contents)\n[Companion](../../references/companion.md)\n")
         self.write(f"{PLUGIN}/references/companion.md", "# Companion\n")
         self.assertEqual(self.run_package(), (0, ""))
         files = self.read_zip("skills/demo.zip")
@@ -730,7 +730,9 @@ class PackageTest(unittest.TestCase):
     def test_quoted_metadata_rewrites_escaped_html_targets(self):
         self.write(f"{PLUGIN}/references/metadata-guide.md", "# Guide\n")
         scalar = r'"See <a href=\"../../references/metadata-\u0067uide.md#guide\">Guide</a>."'
-        for metadata in (f"name: demo\ndescription: {scalar}", f"{{name: demo, description: {scalar}}}"):
+        headers = (f"name: demo\ndescription: {scalar}", f"{{name: demo, description: {scalar}}}",
+                   f"name: demo\nmetadata:\n  guide: {scalar}", f"name: demo\nmetadata:\n- {scalar}")
+        for metadata in headers:
             for parser in (package.refs.yaml, None):
                 with self.subTest(metadata=metadata, parser=parser), mock.patch.object(package.refs, "yaml", parser):
                     self.write(SKILL, f"---\n{metadata}\n---\n")
@@ -738,6 +740,21 @@ class PackageTest(unittest.TestCase):
                     files = self.read_zip("skills/demo.zip")
                     self.assertIn("demo/references/metadata-guide.md", files)
                     self.assertIn(r'href=\"references/metadata-guide.md#guide\"', files["demo/SKILL.md"])
+
+    def test_metadata_folding_rewrites_a_dependency_with_spaces(self):
+        self.write(f"{PLUGIN}/references/reading notes.md", "# Guide\n")
+        headers = (
+            'description: >\n  See <a href="../../references/reading\n  notes.md#guide">Guide</a>.\n',
+            'description: \'See <a href="../../references/reading\n  notes.md#guide">Guide</a>.\'\n',
+        )
+        for header in headers:
+            for parser in (package.refs.yaml, None):
+                with self.subTest(header=header, parser=parser), mock.patch.object(package.refs, "yaml", parser):
+                    self.write(SKILL, f"---\nname: demo\n{header}---\n")
+                    self.assertEqual(self.run_package(), (0, ""))
+                    files = self.read_zip("skills/demo.zip")
+                    self.assertIn("demo/references/reading notes.md", files)
+                    self.assertIn('href="references/reading%20notes.md#guide"', files["demo/SKILL.md"])
 
     def test_metadata_comments_do_not_supply_links(self):
         self.write(SKILL, '---\nname: demo\ndescription: Review. # <a href="missing.md">Example</a>\n'
@@ -882,7 +899,7 @@ class PackageTest(unittest.TestCase):
         self.assertIn("See references/visible.md for details.", files["demo/SKILL.md"])
 
     def test_html_inline_code_can_cite_a_bundled_path(self):
-        self.write(SKILL, '<p>See <code>../../references/inline-code.md</code> for details.</p>\n')
+        self.write(SKILL, '<p>See <code>../../references/inline-code&#46;md</code> for details.</p>\n')
         self.write(f"{PLUGIN}/references/inline-code.md", "# Guide\n")
         self.assertEqual(self.run_package(), (0, ""))
         files = self.read_zip("skills/demo.zip")

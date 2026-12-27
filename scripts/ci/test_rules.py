@@ -132,6 +132,12 @@ class RuleTest(unittest.TestCase):
                 urls, _, _ = links.cited(self.root)
                 self.assertEqual(urls["https://owasp.org/guide?label=one)two"], f"{PLAY}:{number}")
 
+    def test_advisory_folds_a_wrapped_html_url_in_metadata(self):
+        self.write(PLAY, '---\ndescription: >\n  See <a href="https://owasp.org/reading\n'
+                   '  notes">Guide</a>.\n---\n')
+        urls, _, _ = links.cited(self.root)
+        self.assertEqual(urls["https://owasp.org/reading notes"], f"{PLAY}:3")
+
     def test_advisory_locates_urls_after_a_yaml_line_continuation(self):
         first_line = 'description: "Read ' + chr(92)
         last_line = r'  <a href=\"https://owasp.org/continued\">Guide</a>"'
