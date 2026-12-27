@@ -598,11 +598,13 @@ class PackageTest(unittest.TestCase):
         self.assert_fails("guide.md#notes (no heading)")
 
     def test_thematic_breaks_do_not_mask_markdown_as_front_matter(self):
-        text = '---\nGuide: [Read the guide](../../references/guide.md)\n# Guide\n---\n'
-        for parser in (package.refs.yaml, None):
-            with self.subTest(parser=parser), mock.patch.object(package.refs, "yaml", parser):
-                self.assertIn("../../references/guide.md", [ref.target for ref in package.refs.find_refs(text)])
-                self.assertIn("guide", package.refs.anchors(text))
+        for prose in ("Guide: [Read the guide](../../references/guide.md)",
+                      "Note: setup: [Guide](../../references/guide.md)"):
+            text = f"---\n{prose}\n# Guide\n---\n"
+            for parser in (package.refs.yaml, None):
+                with self.subTest(parser=parser, prose=prose), mock.patch.object(package.refs, "yaml", parser):
+                    self.assertIn("../../references/guide.md", [ref.target for ref in package.refs.find_refs(text)])
+                    self.assertIn("guide", package.refs.anchors(text))
 
     def test_html_link_after_comment_closes_remains_visible(self):
         self.write(SKILL, FILES[SKILL] + '\n<!-- <a href="../../references/missing.md">Example</a>\n'
@@ -701,6 +703,14 @@ class PackageTest(unittest.TestCase):
         files = self.read_zip("skills/demo.zip")
         self.assertIn("demo/references/R&notebook.md", files)
         self.assertIn('href="references/R&amp;notebook.md"', files["demo/SKILL.md"])
+
+    def test_percent_encoded_braces_are_literal_in_an_html_asset_name(self):
+        self.write(SKILL, FILES[SKILL] + '\n<img src="../../data/diagrams/%7Bdraft%7D.png?view={preview}">\n')
+        self.write(f"{PLUGIN}/data/diagrams/{{draft}}.png", "image bytes")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/data/diagrams/{draft}.png", files)
+        self.assertIn('src="data/diagrams/%7Bdraft%7D.png?view={preview}"', files["demo/SKILL.md"])
 
     def test_data_image_does_not_require_a_markdown_dataset(self):
         self.write(PLAY, '# Procedure\n\n<img src="../data/diagrams/overview.png">\n')

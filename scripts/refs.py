@@ -47,7 +47,7 @@ HTML_BLOCK = re.compile(
 HTML_INLINE = r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>"""
 HTML_DESTINATIONS = {"a": ("href",), "area": ("href",), "audio": ("src",), "blockquote": ("cite",),
                      "del": ("cite",), "embed": ("src",), "iframe": ("src",), "img": ("src", "srcset"),
-                     "ins": ("cite",), "object": ("data",), "q": ("cite",), "source": ("src", "srcset"),
+                     "ins": ("cite",), "link": ("href",), "object": ("data",), "q": ("cite",), "source": ("src", "srcset"),
                      "track": ("src",), "video": ("src", "poster")}
 ATTRIBUTE_ENTITY = re.compile(r"&(#(?:[xX][0-9a-fA-F]+|[0-9]+);?|[A-Za-z][A-Za-z0-9]*;?)")
 HTML_ATTR = re.compile(r"""\s+([^\s="'<>/`]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?""")
@@ -91,8 +91,11 @@ class Ref(NamedTuple):
     repeated_label: bool = False
     html_tag: Optional[str] = None
 
+    def path_component(self, target):
+        return target.partition("?")[0] if self.raw_target is not None else target
+
     def file_path(self, target):
-        return unquote(target.partition("?")[0]) if self.raw_target is not None else target
+        return unquote(self.path_component(target)) if self.raw_target is not None else target
 
     def partition_target(self, literal_exists=None):
         if self.kind == "link":
@@ -676,7 +679,7 @@ def placeholder_start(target):
 
 def resolve_reference(doc, plugin, ref):
     parts = ref.partition_target(lambda path: resolve_path(doc, plugin, ref, path, expand_placeholder=False).is_file())
-    return resolve_path(doc, plugin, ref, ref.file_path(parts[0])), parts
+    return resolve_path(doc, plugin, ref, parts[0]), parts
 
 
 def resolve(doc, plugin, ref):
@@ -689,11 +692,11 @@ def resolve_path(doc, plugin, ref, target, *, expand_placeholder=True):
     A placeholder such as data/masvs/MASVS-<GROUP>.md resolves to the folder
     in front of it. A bare anchor resolves to the document itself.
     """
-    if not target:
+    filename = ref.file_path(target)
+    if not filename:
         return Path(doc)
-    cut = placeholder_start(target) if expand_placeholder else None
-    if cut is not None:
-        target = target[:cut]
+    cut = placeholder_start(ref.path_component(target)) if expand_placeholder else None
+    target = filename if cut is None else ref.file_path(target[:cut])
     if target.startswith(ROOT_VAR):
         base, target = Path(plugin), target[len(ROOT_VAR) :]
     elif ref.kind == "link" or target.startswith(("../", "./")):
@@ -764,6 +767,10 @@ def simple_yaml_mapping(lines):
                 if end is None:
                     return False
                 index = end
+            elif not key[1].startswith(('"', "'", "|", ">")):
+                scalar = re.split(r"[ \t]+#", key[1], maxsplit=1)[0]
+                if re.search(r":(?:[ \t]|$)", scalar):
+                    return False
         index += 1
     return mapping
 

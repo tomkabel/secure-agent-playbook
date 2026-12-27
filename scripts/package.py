@@ -195,16 +195,15 @@ def rewrite(name, source, plugin, skill, staged):
         target, (path, mark, anchor) = refs.resolve_reference(source, plugin, ref)
         query = ""
         if ref.raw_target is not None:
-            _, separator, value = path.partition("?")
+            path, separator, value = path.partition("?")
             query = separator + value
-            path = ref.file_path(path)
         new = None
         if target.exists() and target.is_relative_to(plugin):
             cut = refs.placeholder_start(path)
             if cut is not None:
                 root = skill if target.is_relative_to(skill) else plugin
                 directory = target.relative_to(root).as_posix()
-                new = posixpath.join(posixpath.relpath(directory, here), path[cut:])
+                new = posixpath.join(posixpath.relpath(directory, here), ref.file_path(path[cut:]))
                 if here == ".":
                     new = new.removeprefix("./")
             elif target in by_source:
@@ -216,13 +215,13 @@ def rewrite(name, source, plugin, skill, staged):
             if new is None:
                 if ref.kind == "path" and posixpath.normpath(posixpath.join(here, path)) == zipped:
                     continue
-                new = posixpath.relpath(zipped, here) + ("/" if path.endswith("/") else "")
+                new = posixpath.relpath(zipped, here) + ("/" if ref.file_path(path).endswith("/") else "")
             if ref.kind == "path" and here != "." and not new.startswith(("../", "./")):
                 # A bare ./ path can refer to the user's checkout. Keep generated
                 # inline references in the form recognized by archive validation.
                 new = "../" + posixpath.basename(here) + "/" + new
             if ref.raw_target is not None:
-                new = quote(new, safe="/${}&") + query
+                new = quote(new, safe="/&" if cut is None else "/${}&") + query
             new += mark + anchor
         elif ref.html_tag != "img" and "data" in source.relative_to(plugin).parts[:1]:
             new = upstream_url(source, text, ref.target)
@@ -276,12 +275,12 @@ def check_links(entries):
             relative = document_relative(ref)
             rooted = ref.kind == "path" and not relative
             target, _, fragment = ref.partition_target(lambda path: archive_path(name, path, rooted) in entries)
-            target = ref.file_path(target)
-            template = refs.placeholder_start(target)
+            template = refs.placeholder_start(ref.path_component(target))
             if ref.kind == "path" and not relative and template is None and not fragment:
                 continue
             if template is not None:
                 target, fragment = target[:template] or ".", ""
+            target = ref.file_path(target)
             path = archive_path(name, target, rooted)
             if path not in entries and path not in folders:
                 if upstream_mastg and ref.html_tag == "img" and target.startswith("Images/Chapters/"):
