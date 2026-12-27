@@ -236,6 +236,6 @@ Use [templates/finding.md](../templates/finding.md) for every finding, and its s
 ## References
 
 - [OWASP Top 10 (2021)](https://owasp.org/Top10/)
-- OWASP ASVS v5.0, bundled in `data/asvs/V<section>.md`: V3.4 Browser Security Mechanism Headers, V3.5 Browser Origin Separation, V6.2 Password Security, V6.3 General Authentication Security, V7.2 Fundamental Session Management Security, V7.4 Session Termination, V8.2 General Authorization Design, V13.4 Unintended Information Leakage
+- OWASP ASVS v5.0, bundled in `../data/asvs/V<section>.md`: V3.4 Browser Security Mechanism Headers, V3.5 Browser Origin Separation, V6.2 Password Security, V6.3 General Authentication Security, V7.2 Fundamental Session Management Security, V7.4 Session Termination, V8.2 General Authorization Design, V13.4 Unintended Information Leakage
 - OWASP Web Security Testing Guide (WSTG)
 - OWASP Cheat Sheet Series

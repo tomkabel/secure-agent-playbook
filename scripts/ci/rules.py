@@ -133,11 +133,15 @@ def skills_and_plays_cite_each_other(repo):
 def references_resolve(repo):
     for plugin in repo.inventory["plugins"]:
         base = repo.root / plugin["path"]
+        plays = set(plugin["plays"])
         docs = [p for kind in ("skills", "plays", "agents", "references", "templates")
                 for p in plugin[kind]]
         for path in docs:
             doc, text = repo.root / path, repo.read(path)
             for ref in refs.find_refs(text):
+                if path in plays and ref.target.startswith("data/"):
+                    yield path, ref.line, f"{ref.target} must be relative to the play (../{ref.target})"
+                    continue
                 target = refs.resolve(doc, base, ref)
                 if not target.is_relative_to(base) or not refs.inside(target, base):
                     yield path, ref.line, f"{ref.target} is outside the plugin"
