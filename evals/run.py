@@ -335,12 +335,18 @@ def run_trial(trial, cfg, args, plugins, auth, out):
         spent += cost or 0
         estimated |= attempt_estimated
         unknown += cost is None
-        stop = result.get("subtype")
+        subtype = result.get("subtype")
+        malformed_stop = subtype is not None and not isinstance(subtype, str)
+        stop = subtype if isinstance(subtype, str) else None
         errors = result.get("errors") or []
         if not isinstance(errors, list):
             errors = [errors]
-        failed = bool(result.get("is_error") or errors or str(stop).startswith("error_"))
-        missing = (not result and not stopped) or (failed and stop not in LIMIT_STOPS)
+        if malformed_stop:
+            errors = [*errors, "invalid result subtype"]
+        failed = bool(result.get("is_error") or errors or (stop or "").startswith("error_"))
+        decided = stop in LIMIT_STOPS and (
+            cfg["kind"] != "trigger" or stream.should_stop(cfg.get("follow", False), plugins))
+        missing = (not result and not stopped) or (failed and not decided)
         error = ""
         if missing or failed:
             error = " ".join(str(part).strip() for part in [result.get("result"), *errors, stderr] if part).strip()

@@ -381,6 +381,19 @@ class CommandLineTest(unittest.TestCase):
                 self.assertEqual(report["detection"]["abstain"], 1)
                 self.assertEqual(report["detection"]["cost_usd"], .01)
 
+    def test_trigger_cutoff_without_a_decision_retains_the_charge(self):
+        code, report, _, _ = self.run_fake(
+            [final("", subtype="error_max_budget_usd", cost=.05, error=True)], "trigger", "--limit", "1")
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["missing"], 1)
+        self.assertEqual(report["trigger"]["cost_usd"], .05)
+
+    def test_malformed_result_subtype_retains_the_charge(self):
+        code, report, _, _ = self.run_fake([final("", subtype=[], cost=.05, error=True)], "detection", "--limit", "1")
+        self.assertEqual(code, 0)
+        self.assertEqual(report["detection"]["missing"], 1)
+        self.assertEqual(report["detection"]["cost_usd"], .05)
+
     def test_budget_stops_cleanly(self):
         code, report, out, _ = self.run_fake([final(answer(), cost=0.6)], "detection", "--budget-usd", "1.3",
                                              "--workers", "3")
