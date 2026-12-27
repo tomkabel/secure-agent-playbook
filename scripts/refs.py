@@ -15,6 +15,7 @@ from typing import NamedTuple
 from urllib.parse import unquote
 
 ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}/"
+BLOCK_LINE = re.compile(r"^[ \t]{0,3}(?:#{1,6}(?:[ \t]|$)|(?:=+|-+)[ \t]*$)")
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 SPAN = re.compile(r"(?<!`)(`+)(?!`)((?:[^\n]|\n(?![ \t]*\n))+?)(?<!`)\1(?!`)")
 BRACKETS = re.compile(
@@ -54,18 +55,18 @@ def lines_outside_fences(text):
             yield number, line, False
 
 
-def markdown_links(text):
+def markdown_links(text, start, end):
     """Yield a label start and destination match, including nested images."""
     labels = []
     after_destination = 0
-    for token in BRACKETS.finditer(text):
+    for token in BRACKETS.finditer(text, start, end):
         if token.start() < after_destination:
             continue
         if token[0] == "[":
             labels.append(token.start())
         elif token[0] == "]" and labels:
             start = labels.pop()
-            destination = LINK_DESTINATION.match(text, token.start())
+            destination = LINK_DESTINATION.match(text, token.start(), end)
             if destination:
                 after_destination = destination.end()
                 yield start, destination
@@ -75,18 +76,27 @@ def markdown_links(text):
 
 def find_refs(text, *, doc=None, plugin=None):
     lines = list(lines_outside_fences(text))
-    masked, offsets, cursor = [], [], 0
+    masked_lines, offsets, cursor = [], [], 0
+    boundaries = {0, len(text)}
     for _, line, fenced in lines:
         offsets.append(cursor)
+        if fenced or BLOCK_LINE.match(line):
+            boundaries.update((cursor, cursor + len(line) + 1))
         cursor += len(line) + 1
-        masked.append(" " * len(line) if fenced else line)
-    source = SPAN.sub(
-        lambda match: "".join("\n" if char == "\n" else " " for char in match[0]), "\n".join(masked)
-    )
+        masked_lines.append(" " * len(line) if fenced else line)
+    ordered = sorted(boundaries)
+    blocks = list(zip(ordered, ordered[1:]))
+    source = "\n".join(masked_lines)
     raw = list(text)
     masked = list(source)
+    spans = [span for start, end in blocks for span in SPAN.finditer(source, start, end)]
+    for span in spans:
+        masked[span.start() : span.end()] = ["\n" if char == "\n" else " " for char in span[0]]
+    source = "".join(masked)
+
     links, labels = {}, []
-    for label_start, match in markdown_links(source):
+    destinations = (link for start, end in blocks for link in markdown_links(source, start, end))
+    for label_start, match in destinations:
         target = match[1].rstrip(".:")
         if target and not re.match(r"[a-z][a-z0-9+.-]*:", target, re.I):
             line_index = bisect_right(offsets, match.start(1)) - 1
@@ -97,11 +107,18 @@ def find_refs(text, *, doc=None, plugin=None):
         raw[match.start() : match.end()] = " " * len(match[0])
         masked[match.start() : match.end()] = " " * len(match[0])
 
+    code_paths = {}
+    for span in spans:
+        code = "".join(raw[span.start(2) : span.end(2)])
+        for match in SPAN_PATH.finditer(code):
+            position = span.start(2) + match.start()
+            index = bisect_right(offsets, position) - 1
+            code_paths.setdefault(index, []).append((position - offsets[index], match[0]))
+
     refs = []
     for index, (number, line, fenced) in enumerate(lines):
         found = links.get(index, {})
         start = offsets[index]
-        raw_line = "".join(raw[start : start + len(line)])
         masked_line = "".join(masked[start : start + len(line)])
 
         def add(column, target):
@@ -118,15 +135,15 @@ def find_refs(text, *, doc=None, plugin=None):
             found[column] = ref
 
         if not fenced:
-            for span in SPAN.finditer(raw_line):
-                for match in SPAN_PATH.finditer(span[2]):
-                    add(span.start(2) + match.start(), match[0])
+            for column, target in code_paths.get(index, ()):
+                add(column, target)
             for match in PROSE_PATH.finditer(masked_line):
                 add(match.start(), match[0])
         for match in VAR_PATH.finditer(line):
             add(match.start(), match[0])
         refs.extend(found[key] for key in sorted(found))
     return refs
+
 
 def plugin_of(path):
     """The plugins/<name> folder that holds path."""

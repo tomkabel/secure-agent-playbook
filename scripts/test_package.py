@@ -179,6 +179,16 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/plays/other.md", self.read_zip("skills/demo.zip"))
 
+    def test_unclosed_heading_backtick_does_not_mask_paragraph_link(self):
+        self.write(PLAY, "# Procedure\n# Example `\n[Sibling](other.md) `\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/plays/other.md", self.read_zip("skills/demo.zip"))
+
+    def test_multiline_code_span_stages_hidden_path(self):
+        self.write(PLAY, "# Procedure\n`\n../data/asvs/README.md\n`\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/data/asvs/README.md", self.read_zip("skills/demo.zip"))
+
     def test_escaped_bracket_does_not_hide_a_path_reference(self):
         self.write(PLAY, "# Procedure\n\n" + r"\[See `../data/asvs/README.md`](https://example.invalid)" + "\n")
         self.assertEqual(self.run_package(), (0, ""))
