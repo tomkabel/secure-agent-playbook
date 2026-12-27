@@ -147,6 +147,7 @@ class PackageTest(unittest.TestCase):
     def test_command_in_inline_code_does_not_require_a_document_relative_file(self):
         self.write(PLAY, "# Procedure\n\n"
                    "Inspect `./README.md` in the repository under review. Then run `cat ./data/sample.md`.\n"
+                   "The target also has `./data/sample.md`, used as ./data/sample.md.\n"
                    "The backup is ./data/sample.md.bak.\n"
                    "<https://example.invalid/view?file=./data/schema.md>\n"
                    "https://example.invalid/view?file=./data/schema.md\n"
@@ -154,7 +155,7 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
 
     def test_document_relative_dataset_directory_is_checked(self):
-        self.write(PLAY, "# Procedure\n\nSee `./data/controls/`.\n")
+        self.write(PLAY, "# Procedure\n\n[Controls](./data/controls/).\n")
         self.assert_fails("is not in")
 
     def test_pipe_delimited_text_without_a_header_delimiter_stays_in_a_link_label(self):
@@ -163,10 +164,10 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
 
     def test_concrete_document_relative_path_keeps_its_prefix(self):
-        self.write(f"{PLUGIN}/skills/demo/references/index.md", "`./data/section.md`\n")
+        self.write(f"{PLUGIN}/skills/demo/references/index.md", "[Section](./data/section.md)\n")
         self.write(f"{PLUGIN}/skills/demo/references/data/section.md", "section\n")
         self.assertEqual(self.run_package(), (0, ""))
-        self.assertEqual(self.read_zip("skills/demo.zip")["demo/references/index.md"], "`./data/section.md`\n")
+        self.assertEqual(self.read_zip("skills/demo.zip")["demo/references/index.md"], "[Section](data/section.md)\n")
 
     def test_equal_label_and_destination_spellings_can_cite_two_files(self):
         self.write(PLAY, "# Procedure\n[Compare `references/shared-path.md`](references/shared-path.md)\n")

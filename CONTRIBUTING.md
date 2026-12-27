@@ -80,7 +80,7 @@ Review findings use the structure and severity scale in [`templates/finding.md`]
 | R1 | No skill pre-approves `Bash`, `WebFetch` or `Agent` in `allowed-tools` |
 | R2 | Skill `name` is the folder name, `description` says when to use it, `license` is `CC-BY-4.0` |
 | R3 | A skill named like a play links it, other skills link a play or are listed in `NO_PLAY`, and every play is linked by a skill |
-| R4 | Links and references in skills, plays, agents, references and templates resolve inside the plugin, anchors included |
+| R4 | Links and references in skills, plays, agents, references and templates resolve inside the plugin, anchors included. Use a Markdown link for a bundled reference starting with `./`. Bare `./` paths can describe the repository under review |
 | R5 | Symlinks in a plugin are not broken and stay inside it |
 | R6 | ASVS IDs and chapter names in skills, plays, references and templates match the bundled data, and so does the ASVS chapter index |
 | R7 | The plugin's AISVS copy equals `data/aisvs/`, and cited AISVS IDs exist in it |

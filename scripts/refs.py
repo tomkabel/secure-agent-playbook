@@ -35,11 +35,10 @@ END = r"[^\s\"'`)\],;|]*"
 SPAN_PATH = re.compile(
     rf"(?<![^\s(\"'=])(?:\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}|(?:\.\./)*{FOLDERS}/{END})"
 )
-STANDALONE_RELATIVE_PATH = re.compile(rf"\s*(\./{FOLDERS}/{END})\s*")
 LINE_SPAN_PATH = re.compile(
     rf"(?<![^\s(\"'=])(?:\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}|(?:\.\./)*{FOLDERS}/{END})"
 )
-PROSE_PATH = re.compile(rf"(?<![\w/.\-}}])(?:\.\.?/)*{FOLDERS}/[\w./<>*#-]*\.md(?![\w/-]|\.[\w])")
+PROSE_PATH = re.compile(rf"(?<![\w/.\-}}])(?:\.\./)*{FOLDERS}/[\w./<>*#-]*\.md(?![\w/-]|\.[\w])")
 VAR_PATH = re.compile(rf"\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}")
 PLACEHOLDER = re.compile(r"[<>*{]|##|XXX|\.\.\.")
 
@@ -210,16 +209,10 @@ def find_refs(text, *, doc=None, plugin=None):
     code_paths = {}
     for span in spans:
         code = "".join(raw[span.start(2) : span.end(2)])
-        standalone = STANDALONE_RELATIVE_PATH.fullmatch(code)
-        if standalone:
-            path = re.sub(r"(?<=\.md)#.*$", "", standalone[1])
-            matches = ((standalone.start(1), path),)
-        else:
-            matches = ((match.start(), match[0]) for match in SPAN_PATH.finditer(code))
-        for column, target in matches:
-            position = span.start(2) + column
+        for match in SPAN_PATH.finditer(code):
+            position = span.start(2) + match.start()
             index = bisect_right(offsets, position) - 1
-            code_paths.setdefault(index, []).append((position - offsets[index], target))
+            code_paths.setdefault(index, []).append((position - offsets[index], match[0]))
 
     refs = []
     for index, (number, line, fenced) in enumerate(lines):
