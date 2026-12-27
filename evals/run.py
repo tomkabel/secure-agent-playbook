@@ -91,6 +91,14 @@ def skill_names(plugins):
     return sorted({p.parent.name for d in plugins for p in d.glob("skills/*/SKILL.md")})
 
 
+def qualified_skill_names(plugins):
+    names = []
+    for plugin in plugins:
+        manifest = json.loads((plugin / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+        names.extend(f"{manifest['name']}:{path.parent.name}" for path in plugin.glob("skills/*/SKILL.md"))
+    return sorted(names)
+
+
 def tree_hash(*roots):
     digest = hashlib.sha256()
     for root in roots:
@@ -101,9 +109,14 @@ def tree_hash(*roots):
 
 # ---------------------------------------------------------------- transcript
 
-def scored_trigger_skill(calls, skills):
-    candidates = (call["skill"].split(":")[-1] for call in calls if call["turn"] <= TRIGGER_WINDOW)
-    return next((name for name in candidates if name in skills), None)
+def scored_trigger_skill(calls, skills, qualified=None):
+    for call in calls:
+        if call["turn"] > TRIGGER_WINDOW:
+            continue
+        name = call["skill"].split(":")[-1]
+        if name in skills and (qualified is None or call["skill"] == name or call["skill"] in qualified):
+            return name
+    return None
 
 
 def object_fields(value):
@@ -143,7 +156,6 @@ class Transcript:
         self.unidentified_usage = None
         self.unmatched_replies = 0
         self.active_final_output = False
-        self.active_delta_output = False
         self.active_stream_stopped = False
         self.unidentified_streams = []
         self.anonymous_usage = None
@@ -169,9 +181,9 @@ class Transcript:
             elif self.unidentified_open:
                 self.incomplete_anonymous_usage = True
 
-    def close_stream(self):
+    def close_stream(self, final_output=False):
         self.active_stream_stopped = True
-        if self.active_delta_output:
+        if final_output:
             self.active_final_output = True
             self.incomplete_usage_ids.discard(self.active_stream_id)
             self.incomplete_anonymous_usage = False
@@ -196,7 +208,6 @@ class Transcript:
                 usage = usage_counters(start.get("usage"))
                 self.note_unfinished_stream()
                 self.active_final_output = False
-                self.active_delta_output = False
                 self.active_stream_stopped = False
                 if self.anonymous_usage is not None:
                     self.unidentified_streams.append(self.anonymous_usage)
@@ -224,10 +235,9 @@ class Transcript:
                     self.usage[ident] = merge_usage(self.usage[ident], usage)
                 elif self.anonymous_usage is not None:
                     self.anonymous_usage = merge_usage(self.anonymous_usage, usage)
-                self.active_delta_output |= "output_tokens" in usage
                 stop_reason = object_fields(part.get("delta")).get("stop_reason")
                 if isinstance(stop_reason, str) and stop_reason:
-                    self.close_stream()
+                    self.close_stream(final_output="output_tokens" in usage)
             elif part.get("type") == "message_stop":
                 self.close_stream()
         elif kind == "assistant":
@@ -287,6 +297,9 @@ class Transcript:
                 if isinstance(block, dict) and block.get("type") == "tool_use":
                     tool_id = block.get("id")
                     name = block.get("name")
+                    if not isinstance(name, str) or not name.strip():
+                        self.malformed_turns.add(turn)
+                        continue
                     if not isinstance(tool_id, str) or not tool_id:
                         if name != "Skill":
                             continue
@@ -323,16 +336,17 @@ class Transcript:
             if self.unknown_turn is not None and call["turn"] >= self.unknown_turn:
                 break
             calls.append(call)
-        return scored_trigger_skill(calls, skill_names(plugins)) if calls else None
+        return scored_trigger_skill(calls, skill_names(plugins), qualified_skill_names(plugins)) if calls else None
 
     def opened(self, plugins, after_skill=None):
         """Return successful plugin reads, optionally after the scored skill call."""
         found = []
         after_turn = 0
+        qualified = qualified_skill_names(plugins) if after_skill is not None else ()
         for tool in self.tools:
             if after_skill is not None:
-                if (tool["name"] == "Skill" and tool["turn"] <= TRIGGER_WINDOW
-                        and str(tool["input"].get("skill", "")).split(":")[-1] == after_skill):
+                call = {"skill": tool["input"].get("skill", ""), "turn": tool["turn"]}
+                if tool["name"] == "Skill" and scored_trigger_skill([call], [after_skill], qualified):
                     after_turn = tool["turn"]
                     after_skill = None
                 continue
@@ -762,6 +776,8 @@ def run_kind(kind, args, plugins, auth, out, budget):
               "plugins": tree_hash(*plugins), "skills": skill_names(plugins),
               # Legacy runners compare this fingerprint before appending any rows.
               "data": f"v{ACCOUNTING_VERSION}:{tree_hash(PROMPTS.parent if kind == 'trigger' else DETECTION)}"}
+    if kind == "trigger":
+        config["qualified_skills"] = qualified_skill_names(plugins)
     config_path = out / f"{kind}.config.json"
     if config_path.exists():
         old = json.loads(config_path.read_text(encoding="utf-8"))
@@ -861,10 +877,10 @@ def passes(by_unit, k):
             "majority": [sum(sum(v) * 2 > len(v) for v in full), len(full)]}
 
 
-def grade_trigger(rows, queries, skills, k, follow):
+def grade_trigger(rows, queries, skills, k, follow, qualified=None):
     trials_ = []
     for r in rows:
-        call = scored_trigger_skill(r["skill_calls"], skills)
+        call = scored_trigger_skill(r["skill_calls"], skills, qualified)
         q = queries[r["unit"]]
         trials_.append({"q": q, "call": call, "opened": bool(r["opened"]),
                         "ok": call in q["expected"] if q["expected"] else call is None})
@@ -1052,7 +1068,8 @@ def build_report(out):
             continue
         if kind == "trigger":
             queries = load_queries()
-            section = grade_trigger(rows, queries, config["skills"], config["k"], config["follow"])
+            section = grade_trigger(rows, queries, config["skills"], config["k"], config["follow"],
+                                    config.get("qualified_skills"))
             if config.get("accounting_version") != ACCOUNTING_VERSION or any(
                     "follow_up_incomplete" not in row for row in every):
                 section["follow_up_incomplete"] = None

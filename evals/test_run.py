@@ -113,7 +113,7 @@ class TranscriptTest(unittest.TestCase):
 
         stream = read([
             event(type="message_start", message={"id": "m1", "usage": {"input_tokens": 1000}}),
-            assistant("m1", use("a", "Skill", skill="x:sca-audit"), output=1),
+            assistant("m1", use("a", "Skill", skill="code-security-skills:sca-audit"), output=1),
         ])
         self.assertFalse(stream.should_stop(False, PLUGINS))
         stream.feed(event(type="message_delta", usage={"output_tokens": 10}))
@@ -124,6 +124,18 @@ class TranscriptTest(unittest.TestCase):
                                                        "cache_creation": {"ephemeral_1h_input_tokens": 100}}))
         self.assertTrue(stream.should_stop(False, PLUGINS))
         self.assertAlmostEqual(stream.cost()[0], (1000 * 2.0 + 500 * 10.0 + 100 * 4.0) / 1e6)
+
+    def test_terminal_delta_without_final_usage_keeps_the_estimate_incomplete(self):
+        def event(**part):
+            return json.dumps({"type": "stream_event", "event": part})
+        stream = read([
+            event(type="message_start", message={"id": "a", "usage": {"input_tokens": 1000}}),
+            event(type="message_delta", usage={"output_tokens": 100}),
+            event(type="message_delta", delta={"stop_reason": "end_turn"}),
+            event(type="message_stop"),
+        ])
+        self.assertEqual(stream.cost(), (.003, True))
+        self.assertTrue(stream.usage_incomplete())
 
     def test_later_zero_does_not_erase_a_cache_duration_counter(self):
         start = json.dumps({"type": "stream_event", "event": {
@@ -343,6 +355,12 @@ class TriggerGradingTest(unittest.TestCase):
         self.assertEqual(out["per_skill"]["b"]["recall"], [0, 1])
         self.assertEqual(out["per_skill"]["a"]["play_opened"], [1, 2])
         self.assertEqual(out["play_opened"], [1, 3])
+
+    def test_unloaded_namespace_does_not_match_in_report_grading(self):
+        query = {"id": "p", "target": "a", "kind": "positive", "expected": ["a"]}
+        report = run.grade_trigger([self.row("p", "other:a")], {"p": query},
+                                   ["a"], 1, False, qualified=["loaded:a"])
+        self.assertEqual(report["success"], [0, 1])
 
     def test_pass_at_k_counts_complete_units_only(self):
         out = run.passes({"full": [True, False, False], "cut": [True]}, 3)
@@ -715,6 +733,24 @@ class CommandLineTest(unittest.TestCase):
         call = assistant("a", use("skill", "Skill", skill="code-security-skills:sca-audit"))
         terminal = final("fixture failure", subtype="error_during_execution", cost=.35, error=True)
         code, report, _, _ = self.run_fake([call, terminal], "trigger", "--limit", "1", separate_result=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["missing"], 1)
+        self.assertEqual(report["trigger"]["cost_usd"], .35)
+
+    def test_unknown_tool_name_prevents_scoring_absence_at_turn_four(self):
+        for name in (None, 12, " "):
+            with self.subTest(name=name):
+                tool = use("unknown", name)
+                lines = [assistant("a", tool), assistant("b"), assistant("c"), assistant("d"),
+                         final("", subtype="error_max_budget_usd", error=True)]
+                code, report, _, _ = self.run_fake(lines, "trigger", "--limit", "1")
+                self.assertEqual(code, 0)
+                self.assertEqual(report["trigger"]["missing"], 1)
+
+    def test_unloaded_skill_namespace_does_not_score_a_budget_cutoff(self):
+        call = assistant("a", use("skill", "Skill", skill="unloaded:sca-audit"))
+        terminal = final("", subtype="error_max_budget_usd", cost=.35, error=True)
+        code, report, _, _ = self.run_fake([call, terminal], "trigger", "--limit", "1")
         self.assertEqual(code, 0)
         self.assertEqual(report["trigger"]["missing"], 1)
         self.assertEqual(report["trigger"]["cost_usd"], .35)
