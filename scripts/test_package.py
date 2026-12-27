@@ -894,6 +894,18 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/list-quote.md", self.read_zip("skills/demo.zip"))
 
+    def test_heading_slug_keeps_angle_brackets_inside_code(self):
+        self.assertTrue(package.refs.has_anchor("# Choose `V<section>.md`\n", "choose-vsectionmd"))
+
+    def test_heading_collision_redirects_links_to_the_original_heading(self):
+        self.write(SKILL, "# `${CLAUDE_PLUGIN_ROOT}/data/asvs/`\n\n# `data/asvs/`\n\n"
+                   "[Original second heading](#dataasvs)\n")
+        self.write(f"{PLUGIN}/skills/demo/references/index.md", "[Same heading](../SKILL.md#dataasvs)\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("[Original second heading](#dataasvs-1)", files["demo/SKILL.md"])
+        self.assertIn("../SKILL.md#dataasvs-1", files["demo/references/index.md"])
+
     def test_rebased_heading_template_keeps_the_original_anchor(self):
         self.write(SKILL, "# Guide `${CLAUDE_PLUGIN_ROOT}/data/asvs/VXXX.md`\n\n"
                    "[Jump](#guide-claude_plugin_rootdataasvsvxxxmd)\n")

@@ -64,6 +64,7 @@ LINK_DEFINITION = re.compile(
 REFERENCE_TITLE_LINE = re.compile(rf"[ \t]*{REFERENCE_TITLE}[ \t]*$")
 INLINE_FRAGMENT = re.compile(r"(?<=\.md)#", re.I)
 HTML_TOKEN = re.compile(HTML_INLINE)
+HEADING_INLINE = re.compile(SPAN.pattern + "|" + HTML_INLINE)
 BRACKETS = re.compile(HTML_INLINE + r"|\\[^\n]|[\[\]]|\n[ \t]*\n")
 LINE_SPAN = re.compile(r"(`+)(.+?)\1")
 LINK_DESTINATION = re.compile(
@@ -837,7 +838,8 @@ def walk_files(folder):
 
 def slug(heading):
     """GitHub's anchor for a heading."""
-    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", HTML_TOKEN.sub("", heading)).strip().lower()
+    text = HEADING_INLINE.sub(lambda token: token[0] if token[1] is not None else "", heading)
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text).strip().lower()
     return re.sub(r"[^\w\- ]", "", text).replace(" ", "-")
 
 

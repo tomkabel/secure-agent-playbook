@@ -18,7 +18,7 @@ import sys
 import zipfile
 from html import escape
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import refs
 
@@ -182,13 +182,12 @@ def upstream_url(source, text, target):
     return f"{url}#{anchor}" if anchor else url
 
 
-def rewrite(name, source, plugin, skill, staged):
+def rewrite(name, source, plugin, skill, staged, redirects=None):
     """The file's content, with links that point at the right place in the zip."""
     if source.suffix != ".md":
         return source.read_bytes()
     text = source.read_bytes().decode("utf-8")
-    line_offsets = [0, *(match.end() for match in re.finditer("\n", text))]
-    parts, cursor = [], len(text)
+    replacements = []
     here = posixpath.dirname(name) or "."
     by_source = {path: zipped for zipped, path in staged.items()}
     for ref in reversed(refs.find_refs(text)):
@@ -234,22 +233,34 @@ def rewrite(name, source, plugin, skill, staged):
         elif ref.html_tag != "img" and "data" in source.relative_to(plugin).parts[:1]:
             new = upstream_url(source, text, ref.target)
         if new and new != ref.target:
-            original = ref.raw_target if ref.raw_target is not None else ref.target
-            first_line = ref.line - 1
-            start = line_offsets[first_line] + ref.start
-            if "\n" in original:
-                end = line_offsets[first_line + original.count("\n")] + len(original.rsplit("\n", 1)[1])
-            else:
-                end = start + len(original)
-            if ref.raw_target is not None:
-                new = escape(new).replace(" ", "&#32;").replace("\t", "&#9;")
-            parts.extend((text[end:cursor], new))
-            cursor = start
-    parts.append(text[:cursor])
-    rewritten = "".join(reversed(parts))
+            replacements.append((ref, new))
+    rewritten = replace_targets(text, replacements)
     if rewritten != text:
-        rewritten = preserve_heading_anchors(text, rewritten)
+        rewritten, changed = preserve_heading_anchors(text, rewritten)
+        if changed and redirects is not None:
+            redirects[name] = changed
     return rewritten.encode("utf-8")
+
+
+def replace_targets(text, replacements):
+    if not replacements:
+        return text
+    line_offsets = [0, *(match.end() for match in re.finditer("\n", text))]
+    parts, cursor = [], len(text)
+    for ref, new in replacements:
+        original = ref.raw_target if ref.raw_target is not None else ref.target
+        first_line = ref.line - 1
+        start = line_offsets[first_line] + ref.start
+        if "\n" in original:
+            end = line_offsets[first_line + original.count("\n")] + len(original.rsplit("\n", 1)[1])
+        else:
+            end = start + len(original)
+        if ref.raw_target is not None:
+            new = escape(new).replace(" ", "&#32;").replace("\t", "&#9;")
+        parts.extend((text[end:cursor], new))
+        cursor = start
+    parts.append(text[:cursor])
+    return "".join(reversed(parts))
 
 
 def preserve_heading_anchors(original, rewritten):
@@ -257,13 +268,18 @@ def preserve_heading_anchors(original, rewritten):
     refs.anchors(original, original_headings)
     anchors = refs.anchors(rewritten, rewritten_headings)
     if len(original_headings) != len(rewritten_headings):
-        return rewritten
+        return rewritten, {}
+    redirects = {}
     lines = rewritten.split("\n")
     for (_, _, old), (number, column, new) in zip(original_headings, rewritten_headings):
-        if old != new and old not in anchors:
+        if old == new:
+            continue
+        if old in anchors:
+            redirects[old] = new
+        else:
             line = lines[number - 1]
             lines[number - 1] = line[:column] + f' <a id="{escape(old)}"></a>' + line[column:]
-    return "\n".join(lines)
+    return "\n".join(lines), redirects
 
 
 def archive_path(name, target, rooted):
@@ -273,6 +289,27 @@ def archive_path(name, target, rooted):
     base = "" if rooted or target.startswith("/") else posixpath.dirname(name)
     path = posixpath.normpath(posixpath.join(base, target.lstrip("/")))
     return "" if path == "." else path
+
+
+def redirect_heading_links(entries, redirects):
+    if not redirects:
+        return
+    for name, content in entries.items():
+        if not name.endswith(".md"):
+            continue
+        text = content.decode("utf-8")
+        replacements = []
+        for ref in reversed(refs.find_refs(text)):
+            rooted = ref.kind == "path" and not document_relative(ref)
+            path, separator, fragment = ref.partition_target(lambda literal: archive_path(name, literal, rooted) in entries)
+            if not fragment or refs.placeholder_start(ref.path_component(path)) is not None:
+                continue
+            target = archive_path(name, ref.file_path(path), rooted)
+            redirect = redirects.get(target, {}).get(unquote(fragment))
+            if redirect is not None:
+                replacements.append((ref, path + separator + quote(redirect)))
+        if replacements:
+            entries[name] = replace_targets(text, replacements).encode("utf-8")
 
 
 def check_links(entries, *, staged=None, plugin=None):
@@ -331,7 +368,9 @@ def license_text(root):
 def build_skill(root, plugin, skill, out):
     check_contained(plugin, skill)
     staged = collect(plugin, skill)
-    entries = {n: rewrite(n, p, plugin, skill, staged) for n, p in staged.items()}
+    redirects = {}
+    entries = {n: rewrite(n, p, plugin, skill, staged, redirects) for n, p in staged.items()}
+    redirect_heading_links(entries, redirects)
     if "LICENSE.md" in entries:
         raise PackagingError(f"{skill}: LICENSE.md is reserved for the repository license")
     entries["LICENSE.md"] = license_text(root)
