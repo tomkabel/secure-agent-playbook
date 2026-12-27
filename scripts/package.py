@@ -100,8 +100,6 @@ def collect(plugin, skill, *, masvs_selectors=()):
     stage(skill / "SKILL.md")
     for path in shipped_files(skill):
         stage(path)
-    for path in masvs_selectors:
-        stage(path)
 
     index = 0
     while True:
@@ -145,9 +143,9 @@ def collect(plugin, skill, *, masvs_selectors=()):
             expanded[name] = bool(found)
             for path in found:
                 stage(path, discover=False)
-        selected = prune_mastg(staged, direct)
+        selected = prune_mastg(staged, direct, masvs_selectors)
         if not masvs_selectors and any(staged[name] in enqueued for name in staged.keys() - selected.keys()):
-            # Start again with the selector known so pruned tests cannot supply dependencies.
+            # Keep the selection inputs separate from the second reachability walk.
             selectors = tuple(path for name, path in staged.items()
                               if name.startswith("data/masvs/") and path.suffix == ".md")
             return collect(plugin, skill, masvs_selectors=selectors)
@@ -160,14 +158,15 @@ def collect(plugin, skill, *, masvs_selectors=()):
             return selected
 
 
-def prune_mastg(staged, keep):
+def prune_mastg(staged, keep, selectors):
     """Drop MASTG tests that no staged MASVS file lists.
 
     Tests are only loaded through the mastg_tests lists in the MASVS files, and
     the full set would exceed the 200-file limit. Revisit this if a skill loads
     MASTG files in another way.
     """
-    masvs = [p for n, p in staged.items() if n.startswith("data/masvs/") and p.suffix == ".md"]
+    masvs = set(selectors)
+    masvs.update(p for n, p in staged.items() if n.startswith("data/masvs/") and p.suffix == ".md")
     if not masvs:
         return staged
     listed = {i for p in masvs for i in re.findall(r"MASTG-TEST-\d+", p.read_text("utf-8"))}

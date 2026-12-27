@@ -9,6 +9,7 @@ targets that must not be requested. The requests carry no repository or user
 details beyond the cited URL or ID.
 """
 import argparse
+import http.client
 import json
 import re
 import sys
@@ -41,7 +42,7 @@ def documents(root):
             yield path
 
 
-def document_urls(text, *, metadata=True):
+def url_positions(text):
     contexts, prefixes = {}, {}
     blocks = list(refs.lines_outside_fences(text, heading_context=contexts, container_prefixes=prefixes))
     blocks = refs.mask_html_examples(text, blocks)
@@ -54,30 +55,32 @@ def document_urls(text, *, metadata=True):
         if token[0].startswith("<"):
             refs.blank_range(masked, token.start(), token.end())
     prose = "".join(masked).split("\n")
-    targets = {}
-
-    for offset, target in markdown_targets:
-        targets.setdefault(bisect_right(offsets, offset), []).append(target)
+    targets = list(markdown_targets)
     for number, _, block in blocks:
-        if block is None and (found := URL.findall(prose[number - 1])):
-            targets.setdefault(number, []).extend(url.rstrip(".,:;") for url in found)
+        if block is None:
+            for match in URL.finditer(prose[number - 1]):
+                targets.append((offsets[number - 1] + match.start(), match[0].rstrip(".,:;")))
     html = refs.scan_html(blocks, inline_html, definitions, container_prefixes=prefixes, inline_urls=True)
-    for number, target in html.urls:
-        targets.setdefault(number, []).append(target)
-    if metadata:
-        for _, start, values in refs.metadata_values(text.split("\n")):
-            value, block_scalar = refs.metadata_markdown(values)
-            if not block_scalar:
-                value = refs.YAML_FLOW.sub(lambda token: " " * len(token[0]) if token[0].lstrip().startswith("#")
-                                           else token[0], value)
-            decoded, positions = refs.decode_metadata(value)
-            if value.startswith(("[", "{")):
-                decoded = "".join(" " if char in "[]{}," and (not positions or positions[index][2] is None)
-                                  else char for index, char in enumerate(decoded))
-            offsets = [0, *(match.end() for match in re.finditer("\n", decoded))]
-            for number, found in document_urls(decoded, metadata=False).items():
-                raw = value.count("\n", 0, positions[offsets[number - 1]][0]) if positions else number - 1
-                targets.setdefault(start + raw, []).extend(found)
+    targets.extend((offsets[number - 1] + column, target) for number, column, target in html.urls)
+    return sorted(targets)
+
+
+def document_urls(text):
+    offsets = [0, *(match.end() for match in re.finditer("\n", text))]
+    targets = {}
+    for offset, target in url_positions(text):
+        targets.setdefault(bisect_right(offsets, offset), []).append(target)
+    for _, start, values in refs.metadata_values(text.split("\n")):
+        value = refs.metadata_markdown(values)
+        decoded, positions = refs.decode_metadata(value)
+        if value.startswith(("[", "{")):
+            decoded = "".join(" " if char in "[]{}," and (not positions or positions[index][2] is None)
+                              else char for index, char in enumerate(decoded))
+        raw_lines = [0, *(match.end() for match in re.finditer("\n", value))]
+        for offset, target in url_positions(decoded):
+            raw = positions[offset][0] if positions else offset
+            number = start + bisect_right(raw_lines, raw) - 1
+            targets.setdefault(number, []).append(target)
     return targets
 
 
@@ -105,12 +108,12 @@ def fetch(url, delay):
     """Return (HTTP status or error text, body)."""
     time.sleep(delay)
     try:
-        request = urllib.request.Request(url, headers={"User-Agent": AGENT})
+        request = urllib.request.Request(url.replace(" ", "%20"), headers={"User-Agent": AGENT})
         with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
             return response.status, response.read()
     except urllib.error.HTTPError as error:
         return error.code, b""
-    except (OSError, ValueError) as error:
+    except (http.client.InvalidURL, OSError, ValueError) as error:
         return str(getattr(error, "reason", error)), b""
 
 

@@ -242,9 +242,9 @@ class HTMLLinks(HTMLParser):
             start, end = match.span()
             if offsets is not None:
                 start, end = offsets[start][0], offsets[end - 1][1]
-            line, _ = self.position_in(data, start, origin)
+            line, column = self.position_in(data, start, origin)
             if line in self.block_lines:
-                self.urls.append((line, match[0].rstrip(".,:;")))
+                self.urls.append((line, column, match[0].rstrip(".,:;")))
             blank_range(prose, start, end)
         for match in PROSE_PATH.finditer("".join(prose)):
             add_path(match.start(), match[0])
@@ -270,7 +270,7 @@ class HTMLLinks(HTMLParser):
             return
         if URI_SCHEME.match(target):
             if (line in self.block_lines or self.inline_urls) and target.lower().startswith(("http://", "https://")):
-                self.urls.append((line, target))
+                self.urls.append((line, column, target))
         elif bundle:
             self.links.append(Ref(line, column, target, "link", raw, html_tag=tag))
 
@@ -817,7 +817,7 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
         return refs
     by_position = {(ref.line, ref.start): ref for ref in refs}
     for _, first_line, values in metadata_values(text.split("\n")):
-        value, _ = metadata_markdown(values)
+        value = metadata_markdown(values)
         decoded, positions = decode_metadata(value)
         value_lines = value.split("\n")
         offsets = [0, *(match.end() for match in re.finditer("\n", value))]
@@ -1082,9 +1082,12 @@ def metadata_values(lines):
 def metadata_markdown(values):
     first = values[0].lstrip()
     block_scalar = bool(re.fullmatch(r"[|>][+\-0-9]*(?:[ \t]+#.*)?", first))
+    body = textwrap.dedent("\n".join(values[1:]))
     if block_scalar:
-        first = ""
-    return first + "\n" + textwrap.dedent("\n".join(values[1:])), block_scalar
+        return "\n" + body
+    value = first + "\n" + body
+    return YAML_FLOW.sub(lambda token: " " * len(token[0]) if token[0].lstrip().startswith("#")
+                         else token[0], value)
 
 
 YAML_ESCAPES = {

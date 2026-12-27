@@ -95,6 +95,18 @@ class PackageTest(unittest.TestCase):
         self.write(f"{PLUGIN}/references/companion.md", "[Unused](missing.md)\n")
         self.assertEqual(self.run_package(), (0, ""))
 
+    def test_pruned_mastg_test_does_not_ship_its_masvs_selector(self):
+        self.write(SKILL, "`${CLAUDE_PLUGIN_ROOT}/data/mastg/`\n")
+        self.write(f"{PLUGIN}/data/mastg/MASTG-TEST-0002.md", "[Control](../masvs/MASVS-A.md)\n")
+        self.write(f"{PLUGIN}/data/masvs/MASVS-A.md", "MASTG-TEST-0001\n[Companion](../../references/companion.md)\n")
+        self.write(f"{PLUGIN}/references/companion.md", "# Companion\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/data/mastg/MASTG-TEST-0001.md", files)
+        self.assertNotIn("demo/data/mastg/MASTG-TEST-0002.md", files)
+        self.assertNotIn("demo/data/masvs/MASVS-A.md", files)
+        self.assertNotIn("demo/references/companion.md", files)
+
     def test_data_manifest_reference_includes_the_dataset_chapters(self):
         self.write(SKILL, "[Manifest](../../data/guide/index.json)\n")
         self.write(f"{PLUGIN}/data/guide/index.json", '{"chapter": "chapter.md"}\n')
@@ -726,6 +738,18 @@ class PackageTest(unittest.TestCase):
                     files = self.read_zip("skills/demo.zip")
                     self.assertIn("demo/references/metadata-guide.md", files)
                     self.assertIn(r'href=\"references/metadata-guide.md#guide\"', files["demo/SKILL.md"])
+
+    def test_metadata_comments_do_not_supply_links(self):
+        self.write(SKILL, '---\nname: demo\ndescription: Review. # <a href="missing.md">Example</a>\n'
+                   'other: "Quoted # [Guide](../../references/quoted.md)" # [Missing](also-missing.md)\n'
+                   'block: |\n  # [Block guide](../../references/block.md)\n---\n')
+        for name in ("quoted", "block"):
+            self.write(f"{PLUGIN}/references/{name}.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/references/quoted.md", files)
+        self.assertIn("demo/references/block.md", files)
+        self.assertIn('# <a href="missing.md">Example</a>', files["demo/SKILL.md"])
 
     def test_metadata_html_attribute_rewrites_plugin_root_only_once(self):
         self.write(SKILL, '---\nname: demo\ndescription: |\n'

@@ -1,9 +1,11 @@
 """One passing and one failing fixture for every rule in rules.py."""
+import http.client
 import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import links  # noqa: E402
@@ -111,6 +113,11 @@ class RuleTest(unittest.TestCase):
         self.assertIn(url, urls)
         self.assertNotIn("https://owasp.org/guide?view", urls)
 
+    def test_advisory_encodes_spaces_and_recovers_from_an_invalid_url(self):
+        with mock.patch.object(links.urllib.request, "urlopen", side_effect=http.client.InvalidURL("invalid URL")) as open_url:
+            self.assertEqual(links.fetch("https://owasp.org/reading notes", 0), ("invalid URL", b""))
+        self.assertEqual(open_url.call_args.args[0].full_url, "https://owasp.org/reading%20notes")
+
     def test_advisory_preserves_parsed_html_url_punctuation(self):
         self.write(PLAY, '<div><a href="https://owasp.org/guide?label=one&#41;two&amp;view=full;">Guide</a></div>\n')
         urls, _, _ = links.cited(self.root)
@@ -124,6 +131,13 @@ class RuleTest(unittest.TestCase):
                 self.write(PLAY, f"---\n{metadata}\n---\n")
                 urls, _, _ = links.cited(self.root)
                 self.assertEqual(urls["https://owasp.org/guide?label=one)two"], f"{PLAY}:{number}")
+
+    def test_advisory_locates_urls_after_a_yaml_line_continuation(self):
+        first_line = 'description: "Read ' + chr(92)
+        last_line = r'  <a href=\"https://owasp.org/continued\">Guide</a>"'
+        self.write(PLAY, "\n".join(("---", first_line, last_line, "---", "")))
+        urls, _, _ = links.cited(self.root)
+        self.assertEqual(urls["https://owasp.org/continued"], f"{PLAY}:3")
 
     def test_advisory_collects_urls_from_top_level_yaml_flow_mapping(self):
         self.write(PLAY, '---\n{"name":"demo","docs.url":"See https://owasp.org/flow-metadata for guidance."}\n---\n')
