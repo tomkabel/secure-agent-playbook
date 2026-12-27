@@ -15,6 +15,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from bisect import bisect_right
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -48,17 +49,27 @@ def cited(root):
         contexts, prefixes = {}, {}
         blocks = list(refs.lines_outside_fences(text, heading_context=contexts, container_prefixes=prefixes))
         blocks = refs.mask_html_examples(text, blocks)
-        _, inline_blocks, source, _, _ = refs.inline_regions(blocks, len(text), contexts)
-        prose = "".join(refs.mask_spans(source, refs.inline_spans(source, inline_blocks))).split("\n")
-        html_urls = {}
-        for number, target in refs.scan_html(blocks, container_prefixes=prefixes).urls:
-            html_urls.setdefault(number, []).append(target)
+        offsets, inline_blocks, source, _, definitions = refs.inline_regions(blocks, len(text), contexts)
+        source = "".join(refs.mask_spans(source, refs.inline_spans(source, inline_blocks)))
+        markdown_targets = []
+        masked = refs.mask_link_markup(source, inline_blocks, markdown_targets)
+        inline_html = "".join(masked)
+        html = refs.scan_html(blocks, inline_html, definitions, container_prefixes=prefixes, inline_urls=True)
+        for token in refs.HEADING_INLINE.finditer(inline_html):
+            if token[0].startswith("<"):
+                refs.blank_range(masked, token.start(), token.end())
+        prose = "".join(masked).split("\n")
+        targets_by_line = {}
+        for offset, target in markdown_targets:
+            number = bisect_right(offsets, offset)
+            targets_by_line.setdefault(number, []).append(target)
+        for number, target in html.urls:
+            targets_by_line.setdefault(number, []).extend(URL.findall(target))
         for number, line, block in blocks:
             place = f"{path.relative_to(root).as_posix()}:{number}"
+            targets = targets_by_line.get(number, [])
             if block is None:
-                targets = URL.findall(prose[number - 1])
-            else:
-                targets = (url for target in html_urls.get(number, ()) for url in URL.findall(target))
+                targets.extend(URL.findall(prose[number - 1]))
             for url in targets:
                 url = url.rstrip(".,:;")
                 if PUBLIC.match(url) and not SKIP.search(url):

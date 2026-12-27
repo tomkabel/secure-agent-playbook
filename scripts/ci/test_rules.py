@@ -104,6 +104,14 @@ class RuleTest(unittest.TestCase):
         self.assertIn("https://owasp.org/large.png", urls)
         self.assertNotIn("https://owasp.org/example-path", urls)
 
+    def test_advisory_parses_inline_html_targets_without_tooltip_examples(self):
+        self.write(PLAY, 'See <span title="Example `https://owasp.org/tooltip`">tip</span> and '
+                   '<a href="https://owasp.org/actual">the guide</a>.\n\n<https://owasp.org/autolink>\n')
+        urls, _, _ = links.cited(self.root)
+        self.assertIn("https://owasp.org/actual", urls)
+        self.assertIn("https://owasp.org/autolink", urls)
+        self.assertNotIn("https://owasp.org/tooltip", urls)
+
     def test_advisory_skips_multiline_code_spans_in_paragraphs(self):
         self.write(PLAY, "Example follows\n    ```\n"
                    "    https://owasp.org/literal-inline\n    ```\n\nhttps://owasp.org/visible\n")

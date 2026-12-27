@@ -46,7 +46,7 @@ HTML_BLOCK = re.compile(
     r"ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|"
     r"title|tr|track|ul)(?=[\s>]|/>|$)", re.I,
 )
-HTML_INLINE = r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"']|"[^"]*"|'[^']*')*>"""
+HTML_INLINE = r"""<!--[\s\S]*?-->|</?[A-Za-z][A-Za-z0-9:-]*(?=[\s>]|/>)(?:[^<>"']|"[^"]*"|'[^']*')*>"""
 HTML_DESTINATIONS = {"a": ("href",), "area": ("href",), "audio": ("src",), "blockquote": ("cite",), "button": ("formaction",),
                      "del": ("cite",), "embed": ("src",), "form": ("action",), "iframe": ("src",), "img": ("src", "srcset"), "input": ("formaction", "src"),
                      "ins": ("cite",), "link": ("href",), "object": ("data",), "q": ("cite",), "source": ("src", "srcset"),
@@ -64,7 +64,7 @@ LINK_DEFINITION = re.compile(
 REFERENCE_TITLE_LINE = re.compile(rf"[ \t]*{REFERENCE_TITLE}[ \t]*$")
 INLINE_FRAGMENT = re.compile(r"(?<=\.md)#", re.I)
 HTML_TOKEN = re.compile(HTML_INLINE)
-HEADING_INLINE = re.compile(SPAN.pattern + "|" + HTML_INLINE)
+HEADING_INLINE = re.compile(SPAN.pattern + "|" + ESCAPED_TAG.pattern + "|" + HTML_INLINE)
 BRACKETS = re.compile(HTML_INLINE + r"|\\[^\n]|[\[\]]|\n[ \t]*\n")
 LINE_SPAN = re.compile(r"(`+)(.+?)\1")
 LINK_DESTINATION = re.compile(
@@ -73,7 +73,7 @@ LINK_DESTINATION = re.compile(
     r"""(?:"(?:\\.|[^"\\\n]|\n(?![ \t]*\n))*"|'(?:\\.|[^'\\\n]|\n(?![ \t]*\n))*'"""
     r"""|\((?:\\.|[^)\\\n]|\n(?![ \t]*\n))*\)))?[ \t]*\)"""
 )
-INLINE_TOKEN = re.compile(SPAN.pattern + "|" + HTML_INLINE + "|" + LINK_DESTINATION.pattern)
+INLINE_TOKEN = re.compile(HEADING_INLINE.pattern + "|" + LINK_DESTINATION.pattern)
 URI_SCHEME = re.compile(r"[a-z][a-z0-9+.-]*:", re.I)
 FOLDERS = r"(?:plays|templates|data|references)"
 END = r"[^\s\"'`)\],;|]*"
@@ -167,8 +167,9 @@ def responsive_image_urls(raw):
 class HTMLLinks(HTMLParser):
     CDATA_CONTENT_ELEMENTS = HTMLParser.CDATA_CONTENT_ELEMENTS + ("iframe", "textarea", "title")
 
-    def __init__(self, block_lines):
+    def __init__(self, block_lines, *, inline_urls=False):
         super().__init__(convert_charrefs=False)
+        self.inline_urls = inline_urls
         self.block_lines = block_lines
         self.container_prefixes = {}
         self.links = []
@@ -257,7 +258,7 @@ class HTMLLinks(HTMLParser):
         if not target or target.startswith("//"):
             return
         if URI_SCHEME.match(target):
-            if line in self.block_lines:
+            if line in self.block_lines or self.inline_urls:
                 self.urls.append((line, target))
         elif bundle:
             self.links.append(Ref(line, column, target, "link", raw, html_tag=tag))
@@ -300,9 +301,9 @@ class HTMLLinks(HTMLParser):
                 break
 
 
-def scan_html(lines, inline_source=None, excluded=(), *, container_prefixes=None):
+def scan_html(lines, inline_source=None, excluded=(), *, container_prefixes=None, inline_urls=False):
     block_lines = {number for number, _, block in lines if block == "html" and number not in excluded}
-    html = HTMLLinks(block_lines)
+    html = HTMLLinks(block_lines, inline_urls=inline_urls)
     html.container_prefixes = container_prefixes or {}
     source = []
     inline_lines = inline_source.split("\n") if inline_source is not None else None
@@ -841,7 +842,7 @@ def walk_files(folder):
 
 def slug(heading):
     """GitHub's anchor for a heading."""
-    text = HEADING_INLINE.sub(lambda token: token[0] if token[1] is not None else "", heading)
+    text = HEADING_INLINE.sub(lambda token: "" if token[0].startswith("<") else token[0], heading)
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text).strip().lower()
     return re.sub(r"[^\w\- ]", "", text).replace(" ", "-")
 
@@ -978,6 +979,17 @@ def description_lines(lines):
     return {}
 
 
+def mask_link_markup(source, blocks, destinations=None):
+    masked = list(source)
+    for start, end in blocks:
+        for label_start, match in markdown_links(source, start, end):
+            if destinations is not None:
+                destinations.append((match.start(1), match[1]))
+            first = label_start if image_link(source, label_start) else match.start()
+            blank_range(masked, first, match.end())
+    return masked
+
+
 def anchors(text, headings=None):
     text = text.replace("\r\n", "\n")
     contexts, prefixes = {}, {}
@@ -985,11 +997,7 @@ def anchors(text, headings=None):
     lines = mask_html_examples(text, lines)
     _, blocks, source, table_lines, definitions = inline_regions(lines, len(text), contexts)
     source = "".join(mask_spans(source, inline_spans(source, blocks)))
-    masked = list(source)
-    for start, end in blocks:
-        for label_start, match in markdown_links(source, start, end):
-            first = label_start if image_link(source, label_start) else match.start()
-            blank_range(masked, first, match.end())
+    masked = mask_link_markup(source, blocks)
     seen, used = {}, set()
     result = scan_html(lines, "".join(masked), definitions, container_prefixes=prefixes).ids
     paragraph = []

@@ -902,6 +902,10 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/list-quote.md", self.read_zip("skills/demo.zip"))
 
+    def test_heading_slug_keeps_escaped_angles_and_autolinks(self):
+        self.assertTrue(package.refs.has_anchor(r"# Enter \<name>", "enter-name"))
+        self.assertTrue(package.refs.has_anchor("# See <https://owasp.org>", "see-httpsowasporg"))
+
     def test_heading_slug_keeps_angle_brackets_inside_code(self):
         self.assertTrue(package.refs.has_anchor("# Choose `V<section>.md`\n", "choose-vsectionmd"))
 
