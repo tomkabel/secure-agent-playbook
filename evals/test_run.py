@@ -496,12 +496,25 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(report["trigger"]["follow_up_incomplete"], 1)
 
     def test_invalid_assistant_envelope_does_not_complete_the_trigger_window(self):
-        invalid = json.dumps({"type": "assistant", "message": None})
+        invalid = json.dumps({"type": "assistant", "message": {"id": "malformed", "content": None}})
         terminal = final("", subtype="error_max_budget_usd", cost=.01, error=True)
         code, report, _, _ = self.run_fake([invalid, assistant("a"), assistant("b"), terminal],
                                           "trigger", "--limit", "1")
         self.assertEqual(code, 0)
         self.assertEqual(report["trigger"]["missing"], 1)
+
+    def test_follow_read_must_be_requested_in_a_later_turn(self):
+        read_play = use("r", "Read", file_path=PLAY)
+        call_skill = use("s", "Skill", skill="code-security-skills:sca-audit")
+        terminal = final("", subtype="error_max_budget_usd", cost=.01, error=True)
+        for blocks in ((read_play, call_skill), (call_skill, read_play)):
+            with self.subTest(blocks=blocks):
+                code, report, _, _ = self.run_fake([assistant("a", *blocks), tool_result("r"), terminal],
+                                                   "trigger", "--follow", "--limit", "1")
+                self.assertEqual(code, 0)
+                self.assertEqual(report["trigger"]["trials"], 1)
+                self.assertEqual(report["trigger"]["play_opened"], [0, 1])
+                self.assertEqual(report["trigger"]["follow_up_incomplete"], 1)
 
     def test_malformed_result_subtype_retains_the_charge(self):
         code, report, _, _ = self.run_fake([final("", subtype=[], cost=.05, error=True)], "detection", "--limit", "1")
@@ -514,7 +527,7 @@ class CommandLineTest(unittest.TestCase):
                                              "--workers", "3")
         self.assertEqual(code, 0)
         self.assertEqual(report["detection"]["trials"], 2)
-        self.assertIn("2 of 48 trials ran; the budget of USD 1.3 ran out", out)
+        self.assertIn("2 of 48 trials scored; the budget of USD 1.3 ran out", out)
 
     def test_an_api_error_is_the_runners_error(self):
         terminal = json.dumps({"type": "result", "errors": ["Invalid API key"], "is_error": True})

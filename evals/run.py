@@ -156,10 +156,12 @@ class Transcript:
             if not isinstance(ident, str) or not ident:
                 return
             self.usage[ident] = {**self.usage.get(ident, {}), **usage_counters(message.get("usage"))}
+            content = message.get("content")
+            if not isinstance(content, list):
+                return
             turn = list(self.usage).index(ident) + 1
             self.completed_turns.add(turn)
-            content = message.get("content")
-            for block in content if isinstance(content, list) else []:
+            for block in content:
                 if isinstance(block, dict) and block.get("type") == "tool_use":
                     tool_id = block.get("id")
                     if not isinstance(tool_id, str) or not tool_id:
@@ -182,13 +184,15 @@ class Transcript:
     def opened(self, plugins, after_skill=None):
         """Return successful plugin reads, optionally after the scored skill call."""
         found = []
+        after_turn = 0
         for tool in self.tools:
             if after_skill is not None:
                 if (tool["name"] == "Skill" and tool["turn"] <= TRIGGER_WINDOW
                         and str(tool["input"].get("skill", "")).split(":")[-1] == after_skill):
+                    after_turn = tool["turn"]
                     after_skill = None
                 continue
-            if tool["name"] != "Read" or tool["id"] not in self.ok:
+            if tool["turn"] <= after_turn or tool["name"] != "Read" or tool["id"] not in self.ok:
                 continue
             path = str(tool["input"].get("file_path", ""))
             for plugin in plugins:
@@ -444,7 +448,9 @@ def run_kind(kind, args, plugins, auth, out, budget):
     capped = {key for key, row in previous.items() if row.get("missing") and row.get("stop") in LIMIT_STOPS}
     wanted = trials(kind, args)
     queue = [t for t in wanted if t["key"] not in done and t["key"] not in capped]
-    state = {"spent": total_cost(out), "reserved": 0.0, "ran": 0, "missing": 0, "abort": "", "budget": False}
+    wanted_keys = {trial["key"] for trial in wanted}
+    state = {"spent": total_cost(out), "reserved": 0.0, "scored": 0,
+             "capped": len(capped & wanted_keys), "missing": 0, "abort": "", "budget": False}
     condition = threading.Condition()
 
     def work(trial):
@@ -469,7 +475,8 @@ def run_kind(kind, args, plugins, auth, out, budget):
                 state["reserved"] -= cap
                 if row:
                     state["spent"] += row["cost"]
-                    state["ran"] += not row["missing"]
+                    state["scored"] += not row["missing"]
+                    state["capped"] += row["missing"] and row["stop"] in LIMIT_STOPS
                     execution_failed = row["missing"] and row["stop"] not in LIMIT_STOPS
                     state["missing"] = state["missing"] + 1 if execution_failed else 0
                     if row["fatal"] or state["missing"] >= 5:
@@ -482,7 +489,9 @@ def run_kind(kind, args, plugins, auth, out, budget):
 
     with concurrent.futures.ThreadPoolExecutor(args.workers) as pool:
         list(pool.map(work, queue))
-    note = f"{kind}: {len(done) + state['ran']} of {len(wanted)} trials ran"
+    note = f"{kind}: {len(done & wanted_keys) + state['scored']} of {len(wanted)} trials scored"
+    if state["capped"]:
+        note += f"; {state['capped']} reached a per-trial limit without a score"
     if state["budget"]:
         note += f"; the budget of USD {budget:g} ran out"
     print(note, file=sys.stderr)
@@ -777,7 +786,7 @@ def markdown(report, baseline=None):
         base = (baseline or {}).get(kind)
         meta = report["meta"][kind]
         lines += [f"### {kind.capitalize()}", "",
-                  f"{meta['model']}, k={meta['k']}, {section['trials']} of {section['planned']} trials ran"
+                  f"{meta['model']}, k={meta['k']}, {section['trials']} of {section['planned']} trials scored"
                   + (", follow" if meta.get("follow") else "") + ".", ""]
         lines += table(["Metric", "This run"] + (["Baseline"] if base else []),
                        [[n, show(section.get(n))] + ([show(base.get(n))] if base else []) for n in names])
