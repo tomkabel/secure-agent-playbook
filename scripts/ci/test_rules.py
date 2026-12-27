@@ -118,6 +118,12 @@ class RuleTest(unittest.TestCase):
             self.assertEqual(links.fetch("https://owasp.org/reading notes", 0), ("invalid URL", b""))
         self.assertEqual(open_url.call_args.args[0].full_url, "https://owasp.org/reading%20notes")
 
+    def test_advisory_applies_the_same_prose_url_boundary_inside_html(self):
+        self.write(PLAY, "<div>See [https://owasp.org/guide]</div>\n")
+        urls, _, _ = links.cited(self.root)
+        self.assertIn("https://owasp.org/guide", urls)
+        self.assertNotIn("https://owasp.org/guide]", urls)
+
     def test_advisory_preserves_parsed_html_url_punctuation(self):
         self.write(PLAY, '<div><a href="https://owasp.org/guide?label=one&#41;two&amp;view=full;">Guide</a></div>\n')
         urls, _, _ = links.cited(self.root)

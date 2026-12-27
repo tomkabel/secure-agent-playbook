@@ -18,6 +18,7 @@ import shutil
 import sys
 import zipfile
 from bisect import bisect_right
+from hashlib import sha256
 from html import escape
 from pathlib import Path
 from urllib.parse import quote, unquote
@@ -85,7 +86,7 @@ def data_path_is_implicit(ref):
 def collect(plugin, skill, *, masvs_selectors=()):
     """Return {path in zip: source file} for everything the skill reaches."""
     staged, datasets, expanded = {}, {}, {}
-    direct = set()
+    direct, provisional_docs, provisional_datasets = set(), set(), set()
     queue, enqueued, deferred = [], set(), []
 
     def stage(source, *, discover=True, provisional=False):
@@ -98,6 +99,8 @@ def collect(plugin, skill, *, masvs_selectors=()):
                 raise
             deferred.append(error)
             return
+        if provisional:
+            provisional_docs.add(source)
         if discover:
             enqueue(source)
 
@@ -111,32 +114,39 @@ def collect(plugin, skill, *, masvs_selectors=()):
         stage(path)
 
     index = 0
+    selectors = masvs_selectors
+    scanned_unselected_mastg = False
     while True:
         batch_end = len(queue)
         while index < batch_end:
             doc = queue[index]
             index += 1
             bundled_data = doc.is_relative_to(plugin / "data")
-            provisional = not masvs_selectors and doc.is_relative_to(plugin / "data" / "mastg")
+            unselected = not selectors and doc.is_relative_to(plugin / "data" / "mastg")
+            scanned_unselected_mastg |= unselected
+            provisional = unselected or doc in provisional_docs
             for ref in refs.find_refs(doc.read_text(encoding="utf-8"), doc=doc, plugin=plugin):
                 if ref.target.startswith("#") or (bundled_data and data_path_is_implicit(ref)):
                     continue
                 target = refs.resolve(doc, plugin, ref)
                 if target == doc:
                     continue
-                where = f"{doc}:{ref.line}: {ref.target}"
-                if not target.is_relative_to(plugin) or not refs.inside(target, plugin):
+                outside = not target.is_relative_to(plugin) or not refs.inside(target, plugin)
+                if outside or not target.exists():
                     if bundled_data:
                         continue  # Vendored cross-repository links are handled during rewrite.
-                    raise PackagingError(f"{where} is outside {plugin}")
-                if not target.exists():
-                    if bundled_data:
-                        continue
-                    raise PackagingError(f"{where} is not in {plugin}")
+                    problem = "outside" if outside else "not in"
+                    error = PackagingError(f"{doc}:{ref.line}: {ref.target} is {problem} {plugin}")
+                    if not provisional:
+                        raise error
+                    deferred.append(error)
+                    continue
                 parts = target.relative_to(plugin).parts
                 if parts[:1] == ("data",):
                     if len(parts) > 1:
                         datasets[parts[1]] = target.is_dir() or datasets.get(parts[1], False)
+                        if provisional:
+                            provisional_datasets.add(parts[1])
                     if target.is_file():
                         direct.add(target)
                         stage(target, discover=False, provisional=provisional)
@@ -147,26 +157,28 @@ def collect(plugin, skill, *, masvs_selectors=()):
                         stage(path, provisional=provisional)
         for name in sorted(datasets.keys() - expanded.keys()):
             folder = plugin / "data" / name
+            provisional = name in provisional_datasets
             if folder.is_file():
-                stage(folder, discover=False)
+                stage(folder, discover=False, provisional=provisional)
                 expanded[name] = True
                 continue
             found = [p for p in shipped_files(folder) if p.suffix == ".md" and p.name != "README.md"]
             expanded[name] = bool(found)
             for path in found:
-                stage(path, discover=False)
-        selected = prune_mastg(staged, direct, masvs_selectors)
-        if not masvs_selectors and any(staged[name] in enqueued for name in staged.keys() - selected.keys()):
-            # Keep the selection inputs separate from the second reachability walk.
+                stage(path, discover=False, provisional=provisional)
+        if not selectors:
             selectors = tuple(path for name, path in staged.items()
                               if name.startswith("data/masvs/") and path.suffix == ".md")
-            return collect(plugin, skill, masvs_selectors=selectors)
-        for name, required in datasets.items():
-            if required and not expanded[name]:
-                raise PackagingError(f"{skill.name}: data/{name} holds no files")
+            if selectors and scanned_unselected_mastg:
+                # Keep the selection inputs separate from the second reachability walk.
+                return collect(plugin, skill, masvs_selectors=selectors)
+        selected = prune_mastg(staged, direct, selectors)
         for path in selected.values():
             enqueue(path)
         if index == len(queue):
+            for name, required in datasets.items():
+                if required and not expanded[name]:
+                    raise PackagingError(f"{skill.name}: data/{name} holds no files")
             if deferred:
                 raise deferred[0]
             return selected
@@ -363,9 +375,10 @@ def archive_refs(text, paths, **kwargs):
     return [found[key] for key in sorted(found)]
 
 
-def inline_path_comment(paths):
+def inline_path_comment(content, paths):
     records = [(ref.line, ref.start, ref.target, ref.source_target) for ref in paths]
-    comment = INLINE_COMMENT + json.dumps(records, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    payload = [sha256(content).hexdigest(), records]
+    comment = INLINE_COMMENT + json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     if len(comment) > 65535:
         raise PackagingError("too many rebased inline paths for a ZIP member comment")
     return comment
@@ -378,7 +391,9 @@ def read_inline_paths(name, content, comment):
     offsets = [0, *(match.end() for match in re.finditer("\n", text))]
     paths = []
     try:
-        records = json.loads(comment[len(INLINE_COMMENT):])
+        fingerprint, records = json.loads(comment[len(INLINE_COMMENT):])
+        if fingerprint != sha256(content).hexdigest():
+            raise PackagingError(f"{name}: stale rebased inline paths in ZIP metadata")
         if not isinstance(records, list):
             raise ValueError
         for line, column, target, spelling in records:
@@ -498,7 +513,7 @@ def build_skill(root, plugin, skill, out):
         raise PackagingError(
             f"{skill.name} stages {len(entries)} files, over the {LIMIT}-file upload limit"
         )
-    comments = {f"{skill.name}/{name}": inline_path_comment(paths) for name, paths in rebased.items()}
+    comments = {f"{skill.name}/{name}": inline_path_comment(entries[name], paths) for name, paths in rebased.items()}
     write_zip(out / f"{skill.name}.zip", {f"{skill.name}/{n}": c for n, c in entries.items()}, comments=comments)
     return len(entries)
 

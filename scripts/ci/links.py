@@ -28,7 +28,6 @@ CRE_API = "https://www.opencre.org/rest/v1/id/"
 CWE_API = "https://cwe-api.mitre.org/api/v1/cwe/"
 CRE_ID = re.compile(r"(?:opencre\.org/cre/|OpenCRE:? )(\d{3}-\d{3})\b")
 CWE_ID = re.compile(r"\bCWE-(\d+)\b(?:\s*(?:—|–|:)\s*([A-Z][^|;\n\[]+))?")
-URL = re.compile(r"https?://[^\s<>\"'`)\]|]+")
 # Only public host names are requested, never addresses or example hosts.
 PUBLIC = re.compile(r"https?://[A-Za-z0-9.-]+\.[A-Za-z]{2,}(:\d+)?([/?#]|$)")
 SKIP = re.compile(r"example\.(com|org|net)|\.(example|internal|local|test|invalid)\b|"
@@ -58,7 +57,7 @@ def url_positions(text):
     targets = list(markdown_targets)
     for number, _, block in blocks:
         if block is None:
-            for match in URL.finditer(prose[number - 1]):
+            for match in refs.BARE_HTTP_URL.finditer(prose[number - 1]):
                 targets.append((offsets[number - 1] + match.start(), match[0].rstrip(".,:;")))
     html = refs.scan_html(blocks, inline_html, definitions, container_prefixes=prefixes, inline_urls=True)
     targets.extend((offsets[number - 1] + column, target) for number, column, target in html.urls)

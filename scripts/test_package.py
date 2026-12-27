@@ -96,6 +96,27 @@ class PackageTest(unittest.TestCase):
         self.write(f"{PLUGIN}/references/companion.md", "[Unused](missing.md)\n")
         self.assertEqual(self.run_package(), (0, ""))
 
+    def test_mastg_pruning_deprioritizes_errors_in_provisional_companions(self):
+        self.write(SKILL, "`${CLAUDE_PLUGIN_ROOT}/data/mastg/`\n")
+        for test, companion in (("0001", "selector"), ("0002", "unused")):
+            self.write(f"{PLUGIN}/data/mastg/MASTG-TEST-{test}.md",
+                       f"[Companion](../../references/{companion}.md)\n")
+        self.write(f"{PLUGIN}/references/selector.md", "[Control](../data/masvs/MASVS-A.md)\n")
+        self.write(f"{PLUGIN}/references/unused.md", "[Broken](not-present.md)\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/references/selector.md", files)
+        self.assertNotIn("demo/references/unused.md", files)
+        self.write(SKILL, "[Test](../../data/mastg/MASTG-TEST-0002.md)\n")
+        self.assert_fails("not-present.md is not in")
+        self.write(SKILL, "`${CLAUDE_PLUGIN_ROOT}/data/mastg/`\n")
+        self.write(f"{PLUGIN}/data/mastg/MASTG-TEST-0002.md", "[Other](MASTG-TEST-0003.md)\n")
+        self.write(f"{PLUGIN}/data/mastg/MASTG-TEST-0003.md", "[Other](MASTG-TEST-0002.md)\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        entries = self.read_zip("skills/demo.zip")
+        self.assertNotIn("demo/data/mastg/MASTG-TEST-0002.md", entries)
+        self.assertNotIn("demo/data/mastg/MASTG-TEST-0003.md", entries)
+
     def test_provisional_mastg_test_cannot_block_build_through_another_skill(self):
         self.write(SKILL, "`${CLAUDE_PLUGIN_ROOT}/data/mastg/`\n")
         self.write(f"{PLUGIN}/data/mastg/MASTG-TEST-0001.md", "[Control](../masvs/MASVS-A.md)\n")
@@ -1127,6 +1148,22 @@ class PackageTest(unittest.TestCase):
         errors = load_zip.skill_errors(modified, "demo")
         self.assertEqual(len(errors), 1)
         self.assertIn("guides/guide.md#setup (no heading)", errors[0])
+
+    def test_archive_checker_rejects_stale_inline_path_metadata(self):
+        self.write(SKILL, "Guide: `${CLAUDE_PLUGIN_ROOT}/skills/demo/guides/guide.md#setup`.\n")
+        self.write(f"{PLUGIN}/skills/demo/guides/guide.md", "# Setup\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        archive_path = self.root / "dist/skills/demo.zip"
+        modified = self.root / "modified.zip"
+        with zipfile.ZipFile(archive_path) as original, zipfile.ZipFile(modified, "w") as archive:
+            for item in original.infolist():
+                content = original.read(item)
+                if item.filename == "demo/SKILL.md":
+                    content = content.replace(b"#setup", b"#setup-old")
+                archive.writestr(item, content)
+        errors = load_zip.skill_errors(modified, "demo")
+        self.assertEqual(len(errors), 1)
+        self.assertIn("stale rebased inline paths", errors[0])
 
     def test_rebased_filename_only_fragment_is_validated(self):
         self.write(SKILL, "`${CLAUDE_PLUGIN_ROOT}/skills/demo/SKILL.md#missing`\n")

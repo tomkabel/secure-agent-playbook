@@ -38,6 +38,7 @@ SPAN = re.compile(r"(?<![\\`])(?:\\\\)*(?:\\`)?(`+)(?!`)((?:[^\n]|\n(?![ \t]*\n)
 EXTERNAL_URL = re.compile(
     r"""<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]+>|\b(?:https?|ftp)://[^<>\s`|)"']+""", re.I,
 )
+BARE_HTTP_URL = re.compile(r"""https?://[^\s<>"'`)\]|]+""")
 ESCAPED_TAG = re.compile(r"(?<!\\)(?:\\\\)*\\<")
 HTML_RAW = re.compile(r"^[ \t]{0,3}(?:<!--|<(pre|script|style|textarea)(?=[ \t>]|$))", re.I)
 HTML_BLOCK = re.compile(
@@ -242,13 +243,15 @@ class HTMLLinks(HTMLParser):
             for match in SPAN_PATH.finditer(code):
                 add_path(span.start(2) + match.start(), match[0])
         prose = mask_spans(decoded, spans)
-        for match in EXTERNAL_URL.finditer("".join(prose)):
-            start, end = match.span()
+        visible = "".join(prose)
+        for match in BARE_HTTP_URL.finditer(visible):
+            start = match.start()
             physical_start = offsets[start][0] if offsets is not None else start
             line, column = self.position_in(data, physical_start, origin)
             if line in self.block_lines:
                 self.urls.append((line, column, match[0].rstrip(".,:;")))
-            blank_range(prose, start, end)
+        for match in EXTERNAL_URL.finditer(visible):
+            blank_range(prose, *match.span())
         for match in PROSE_PATH.finditer("".join(prose)):
             add_path(match.start(), match[0])
 
