@@ -98,6 +98,8 @@ class Ref(NamedTuple):
     raw_target: Optional[str] = None  # original HTML attribute value
     repeated_label: bool = False
     html_tag: Optional[str] = None
+    source_target: Optional[str] = None  # physical YAML spelling of the target
+    yaml_quote: Optional[str] = None
 
     def path_component(self, target):
         return target.partition("?")[0] if self.raw_target is not None else target
@@ -235,7 +237,7 @@ class HTMLLinks(HTMLParser):
                 start, end = offsets[start][0], offsets[end - 1][1]
             line, _ = self.position_in(data, start, origin)
             if line in self.block_lines:
-                self.urls.append((line, match[0]))
+                self.urls.append((line, match[0].rstrip(".,:;")))
             blank_range(prose, start, end)
         for match in PROSE_PATH.finditer("".join(prose)):
             add_path(match.start(), match[0])
@@ -736,7 +738,7 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
         start = offsets[index]
         masked_line = "".join(masked[start : start + len(line)])
         line_scan = LINE_SPAN.sub(lambda span: " " * len(span[0]), masked_line)
-        for match in LINK_DESTINATION.finditer(line_scan):
+        for _, match in markdown_links(line_scan, 0, len(line_scan)):
             target = match[1].rstrip(".:")
             if target and not URI_SCHEME.match(match[1]):
                 links.setdefault(index, {}).setdefault(match.start(1), Ref(number, match.start(1), target, "link"))
@@ -807,19 +809,24 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
     by_position = {(ref.line, ref.start): ref for ref in refs}
     for _, first_line, values in metadata_values(text.split("\n")):
         value, _ = metadata_markdown(values)
+        decoded, positions = decode_metadata(value)
         value_lines = value.split("\n")
-        for ref in find_refs(value, doc=doc, plugin=plugin, archive_has_path=archive_has_path, inside_metadata=True):
-            index = ref.line - 1
-            if index >= len(values):
-                continue
-            number = first_line + index
-            column = ref.start + len(values[index]) - len(value_lines[index])
-            original = ref.raw_target
-            if original is not None and "\n" in original:
-                last = index + original.count("\n")
-                end = len(original.rsplit("\n", 1)[1]) + len(values[last]) - len(value_lines[last])
-                original = "\n".join([values[index][column:], *values[index + 1:last], values[last][:end]])
-            by_position[number, column] = ref._replace(line=number, start=column, raw_target=original)
+        offsets = [0, *(match.end() for match in re.finditer("\n", value))]
+        decoded_offsets = [0, *(match.end() for match in re.finditer("\n", decoded))]
+        for ref in find_refs(decoded, doc=doc, plugin=plugin, archive_has_path=archive_has_path, inside_metadata=True):
+            start = decoded_offsets[ref.line - 1] + ref.start
+            end = start + len(ref.raw_target if ref.raw_target is not None else ref.target)
+            quote = None
+            if positions:
+                start, end, quote = positions[start][0], positions[end - 1][1], positions[start][2]
+            index = bisect_right(offsets, start) - 1
+            last = bisect_right(offsets, end) - 1
+            column = start - offsets[index] + len(values[index]) - len(value_lines[index])
+            end_column = end - offsets[last] + len(values[last]) - len(value_lines[last])
+            original = (values[index][column:end_column] if index == last else
+                        "\n".join([values[index][column:], *values[index + 1:last], values[last][:end_column]]))
+            by_position[first_line + index, column] = ref._replace(
+                line=first_line + index, start=column, source_target=original, yaml_quote=quote)
     return [by_position[position] for position in sorted(by_position)]
 
 
@@ -1069,6 +1076,67 @@ def metadata_markdown(values):
     if block_scalar:
         first = ""
     return first + "\n" + textwrap.dedent("\n".join(values[1:])), block_scalar
+
+
+YAML_ESCAPES = {
+    "0": "\0", "a": "\a", "b": "\b", "t": "\t", "n": "\n", "v": "\v", "f": "\f", "r": "\r",
+    "e": "\x1b", " ": " ", '"': '"', "\\": "\\", "/": "/", "N": "\x85", "_": "\xa0", "L": "\u2028", "P": "\u2029",
+}
+YAML_ESCAPE = re.compile(r"""\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|\n[ \t]*|[\s\S])""")
+
+
+def decode_metadata(value):
+    if value.startswith(('"', "'")):
+        match = YAML_QUOTED.match(value)
+        scalars = [match] if match else []
+    elif value.startswith(("[", "{")):
+        scalars = [token for token in YAML_FLOW.finditer(value) if token[0].startswith(('"', "'"))]
+    else:
+        scalars = []
+    if not scalars:
+        return value, []
+    parts, positions = [], []
+    cursor = 0
+
+    def copy(start, end, quote=None):
+        parts.append(value[start:end])
+        positions.extend((index, index + 1, quote) for index in range(start, end))
+
+    for scalar in scalars:
+        start, end = scalar.span()
+        quote = value[start]
+        copy(cursor, start)
+        parts.append(" ")
+        positions.append((start, start + 1, None))
+        cursor = start + 1
+        escapes = YAML_ESCAPE if quote == '"' else re.compile("''")
+        for escape in escapes.finditer(value, cursor, end - 1):
+            copy(cursor, escape.start(), quote)
+            code = escape[0][1:]
+            if quote == "'":
+                decoded = "'"
+            elif code.startswith("\n"):
+                decoded = ""
+            elif len(code) > 1:
+                number = int(code[1:], 16)
+                decoded = chr(number) if number <= 0x10FFFF else escape[0]
+            else:
+                decoded = YAML_ESCAPES.get(code, escape[0])
+            parts.append(decoded)
+            positions.extend((escape.start(), escape.end(), quote) for _ in decoded)
+            cursor = escape.end()
+        copy(cursor, end - 1, quote)
+        parts.append(" ")
+        positions.append((end - 1, end, None))
+        cursor = end
+    copy(cursor, len(value))
+    decoded = "".join(parts)
+    if "\r\n" in decoded:
+        for match in reversed(list(re.finditer("\r\n", decoded))):
+            start, end = match.span()
+            positions[start:end] = [(positions[start][0], positions[start + 1][1], positions[start][2])]
+        decoded = decoded.replace("\r\n", "\n")
+    return decoded, positions
 
 
 def mask_link_markup(source, blocks, destinations=None):

@@ -111,6 +111,20 @@ class RuleTest(unittest.TestCase):
         self.assertIn(url, urls)
         self.assertNotIn("https://owasp.org/guide?view", urls)
 
+    def test_advisory_preserves_parsed_html_url_punctuation(self):
+        self.write(PLAY, '<div><a href="https://owasp.org/guide?label=one&#41;two&amp;view=full;">Guide</a></div>\n')
+        urls, _, _ = links.cited(self.root)
+        self.assertIn("https://owasp.org/guide?label=one)two&view=full;", urls)
+        self.assertNotIn("https://owasp.org/guide?label=one", urls)
+
+    def test_advisory_decodes_quoted_metadata_urls_at_the_physical_line(self):
+        scalar = r'"See\n<a href=\"https://owasp.org/guide?label=one&#41;two\">Guide</a>."'
+        for number, metadata in ((3, f"name: demo\ndescription: {scalar}"), (2, f"{{name: demo, description: {scalar}}}")):
+            with self.subTest(metadata=metadata):
+                self.write(PLAY, f"---\n{metadata}\n---\n")
+                urls, _, _ = links.cited(self.root)
+                self.assertEqual(urls["https://owasp.org/guide?label=one)two"], f"{PLAY}:{number}")
+
     def test_advisory_collects_urls_from_top_level_yaml_flow_mapping(self):
         self.write(PLAY, '---\n{"name":"demo","docs.url":"See https://owasp.org/flow-metadata for guidance."}\n---\n')
         urls, _, _ = links.cited(self.root)

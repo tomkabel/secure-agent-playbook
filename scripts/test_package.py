@@ -701,6 +701,22 @@ class PackageTest(unittest.TestCase):
                     self.assertIn("demo/references/metadata-guide.md", files)
                     self.assertIn("[Guide](references/metadata-guide.md)", files["demo/SKILL.md"])
 
+    def test_quoted_metadata_rewrites_escaped_html_targets(self):
+        self.write(f"{PLUGIN}/references/metadata-guide.md", "# Guide\n")
+        scalar = r'"See <a href=\"../../references/metadata-\u0067uide.md#guide\">Guide</a>."'
+        for metadata in (f"name: demo\ndescription: {scalar}", f"{{name: demo, description: {scalar}}}"):
+            for parser in (package.refs.yaml, None):
+                with self.subTest(metadata=metadata, parser=parser), mock.patch.object(package.refs, "yaml", parser):
+                    self.write(SKILL, f"---\n{metadata}\n---\n")
+                    self.assertEqual(self.run_package(), (0, ""))
+                    files = self.read_zip("skills/demo.zip")
+                    self.assertIn("demo/references/metadata-guide.md", files)
+                    self.assertIn(r'href=\"references/metadata-guide.md#guide\"', files["demo/SKILL.md"])
+
+    def test_escaped_link_label_does_not_trigger_same_line_fallback(self):
+        self.write(SKILL, r"\[Example](sample.md 'optional title')" + "\n")
+        self.assertEqual(self.run_package(), (0, ""))
+
     def test_metadata_keeps_markdown_links_and_visible_html_paths(self):
         self.write(SKILL, '---\nname: demo\n'
                    'summary: "Read [the summary guide](../../references/summary.md)."\n'

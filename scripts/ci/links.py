@@ -60,21 +60,24 @@ def document_urls(text, *, metadata=True):
         targets.setdefault(bisect_right(offsets, offset), []).append(target)
     for number, _, block in blocks:
         if block is None and (found := URL.findall(prose[number - 1])):
-            targets.setdefault(number, []).extend(found)
+            targets.setdefault(number, []).extend(url.rstrip(".,:;") for url in found)
     html = refs.scan_html(blocks, inline_html, definitions, container_prefixes=prefixes, inline_urls=True)
     for number, target in html.urls:
-        targets.setdefault(number, []).extend(URL.findall(target))
+        targets.setdefault(number, []).append(target)
     if metadata:
         for _, start, values in refs.metadata_values(text.split("\n")):
             value, block_scalar = refs.metadata_markdown(values)
             if not block_scalar:
                 value = refs.YAML_FLOW.sub(lambda token: " " * len(token[0]) if token[0].lstrip().startswith("#")
                                            else token[0], value)
+            decoded, positions = refs.decode_metadata(value)
             if value.startswith(("[", "{")):
-                value = re.sub(refs.YAML_QUOTED.pattern + r"|[][{},]",
-                               lambda token: " " if token[0] in "[]{}," else token[0], value)
-            for number, found in document_urls(value, metadata=False).items():
-                targets.setdefault(start + number - 1, []).extend(found)
+                decoded = "".join(" " if char in "[]{}," and (not positions or positions[index][2] is None)
+                                  else char for index, char in enumerate(decoded))
+            offsets = [0, *(match.end() for match in re.finditer("\n", decoded))]
+            for number, found in document_urls(decoded, metadata=False).items():
+                raw = value.count("\n", 0, positions[offsets[number - 1]][0]) if positions else number - 1
+                targets.setdefault(start + raw, []).extend(found)
     return targets
 
 
@@ -87,7 +90,6 @@ def cited(root):
         for number, line in enumerate(text.split("\n"), 1):
             place = f"{path.relative_to(root).as_posix()}:{number}"
             for url in targets.get(number, ()):
-                url = url.rstrip(".,:;")
                 if PUBLIC.match(url) and not SKIP.search(url):
                     urls.setdefault(url, place)
             for cre in CRE_ID.findall(line):

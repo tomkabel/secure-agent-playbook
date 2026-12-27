@@ -11,6 +11,7 @@ A skill zip holds SKILL.md, the skill's own files, every play, reference file
 and template reachable from them, and the data sets they cite, at the same
 paths relative to the plugin. Links are rewritten to match.
 """
+import json
 import posixpath
 import re
 import shutil
@@ -269,18 +270,26 @@ def replace_targets(text, replacements, paths):
             path = next(pending, None)
 
     for ref, new in reversed(replacements):
-        original = ref.raw_target if ref.raw_target is not None else ref.target
+        original = ref.source_target if ref.source_target is not None else ref.raw_target
+        if original is None:
+            original = ref.target
         first_line = ref.line - 1
         start = line_offsets[first_line] + ref.start
         if "\n" in original:
             end = line_offsets[first_line + original.count("\n")] + len(original.rsplit("\n", 1)[1])
         else:
             end = start + len(original)
+        target = new
         if ref.raw_target is not None:
             new = escape(new).replace(" ", "&#32;").replace("\t", "&#9;")
+        if ref.yaml_quote == '"':
+            new = json.dumps(new, ensure_ascii=False)[1:-1]
+        elif ref.yaml_quote == "'":
+            new = new.replace("'", "''")
         keep_paths_before(start)
         if end > start and path is not None and (path.line, path.start) == (ref.line, ref.start):
-            located.append((start + shift, path._replace(target=new)))
+            spelling = new if path.source_target is not None else None
+            located.append((start + shift, path._replace(target=target, source_target=spelling)))
             path = next(pending, None)
         parts.extend((text[cursor:start], new))
         cursor = end
