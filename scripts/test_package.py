@@ -282,6 +282,15 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/data/asvs/V1.1.md", self.read_zip("skills/demo.zip"))
 
+    def test_list_outdent_ends_raw_html_and_fenced_examples(self):
+        for example, guide in (("<pre>", "[Guide](../references/guide.md)"),
+                               ("```text", "> [Guide](../references/guide.md)")):
+            with self.subTest(example=example):
+                self.write(PLAY, f"# Procedure\n\n- Example\n  {example}\n  Contents\n{guide}\n")
+                self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+                self.assertEqual(self.run_package(), (0, ""))
+                self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
     def test_outdented_quote_ends_a_fenced_example_in_a_list(self):
         self.write(PLAY, "# Procedure\n\n- Example\n  > ```text\n  > Example contents\n> [Guide](../references/guide.md)\n")
         self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")

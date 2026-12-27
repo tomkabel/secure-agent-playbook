@@ -53,9 +53,9 @@ class Ref(NamedTuple):
 
 def lines_outside_fences(text):
     """Yield (line number, line, inside a fence)."""
-    fence, fence_depth, outer_indent, inner_indent = None, 0, 0, 0
+    fence, raw_end = None, None
+    block_depth, outer_indent, inner_indent = 0, 0, 0
     list_indents = {}
-    raw_end, raw_depth = None, 0
     paragraph_open, previous_depth = False, 0
     for number, line in enumerate(text.split("\n"), 1):
         quote = QUOTE_START.match(line)
@@ -63,10 +63,10 @@ def lines_outside_fences(text):
         content = line[quote.end():] if quote else line
         column = len(line[:len(line) - len(line.lstrip(" \t"))].expandtabs(4))
         content_column = len(content[:len(content) - len(content.lstrip(" \t"))].expandtabs(4))
-        if fence and (depth < fence_depth or
-                      (line.strip() and column < outer_indent) or
-                      (depth == fence_depth and content.strip() and content_column < inner_indent)):
-            fence = None
+        if (fence or raw_end) and (depth < block_depth
+                                   or (line.strip() and column < outer_indent)
+                                   or (depth == block_depth and content.strip() and content_column < inner_indent)):
+            fence, raw_end = None, None
         item = None
         block_line = BLOCK_LINE.match(content.lstrip())
         if not fence and not raw_end:
@@ -83,12 +83,13 @@ def lines_outside_fences(text):
                 list_indents[depth] = len(marker) + (not marker.endswith(" "))
             elif content.strip() and content_column < list_indents.get(depth, 0):
                 list_indents.pop(depth)
-        if raw_end and depth < raw_depth:
-            raw_end = None
         raw_start = HTML_RAW.match(content) if not fence and not raw_end else None
         if raw_start:
             closing = r"</" + raw_start[1] + r"\s*>" if raw_start[1] else "-->"
-            raw_end, raw_depth = re.compile(closing, re.I), depth
+            raw_end = re.compile(closing, re.I)
+            block_depth = depth
+            outer_indent = list_indents.get(0, 0)
+            inner_indent = list_indents.get(depth, 0) if depth else 0
         if raw_end:
             paragraph_open = False
             yield number, line, True
@@ -102,14 +103,14 @@ def lines_outside_fences(text):
         if fence:
             paragraph_open = False
             yield number, line, True
-            if (match and depth == fence_depth and match[1][0] == fence[0]
+            if (match and depth == block_depth and match[1][0] == fence[0]
                     and len(match[1]) >= len(fence) and not match[2].strip()):
                 fence = None
         elif match and (match[1][0] == "~" or "`" not in match[2]):
             paragraph_open = False
-            fence, fence_depth = match[1], depth
-            outer_indent = list_indents.get(0, 0) if depth else 0
-            inner_indent = list_indents.get(depth, 0)
+            fence, block_depth = match[1], depth
+            outer_indent = list_indents.get(0, 0)
+            inner_indent = list_indents.get(depth, 0) if depth else 0
             yield number, line, True
         else:
             paragraph_open = bool(content.strip()) and not block_line
