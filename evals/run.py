@@ -121,6 +121,11 @@ def usage_counters(value):
     return counters
 
 
+def merge_usage(previous, incoming):
+    return {key: max(previous.get(key, 0), incoming.get(key, 0))
+            for key in previous.keys() | incoming.keys()}
+
+
 class Transcript:
     """Incremental reader of `claude -p --output-format stream-json --verbose`."""
 
@@ -150,13 +155,13 @@ class Transcript:
                 self.open = ident
                 self.usage[self.open] = usage_counters(start.get("usage"))
             elif part.get("type") == "message_delta" and self.open:
-                self.usage[self.open] = {**self.usage[self.open], **usage_counters(part.get("usage"))}
+                self.usage[self.open] = merge_usage(self.usage[self.open], usage_counters(part.get("usage")))
                 self.open = None
         elif kind == "assistant":
             ident = message.get("id")
             if not isinstance(ident, str) or not ident:
                 return
-            self.usage[ident] = {**self.usage.get(ident, {}), **usage_counters(message.get("usage"))}
+            self.usage[ident] = merge_usage(self.usage.get(ident, {}), usage_counters(message.get("usage")))
             content = message.get("content")
             if not isinstance(content, list):
                 return
@@ -362,14 +367,14 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                             line = raw.decode("utf-8", errors="replace")
                             log.write(line + "\n")
                             stream.feed(line)
-                            if (not stopped and stream.result is None and cfg["kind"] == "trigger"
-                                    and stream.should_stop(cfg["follow"], plugins)
-                                    and time.monotonic() < timeout_at):
-                                stopped = True
-                                kill()
-                                # Retain terminal records during shutdown, with or without EOF.
-                                deadline = min(deadline, time.monotonic() + 1)
                         pending = bytearray(lines[-1])
+                        if (not stopped and stream.result is None and cfg["kind"] == "trigger"
+                                and stream.should_stop(cfg["follow"], plugins)
+                                and time.monotonic() < timeout_at):
+                            stopped = True
+                            kill()
+                            # Retain terminal records during shutdown, with or without EOF.
+                            deadline = min(deadline, time.monotonic() + 1)
                     if pending:
                         line = pending.decode("utf-8", errors="replace")
                         log.write(line)
@@ -769,12 +774,13 @@ def build_report(out):
             keys = json.loads((DETECTION / "grader_keys.json").read_text(encoding="utf-8"))
             section = grade_detection(rows, cases, keys, config["k"])
             planned = len(cases) * config["k"]
+        spend = sum(r["cost"] for r in every)
         section.update(planned=planned, missing=len(latest) - len(rows),
-                       cost_usd=round(sum(r["cost"] for r in every), 4),
+                       cost_usd=round(spend, 4),
                        cost_estimated_trials=len({r["key"] for r in every if r["estimated"]}),
                        cost_unknown_attempts=(sum(r["cost_unknown_attempts"] for r in every)
                                               if all("cost_unknown_attempts" in r for r in every) else None),
-                       mean_cost_usd=round(sum(r["cost"] for r in rows) / len(rows), 4) if rows else None,
+                       mean_cost_usd=round(spend / len(rows), 4) if rows else None,
                        mean_seconds=round(sum(r["seconds"] for r in rows) / len(rows), 1) if rows else None)
         report[kind] = section
     return report

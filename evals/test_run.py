@@ -112,6 +112,15 @@ class TranscriptTest(unittest.TestCase):
         self.assertTrue(stream.should_stop(False, PLUGINS))
         self.assertAlmostEqual(stream.cost()[0], (1000 * 2.0 + 500 * 10.0 + 100 * 4.0) / 1e6)
 
+    def test_later_zero_does_not_erase_a_cache_duration_counter(self):
+        start = json.dumps({"type": "stream_event", "event": {
+            "type": "message_start", "message": {"id": "m1",
+            "usage": {"cache_creation_input_tokens": 1000, "ephemeral_1h_input_tokens": 1000}}}})
+        delta = json.dumps({"type": "stream_event", "event": {
+            "type": "message_delta",
+            "usage": {"output_tokens": 100, "cache_creation": {"ephemeral_1h_input_tokens": 0}}}})
+        self.assertEqual(read([start, delta]).cost(), (.005, True))
+
     def test_cost_is_estimated_without_a_result_event(self):
         cost, estimated = read([assistant("m1", output=100)]).cost()
         self.assertTrue(estimated)
@@ -386,6 +395,7 @@ class CommandLineTest(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual((report["detection"]["trials"], report["detection"]["missing"]), (2, 0))
             self.assertEqual(report["detection"]["cost_usd"], .37)
+            self.assertEqual(report["detection"]["mean_cost_usd"], .185)
             rows = run.read_jsonl(out / "detection.jsonl")
             logs = [out / path for row in rows for path in row["transcripts"]]
             self.assertEqual(len(set(logs)), 3)

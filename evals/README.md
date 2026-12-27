@@ -59,7 +59,7 @@ The [2026-12-25 results](results/2026-12-25.json) record these mean costs for `c
 
 The trigger run used held-out prompts with `--follow` and estimated the cost of 91 trials. Actual costs vary by model, inputs, and run settings. The default budget may end a run early. The first round of queries runs before the second, so a shortened run still covers them evenly. Raise the budget or lower `--k` to get complete figures.
 
-When the CLI gives no cost, the runner prices any reported tokens with the `claude-sonnet-5-5` table in `run.py` and counts such trials in `cost_estimated_trials`. This includes intentionally stopped trigger trials and interrupted trials with usage. For another model, treat those costs and the total cap as approximate. `cost_usd` includes recorded cost for missing trials and previous attempts. `cost_unknown_attempts` counts attempts for which neither cost nor usable token counts were available. For legacy rows that did not record this metric, the report shows it as unavailable. The budget uses recorded spend, so unknown attempts leave actual spend uncertain.
+When the CLI gives no cost, the runner prices any reported tokens with the `claude-sonnet-5-5` table in `run.py` and counts such trials in `cost_estimated_trials`. This includes intentionally stopped trigger trials and interrupted trials with usage. For another model, treat those costs and the total cap as approximate. `cost_usd` includes recorded cost for missing trials and previous attempts. `mean_cost_usd` divides that total by the number of scored trials. `cost_unknown_attempts` counts attempts for which neither cost nor usable token counts were available. For legacy rows that did not record this metric, the report shows it as unavailable. The budget uses recorded spend, so unknown attempts leave actual spend uncertain.
 
 ## Scoring rules
 
@@ -89,7 +89,7 @@ The reply must end with the JSON block that `detection/prompt.txt` asks for.
 
 Strict precision is matches / (matches + near matches + unlabelled). An unlabelled finding can still be right; read it before you call it a false positive.
 
-The runner retries eligible failures up to twice if they occur before model output and have no recorded charge. Execution failures and unexpected interruptions are marked missing and excluded from scores. Resuming a run can retry missing trials if the remaining budget allows it.
+The runner retries eligible failures up to twice if they occur before model output and have no recorded charge. Execution failures and unexpected interruptions are marked missing and excluded from scores. The runner preserves a terminal error emitted around an intentional stop because the generic CLI error does not identify its cause. Resuming a run can retry missing trials if the remaining budget allows it.
 
 ## Read the results
 
