@@ -312,6 +312,18 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
 
+    def test_quoted_list_outdent_ends_nested_quote_fence(self):
+        self.write(PLAY, "# Procedure\n\n> - Example\n>   > ```text\n>   > Contents\n"
+                   "> > [Guide](../references/guide.md)\n")
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
+    def test_wrapped_quoted_code_path_needs_no_space_after_quote_marker(self):
+        self.write(PLAY, "# Procedure\n\n> `\n>../data/asvs/V1.1.md\n> `\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/data/asvs/V1.1.md", self.read_zip("skills/demo.zip"))
+
     def test_lazy_continuation_keeps_a_later_paragraph_in_the_list(self):
         self.write(PLAY, "# Procedure\n\n10. Introduce the checks\n"
                    "a lazy continuation\n\n    [Guide](../references/guide.md)\n")

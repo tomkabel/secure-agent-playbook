@@ -62,6 +62,7 @@ def lines_outside_fences(text):
     """Yield (line number, line, inside a fence)."""
     fence, raw_end = None, None
     block_depth, outer_indent, inner_indent = 0, 0, 0
+    block_nested_indents = ()
     list_indents = {}
     paragraph_open, previous_depth, indented_code = False, 0, False
 
@@ -75,7 +76,12 @@ def lines_outside_fences(text):
         content = line[quote.end():] if quote else line
         column = len(line[:len(line) - len(line.lstrip(" \t"))].expandtabs(4))
         content_column = len(content[:len(content) - len(content.lstrip(" \t"))].expandtabs(4))
-        if (fence or raw_end) and (depth < block_depth
+        quote_prefix = quote[0] if quote else ""
+        quote_marks = list(re.finditer(r">[ \t]?", quote_prefix))
+        between_quotes = (len(quote_prefix[left.end():right.start()].expandtabs(4))
+                          for left, right in zip(quote_marks, quote_marks[1:]))
+        nested_outdent = any(actual < required for actual, required in zip(between_quotes, block_nested_indents))
+        if (fence or raw_end) and (depth < block_depth or nested_outdent
                                    or (line.strip() and column < outer_indent)
                                    or (depth == block_depth and content.strip() and content_column < inner_indent)):
             fence, raw_end = None, None
@@ -129,6 +135,7 @@ def lines_outside_fences(text):
                 block_depth = opener_depth
                 outer_indent = list_indent(0)
                 inner_indent = list_indent(opener_depth) if opener_depth else 0
+                block_nested_indents = tuple(list_indent(i) for i in range(1, opener_depth))
         if raw_end:
             paragraph_open = False
             yield number, line, True
@@ -148,6 +155,7 @@ def lines_outside_fences(text):
             fence, block_depth = match[1], opener_depth
             outer_indent = list_indent(0)
             inner_indent = list_indent(opener_depth) if opener_depth else 0
+            block_nested_indents = tuple(list_indent(i) for i in range(1, opener_depth))
             yield number, line, True
         else:
             paragraph_open = bool(content.strip()) and not block_line
@@ -262,8 +270,12 @@ def find_refs(text, *, doc=None, plugin=None):
 
     code_paths = {}
     for span in spans:
-        code = "".join(raw[span.start(2) : span.end(2)])
-        for match in SPAN_PATH.finditer(code):
+        code_lines = "".join(raw[span.start(2) : span.end(2)]).split("\n")
+        for index, line in enumerate(code_lines[1:], 1):
+            quote = QUOTE_START.match(line)
+            if quote:
+                code_lines[index] = " " * quote.end() + line[quote.end():]
+        for match in SPAN_PATH.finditer("\n".join(code_lines)):
             position = span.start(2) + match.start()
             index = bisect_right(offsets, position) - 1
             code_paths.setdefault(index, []).append((position - offsets[index], match[0]))
