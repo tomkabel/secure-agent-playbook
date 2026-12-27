@@ -153,7 +153,7 @@ if (
   esac
   [[ ${project:-} = /* ]] || incomplete 'absolute project path required'
   project=$(cd -P -- "$project" && pwd -P) || incomplete 'project inaccessible'
-  scratch_root=$(cd -P /tmp && pwd -P) || incomplete 'scratch location inaccessible'
+  scratch_root=$(cd -P -- "${TMPDIR:-/tmp}" && pwd -P) || incomplete 'scratch location inaccessible'
   [[ $scratch_root/ != "${project%/}/"* ]] || incomplete 'scratch location inside project'
   stage=$(mktemp -d "$scratch_root/sca-npm.XXXXXXXXXX") || incomplete 'cannot create private staging directory'
   lockfile=${npm_lockfile:-}
