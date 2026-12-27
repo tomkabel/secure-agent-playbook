@@ -38,16 +38,20 @@ HTML_BLOCK = re.compile(
 )
 HTML_INLINE = r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>"""
 HTML_ATTR = re.compile(r"""\s+([^\s="'<>/`]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?""")
+REFERENCE_TITLE = r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\))"""
 LINK_DEFINITION = re.compile(
     r"""^[ \t]{0,3}\[(?!\^)(?:\\.|[^\[\]\\])+\]:[ \t]*(?:<[^<>]*>|\S+)"""
-    r"""(?:[ \t]+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\)))?[ \t]*$"""
+    rf"(?:[ \t]+(?P<title>{REFERENCE_TITLE}))?[ \t]*$"
 )
+REFERENCE_TITLE_LINE = re.compile(rf"[ \t]*{REFERENCE_TITLE}[ \t]*$")
 INLINE_FRAGMENT = re.compile(r"(?<=\.md)#", re.I)
 BRACKETS = re.compile(HTML_INLINE + r"|\\[^\n]|[\[\]]|\n[ \t]*\n")
 LINE_SPAN = re.compile(r"(`+)(.+?)\1")
 LINK_DESTINATION = re.compile(
     r"""\]\([ \t]*<?([^)<>\s]+)>?"""
-    r"""(?:[ \t]+(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\((?:\\.|[^)\\\n])*\)))?[ \t]*\)"""
+    r"""(?:(?:[ \t]|\n(?![ \t]*\n))+"""
+    r"""(?:"(?:\\.|[^"\\\n]|\n(?![ \t]*\n))*"|'(?:\\.|[^'\\\n]|\n(?![ \t]*\n))*'"""
+    r"""|\((?:\\.|[^)\\\n]|\n(?![ \t]*\n))*\)))?[ \t]*\)"""
 )
 INLINE_TOKEN = re.compile(SPAN.pattern + "|" + HTML_INLINE + "|" + LINK_DESTINATION.pattern)
 URI_SCHEME = re.compile(r"[a-z][a-z0-9+.-]*:", re.I)
@@ -87,10 +91,11 @@ class Ref(NamedTuple):
 
 
 class HTMLLinks(HTMLParser):
-    CDATA_CONTENT_ELEMENTS = HTMLParser.CDATA_CONTENT_ELEMENTS + ("textarea", "title")
+    CDATA_CONTENT_ELEMENTS = HTMLParser.CDATA_CONTENT_ELEMENTS + ("iframe", "textarea", "title")
 
-    def __init__(self):
+    def __init__(self, block_lines):
         super().__init__(convert_charrefs=False)
+        self.block_lines = block_lines
         self.links = []
         self.ids = set()
         self.literal_tags = []
@@ -108,7 +113,8 @@ class HTMLLinks(HTMLParser):
         data = EXTERNAL_URL.sub(lambda match: " " * len(match[0]), data)
         for match in PROSE_PATH.finditer(data):
             line, column = self.position_in(data, match.start())
-            self.links.append(Ref(line, column, match[0], "path"))
+            if line in self.block_lines:
+                self.links.append(Ref(line, column, match[0], "path"))
 
     def handle_endtag(self, tag):
         if self.literal_tags and tag == self.literal_tags[-1]:
@@ -118,7 +124,7 @@ class HTMLLinks(HTMLParser):
         if tag in ("pre", "code"):
             self.literal_tags.append(tag)
         self.ids.update(value for key, value in attrs if value and (key == "id" or (tag == "a" and key == "name")))
-        if tag not in ("a", "img"):
+        if tag not in ("a", "iframe", "img"):
             return
         name = "href" if tag == "a" else "src"
         text = self.get_starttag_text()
@@ -137,15 +143,14 @@ class HTMLLinks(HTMLParser):
             break
 
 
-def scan_html(lines, inline_source=None):
-    html = HTMLLinks()
+def scan_html(lines, inline_source, excluded=()):
+    html = HTMLLinks({number for number, _, block in lines if block == "html" and number not in excluded})
     source = []
-    inline_lines = inline_source.split("\n") if inline_source is not None else None
-    for index, (_, line, block) in enumerate(lines):
-        if block == "html" or (inline_lines is not None and block is None):
+    for (number, line, block), inline in zip(lines, inline_source.split("\n")):
+        if number not in excluded and (block == "html" or block is None):
+            quote = QUOTE_START.match(line)
             if block is None:
-                line = ESCAPED_TAG.sub(lambda match: match[0][:-1] + " ", inline_lines[index])
-            quote = QUOTE_START.match(lines[index][1])
+                line = ESCAPED_TAG.sub(lambda match: match[0][:-1] + " ", inline)
             if quote:
                 line = " " * quote.end() + line[quote.end():]
         else:
@@ -174,7 +179,12 @@ def lines_outside_fences(text):
         stack = list_indents.get(level)
         return stack[-1] if stack else 0
 
-    for number, line in enumerate(text.replace("\r\n", "\n").split("\n"), 1):
+    lines = text.replace("\r\n", "\n").split("\n")
+    front_matter_end = front_matter(lines)
+    for number, line in enumerate(lines, 1):
+        if number <= front_matter_end:
+            yield number, line, "literal"
+            continue
         quote = QUOTE_START.match(line)
         depth = quote[0].count(">") if quote else 0
         content = line[quote.end():] if quote else line
@@ -338,7 +348,15 @@ def inline_regions(lines, text_length):
         definition = not paragraph_open and LINK_DEFINITION.fullmatch(content)
         if definition:
             definition_lines.add(index + 1)
-        block_start = fenced or BLOCK_LINE.match(structural_content) or item or definition
+            if not definition["title"] and index + 1 < len(lines):
+                _, next_line, next_block = lines[index + 1]
+                next_quote = QUOTE_START.match(next_line)
+                next_depth = next_quote[0].count(">") if next_quote else 0
+                next_content = next_line[next_quote.end():] if next_quote else next_line
+                if not next_block and next_depth == depth and REFERENCE_TITLE_LINE.fullmatch(next_content):
+                    definition_lines.add(index + 2)
+        definition_line = index + 1 in definition_lines
+        block_start = fenced or BLOCK_LINE.match(structural_content) or item or definition_line
         table_row = not block_start and TABLE_PIPE.search(content)
         if block_start or not content.strip() or depth != quote_depth:
             in_table = False
@@ -356,7 +374,7 @@ def inline_regions(lines, text_length):
             item_content = item_content[marker.end():]
             marker = PLAIN_LIST_ITEM.match(item_content)
         item_heading = item and item_content.lstrip().startswith("#") and BLOCK_LINE.match(item_content.lstrip())
-        standalone = (fenced or BLOCK_LINE.match(structural_content) or in_table or definition or item_heading
+        standalone = (fenced or BLOCK_LINE.match(structural_content) or in_table or definition_line or item_heading
                       or (quote and not content.strip()))
         if not quote and paragraph_open and line.strip() and not standalone and not item:
             depth = quote_depth  # a lazy continuation of the quoted paragraph
@@ -398,7 +416,7 @@ def mask_spans(source, spans):
 def find_refs(text, *, doc=None, plugin=None, archive_has_path=None):
     text = text.replace("\r\n", "\n")
     lines = list(lines_outside_fences(text))
-    offsets, blocks, source, _, _ = inline_regions(lines, len(text))
+    offsets, blocks, source, _, definitions = inline_regions(lines, len(text))
     spans = inline_spans(source, blocks)
     raw = list(text)
     masked = mask_spans(source, spans)
@@ -418,8 +436,12 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None):
         raw[match.start() : match.end()] = " " * len(match[0])
         masked[match.start() : match.end()] = " " * len(match[0])
 
-    for ref in scan_html(lines).links:
+    for ref in scan_html(lines, "".join(masked), definitions).links:
         links.setdefault(ref.line - 1, {})[ref.start] = ref
+        if ref.raw_target is not None:
+            start = offsets[ref.line - 1] + ref.start
+            end = start + len(ref.raw_target)
+            raw[start:end] = masked[start:end] = " " * len(ref.raw_target)
 
     for match in EXTERNAL_URL.finditer("".join(masked)):
         raw[match.start() : match.end()] = masked[match.start() : match.end()] = " " * len(match[0])
@@ -568,33 +590,29 @@ def slug(heading):
     return re.sub(r"[^\w\- ]", "", text).replace(" ", "-")
 
 
-def front_matter_lines(lines):
-    if not lines or lines[0][1].strip() != "---":
-        return set()
+def front_matter(lines):
+    if not lines or lines[0].rstrip() != "---":
+        return 0
     has_mapping = False
-    for number, line, _ in lines[1:]:
-        if line.strip() in ("---", "..."):
-            return set(range(1, number + 1)) if has_mapping else set()
-        has_mapping |= bool(re.match(r"^[ \t]*[\w-]+[ \t]*:", line))
-    return set()
+    for number, line in enumerate(lines[1:], 2):
+        if line.rstrip() in ("---", "..."):
+            return number if has_mapping else 0
+        has_mapping |= bool(re.match(r"^[\w-]+[ \t]*:", line))
+    return 0
 
 
 def anchors(text):
     text = text.replace("\r\n", "\n")
     lines = list(lines_outside_fences(text))
     _, blocks, source, table_lines, definitions = inline_regions(lines, len(text))
-    front_matter = front_matter_lines(lines)
-    if front_matter or definitions:
-        source = "\n".join(" " * len(line) if number in front_matter or number in definitions else line
-                           for number, line in enumerate(source.split("\n"), 1))
     source = "".join(mask_spans(source, inline_spans(source, blocks)))
     destinations = (match for start, end in blocks for _, match in markdown_links(source, start, end))
     source = "".join(mask_spans(source, destinations))
-    seen, result = {}, scan_html(lines, source).ids
+    seen, result = {}, scan_html(lines, source, definitions).ids
     paragraph = []
     for number, line, fenced in lines:
         heading = None
-        if not fenced and number not in table_lines and number not in front_matter and number not in definitions:
+        if not fenced and number not in table_lines and number not in definitions:
             atx = re.match(r"^[ ]{0,3}#{1,6}\s+(.*?)\s*#*\s*$", line)
             if atx:
                 heading = atx[1]

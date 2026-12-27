@@ -556,6 +556,31 @@ class PackageTest(unittest.TestCase):
         self.write(f"{PLUGIN}/references/guide.md", 'Literal HTML: \\<a id="notes">Notes</a>\n')
         self.assert_fails("guide.md#notes (no heading)")
 
+    def test_front_matter_html_cannot_hide_the_first_body_link(self):
+        self.write(SKILL, '---\nname: demo\ndescription: |\n  <div id="phantom">\n---\n'
+                   '# Demo\n[Guide](../../references/after-front-matter.md)\n')
+        self.write(f"{PLUGIN}/references/after-front-matter.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/references/after-front-matter.md", files)
+        self.assertEqual(package.refs.anchors(files["demo/SKILL.md"]), {"demo"})
+
+    def test_html_iframe_source_is_a_bundled_reference(self):
+        self.write(PLAY, '# Procedure\n\n<iframe src="../references/embedded.md"></iframe>\n')
+        self.write(f"{PLUGIN}/references/embedded.md", "# Embedded\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/embedded.md", self.read_zip("skills/demo.zip"))
+
+    def test_inline_html_stages_an_image_and_keeps_a_link_fragment(self):
+        self.write(SKILL, FILES[SKILL] + '\nSee <img src="../../references/picture.png" alt="Picture"> and '
+                   '<a href="../../references/inline.md#notes">the notes</a>.\n')
+        self.write(f"{PLUGIN}/references/picture.png", "image bytes")
+        self.write(f"{PLUGIN}/references/inline.md", "# Notes\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/references/picture.png", files)
+        self.assertIn('href="references/inline.md#notes"', files["demo/SKILL.md"])
+
     def test_visible_html_path_is_staged_but_code_example_is_ignored(self):
         self.write(SKILL, FILES[SKILL] + '\n<div>See ../../references/visible.md for details. '
                    '<code>../../references/missing.md</code></div>\n')
@@ -615,11 +640,12 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(package.refs.anchors(table), set())
 
     def test_front_matter_and_reference_definition_titles_produce_no_anchors(self):
-        text = '---\ntitle: Guide\n---\n\n[ref]: https://owasp.org "<a id=notes>"\n'
+        text = ('---\ntitle: Guide\n---\n\n[ref]: https://owasp.org "<a id=notes>"\n'
+                '[next]: https://owasp.org\n  "<a id=phantom>"\n')
         self.assertEqual(package.refs.anchors(text), set())
 
     def test_html_text_in_a_link_title_is_not_an_anchor(self):
-        for title in ('"<a id=notes>"', "'<a id=notes>'", "(<a id=notes>)"):
+        for title in ('"<a id=notes>"', "'<a id=notes>'", "(<a id=notes>)", '"Visible\n<a id=notes>"'):
             with self.subTest(title=title):
                 text = f"[Guide](https://owasp.org/guide {title})\n"
                 self.assertFalse(package.refs.has_anchor(text, "notes"))
