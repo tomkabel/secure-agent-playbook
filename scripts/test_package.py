@@ -80,6 +80,13 @@ class PackageTest(unittest.TestCase):
                       files["demo/data/mastg/MASTG-TEST-0001.md"])
         self.assertEqual(files["demo/LICENSE.md"], "license\n\nnotices\n")
 
+    def test_unbundled_mastg_screenshot_keeps_its_upstream_relative_spelling(self):
+        source = f"{PLUGIN}/data/mastg/MASTG-TEST-0001.md"
+        image = '<img src="Images/Chapters/fixture/Screenshot.png" />'
+        self.write(source, FILES[source] + image + "\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn(image, self.read_zip("skills/demo.zip")["demo/data/mastg/MASTG-TEST-0001.md"])
+
     def test_same_content_gives_same_bytes(self):
         self.run_package()
         first = (self.root / "dist/skills/demo.zip").read_bytes()
@@ -571,6 +578,23 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/embedded.md", self.read_zip("skills/demo.zip"))
 
+    def test_multiline_html_attribute_rewrites_its_entire_value(self):
+        self.write(SKILL, FILES[SKILL] + '\n> <details>\n> <a href="\n'
+                   '>  ../../references/wrapped.md\n> ">Wrapped</a>\n> </details>\n')
+        self.write(f"{PLUGIN}/references/wrapped.md", "# Wrapped\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn('<a href="references/wrapped.md">Wrapped</a>', files["demo/SKILL.md"])
+        self.assertIn("demo/references/wrapped.md", files)
+
+    def test_multiline_link_title_preserves_offset_for_html_rewrite(self):
+        self.write(SKILL, FILES[SKILL] + '\n[Guide](https://owasp.org/guide "Two\nlines")\n'
+                   '<a href="../../references/next.md">Next</a>\n')
+        self.write(f"{PLUGIN}/references/next.md", "# Next\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn('"Two\nlines")\n<a href="references/next.md">Next</a>', files["demo/SKILL.md"])
+
     def test_inline_html_stages_an_image_and_keeps_a_link_fragment(self):
         self.write(SKILL, FILES[SKILL] + '\nSee <img src="../../references/picture.png" alt="Picture"> and '
                    '<a href="../../references/inline.md#notes">the notes</a>.\n')
@@ -649,6 +673,11 @@ class PackageTest(unittest.TestCase):
             with self.subTest(title=title):
                 text = f"[Guide](https://owasp.org/guide {title})\n"
                 self.assertFalse(package.refs.has_anchor(text, "notes"))
+
+    def test_setext_heading_keeps_text_within_list_and_quote_containers(self):
+        for text in ("- Release\n  notes\n  ---\n", "> Release\n> notes\n> ---\n"):
+            with self.subTest(text=text):
+                self.assertEqual(package.refs.anchors(text), {"release-notes"})
 
     def test_inline_path_can_reference_a_setext_heading(self):
         self.write(PLAY, "# Procedure\n\n`../references/guide.md#reading-notes`\n")

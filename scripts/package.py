@@ -25,6 +25,7 @@ import refs
 LIMIT = 200
 LICENSES = ("LICENSE.md", "THIRD_PARTY_NOTICES.md")
 SKIP_NAMES = {"CLAUDE.md", ".DS_Store"}
+MASTG_SOURCE = re.compile(r"^upstream_path:\s*(\S+)", re.M)
 MASTG_URL = "https://github.com/OWASP/mastg/blob/{tag}/{path}"
 
 
@@ -139,7 +140,7 @@ def prune_mastg(staged, keep):
 
 def upstream_url(source, text, target):
     """MASTG test files link to pages of their repository that are not bundled."""
-    match = re.search(r"^upstream_path:\s*(\S+)", text, re.M)
+    match = MASTG_SOURCE.search(text)
     if not match or "mastg" not in source.parts:
         return None
     tag = re.search(r"^upstream_tag:\s*['\"]?([\w.-]+)", text, re.M)
@@ -156,7 +157,8 @@ def rewrite(name, source, plugin, skill, staged):
     if source.suffix != ".md":
         return source.read_bytes()
     text = source.read_bytes().decode("utf-8")
-    lines = text.split("\n")
+    line_offsets = [0, *(match.end() for match in re.finditer("\n", text))]
+    parts, cursor = [], len(text)
     here = posixpath.dirname(name) or "."
     by_source = {path: zipped for zipped, path in staged.items()}
     for ref in reversed(refs.find_refs(text)):
@@ -195,16 +197,22 @@ def rewrite(name, source, plugin, skill, staged):
             if ref.raw_target is not None:
                 new = quote(new, safe="/${}&") + query
             new += mark + anchor
-        elif "data" in source.relative_to(plugin).parts[:1]:
+        elif ref.html_tag != "img" and "data" in source.relative_to(plugin).parts[:1]:
             new = upstream_url(source, text, ref.target)
         if new and new != ref.target:
-            line = lines[ref.line - 1]
             original = ref.raw_target if ref.raw_target is not None else ref.target
-            end = ref.start + len(original)
+            first_line = ref.line - 1
+            start = line_offsets[first_line] + ref.start
+            if "\n" in original:
+                end = line_offsets[first_line + original.count("\n")] + len(original.rsplit("\n", 1)[1])
+            else:
+                end = start + len(original)
             if ref.raw_target is not None:
                 new = escape(new).replace(" ", "&#32;").replace("\t", "&#9;")
-            lines[ref.line - 1] = line[: ref.start] + new + line[end:]
-    return "\n".join(lines).encode("utf-8")
+            parts.extend((text[end:cursor], new))
+            cursor = start
+    parts.append(text[:cursor])
+    return "".join(reversed(parts)).encode("utf-8")
 
 
 def archive_path(name, target, rooted):
@@ -233,7 +241,9 @@ def check_links(entries):
             target, _, _ = ref.partition_target(lambda path: archive_path(name, path, rooted) in entries)
             return archive_path(name, target, rooted) in entries
 
-        for ref in refs.find_refs(content.decode("utf-8"), archive_has_path=archive_has_path):
+        text = content.decode("utf-8")
+        upstream_mastg = name.startswith("data/mastg/") and MASTG_SOURCE.search(text)
+        for ref in refs.find_refs(text, archive_has_path=archive_has_path):
             relative = ref.target.startswith(("../", "./")) or ref.target.startswith(refs.ROOT_VAR)
             rooted = ref.kind == "path" and not relative
             target, _, fragment = ref.partition_target(lambda path: archive_path(name, path, rooted) in entries)
@@ -245,6 +255,9 @@ def check_links(entries):
                 target, fragment = target[:template] or ".", ""
             path = archive_path(name, target, rooted)
             if path not in entries and path not in folders:
+                if upstream_mastg and ref.html_tag == "img" and target.startswith("Images/Chapters/"):
+                    # Vendored MASTG Markdown references screenshots outside the snapshot.
+                    continue
                 broken.append(f"{name}:{ref.line}: {ref.target}")
             elif (fragment and path in entries
                   and path.lower().endswith(".md")

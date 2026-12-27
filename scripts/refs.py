@@ -75,6 +75,7 @@ class Ref(NamedTuple):
     kind: str  # "link" or "path"
     raw_target: Optional[str] = None  # original HTML attribute value
     repeated_label: bool = False
+    html_tag: Optional[str] = None
 
     def file_path(self, target):
         return unquote(target.partition("?")[0]) if self.raw_target is not None else target
@@ -96,6 +97,7 @@ class HTMLLinks(HTMLParser):
     def __init__(self, block_lines):
         super().__init__(convert_charrefs=False)
         self.block_lines = block_lines
+        self.quote_prefixes = {}
         self.links = []
         self.ids = set()
         self.literal_tags = []
@@ -133,13 +135,16 @@ class HTMLLinks(HTMLParser):
                 continue
             for group in (2, 3, 4):
                 raw = attr[group]
-                if not raw or "\n" in raw:
-                    continue
-                target = unescape(raw).strip()
-                if not target or target.startswith("//") or URI_SCHEME.match(target):
+                if not raw:
                     continue
                 line, column = self.position_in(text, attr.start(group))
-                self.links.append(Ref(line, column, target, "link", raw))
+                pieces = raw.split("\n")
+                target = pieces[0] + "".join(
+                    piece[self.quote_prefixes.get(line + offset, 0):] for offset, piece in enumerate(pieces[1:], 1))
+                target = unescape(target).replace("\r", "").replace("\n", "").replace("\t", "").strip()
+                if not target or target.startswith("//") or URI_SCHEME.match(target):
+                    continue
+                self.links.append(Ref(line, column, target, "link", raw, html_tag=tag))
             break
 
 
@@ -152,6 +157,7 @@ def scan_html(lines, inline_source, excluded=()):
             if block is None:
                 line = ESCAPED_TAG.sub(lambda match: match[0][:-1] + " ", inline)
             if quote:
+                html.quote_prefixes[number] = quote.end()
                 line = " " * quote.end() + line[quote.end():]
         else:
             line = " " * len(line)
@@ -166,7 +172,7 @@ def leading_columns(text, prefix=""):
     return len((prefix + margin).expandtabs(4)) - len(prefix.expandtabs(4))
 
 
-def lines_outside_fences(text):
+def lines_outside_fences(text, *, heading_context=None):
     """Yield (line number, line, block type), with None for ordinary Markdown."""
     fence, raw_end = None, None
     html_block = False
@@ -301,6 +307,8 @@ def lines_outside_fences(text):
         else:
             paragraph_open = bool(block_content.strip()) and (
                 relative_indent >= 4 or not BLOCK_LINE.match(block_content.lstrip()))
+            if heading_context is not None:
+                heading_context[number] = (block_content, opener_depth, list_indent(depth), relative_indent, bool(item))
             yield number, line, None
         if not lazy or not paragraph_open:
             previous_depth = opener_depth
@@ -433,15 +441,19 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None):
             display = text[label_start + 1 : match.start()].strip().strip("`").strip()
             labels.append((label_start, match.start(), target, display))
         # Keep independent paths in the label and mask the destination.
-        raw[match.start() : match.end()] = " " * len(match[0])
-        masked[match.start() : match.end()] = " " * len(match[0])
+        spaces = ["\n" if char == "\n" else " " for char in match[0]]
+        raw[match.start() : match.end()] = spaces
+        masked[match.start() : match.end()] = spaces
 
+    html_attributes = []
     for ref in scan_html(lines, "".join(masked), definitions).links:
         links.setdefault(ref.line - 1, {})[ref.start] = ref
         if ref.raw_target is not None:
             start = offsets[ref.line - 1] + ref.start
             end = start + len(ref.raw_target)
-            raw[start:end] = masked[start:end] = " " * len(ref.raw_target)
+            spaces = ["\n" if char == "\n" else " " for char in ref.raw_target]
+            raw[start:end] = masked[start:end] = spaces
+            html_attributes.append((start, end))
 
     for match in EXTERNAL_URL.finditer("".join(masked)):
         raw[match.start() : match.end()] = masked[match.start() : match.end()] = " " * len(match[0])
@@ -451,7 +463,9 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None):
     for index, (number, line, fenced) in enumerate(lines):
         if fenced:
             continue
-        line_scan = LINE_SPAN.sub(lambda span: " " * len(span[0]), line)
+        start = offsets[index]
+        raw_line = "".join(raw[start : start + len(line)])
+        line_scan = LINE_SPAN.sub(lambda span: " " * len(span[0]), raw_line)
         for match in LINK_DESTINATION.finditer(line_scan):
             target = match[1].rstrip(".:")
             if target and not URI_SCHEME.match(match[1]):
@@ -514,9 +528,8 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None):
                     add(span.start(2) + match.start(), match[0])
             for match in PROSE_PATH.finditer(masked_line):
                 add(match.start(), match[0])
-        html_refs = [ref for ref in found.values() if ref.raw_target is not None]
         for match in VAR_PATH.finditer(line):
-            if not any(ref.start <= match.start() < ref.start + len(ref.raw_target) for ref in html_refs):
+            if not any(first <= start + match.start() < end for first, end in html_attributes):
                 add(match.start(), match[0])
         refs.extend(found[key] for key in sorted(found))
     return refs
@@ -603,23 +616,30 @@ def front_matter(lines):
 
 def anchors(text):
     text = text.replace("\r\n", "\n")
-    lines = list(lines_outside_fences(text))
+    contexts = {}
+    lines = list(lines_outside_fences(text, heading_context=contexts))
     _, blocks, source, table_lines, definitions = inline_regions(lines, len(text))
     source = "".join(mask_spans(source, inline_spans(source, blocks)))
     destinations = (match for start, end in blocks for _, match in markdown_links(source, start, end))
     source = "".join(mask_spans(source, destinations))
     seen, result = {}, scan_html(lines, source, definitions).ids
     paragraph = []
-    for number, line, fenced in lines:
+    previous_container = None
+    for number, _, block in lines:
         heading = None
-        if not fenced and number not in table_lines and number not in definitions:
-            atx = re.match(r"^[ ]{0,3}#{1,6}\s+(.*?)\s*#*\s*$", line)
+        if not block and number not in table_lines and number not in definitions:
+            content, depth, list_indent, indent, item = contexts[number]
+            container = (depth, list_indent)
+            if item or container != previous_container:
+                paragraph.clear()
+            previous_container = container
+            line = content.lstrip(" \t")
+            atx = re.match(r"^#{1,6}\s+(.*?)\s*#*\s*$", line) if indent < 4 else None
             if atx:
                 heading = atx[1]
-            elif paragraph and re.fullmatch(r"[ ]{0,3}(?:=+|-+)[ \t]*", line):
+            elif paragraph and indent < 4 and re.fullmatch(r"(?:=+|-+)[ \t]*", line):
                 heading = " ".join(paragraph)
-            elif line.strip() and not (BLOCK_LINE.match(line) or LIST_ITEM.match(line)
-                                       or LINK_DEFINITION.fullmatch(line) or QUOTE_START.match(line)):
+            elif line.strip() and not BLOCK_LINE.match(line):
                 paragraph.append(line.strip())
                 continue
         paragraph.clear()
