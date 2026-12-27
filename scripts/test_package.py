@@ -507,6 +507,15 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
 
+    def test_quoted_html_link_rewrites_decoded_target_and_preserves_explicit_anchor(self):
+        self.write(SKILL, FILES[SKILL] + '\n> <details>\n'
+                   '> <a\n>  href="../../references/R&amp;D.md&#35;details">Guide</a>\n> </details>\n')
+        self.write(f"{PLUGIN}/references/R&D.md", '<h3 id="details">Notes</h3>\n')
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/references/R&D.md", files)
+        self.assertIn('>  href="references/R&amp;D.md#details"', files["demo/SKILL.md"])
+
     def test_inline_path_can_name_a_markdown_file_containing_a_hash(self):
         self.write(PLAY, "# Procedure\n\n`../references/C#-guide.md`\n")
         self.write(f"{PLUGIN}/references/C#-guide.md", "# Guide\n")

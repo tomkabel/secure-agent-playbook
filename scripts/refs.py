@@ -10,6 +10,7 @@ ${CLAUDE_PLUGIN_ROOT}/.
 import os
 import re
 from bisect import bisect_right
+from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import NamedTuple
@@ -64,6 +65,7 @@ class Ref(NamedTuple):
     start: int  # column of the target within the line
     target: str  # as written, anchor included
     kind: str  # "link" or "path"
+    raw_target: str | None = None  # original HTML attribute value
 
     def partition_target(self, literal_exists=None):
         if self.kind == "link":
@@ -82,8 +84,10 @@ class HTMLLinks(HTMLParser):
     def __init__(self):
         super().__init__()
         self.links = []
+        self.ids = set()
 
     def handle_starttag(self, tag, attrs):
+        self.ids.update(value for key, value in attrs if value and (key == "id" or (tag == "a" and key == "name")))
         if tag not in ("a", "img"):
             return
         name = "href" if tag == "a" else "src"
@@ -92,7 +96,10 @@ class HTMLLinks(HTMLParser):
             if attr[1].lower() != name:
                 continue
             for group in (2, 3, 4):
-                target = attr[group]
+                raw = attr[group]
+                if not raw or "\n" in raw:
+                    continue
+                target = unescape(raw).strip()
                 if not target or target.startswith("//") or URI_SCHEME.match(target):
                     continue
                 line, column = self.getpos()
@@ -102,8 +109,24 @@ class HTMLLinks(HTMLParser):
                     column = len(prefix.rsplit("\n", 1)[1])
                 else:
                     column += len(prefix)
-                self.links.append(Ref(line, column, target, "link"))
+                self.links.append(Ref(line, column, target, "link", raw))
             break
+
+
+def scan_html(lines, *, include_inline=False):
+    html = HTMLLinks()
+    source = []
+    for _, line, block in lines:
+        if block == "html" or (include_inline and block is None):
+            line = QUOTE_START.sub(lambda match: " " * len(match[0]), line)
+            if block is None:
+                line = LINE_SPAN.sub(lambda match: " " * len(match[0]), line)
+        else:
+            line = " " * len(line)
+        source.append(line)
+    html.feed("\n".join(source))
+    html.close()
+    return html
 
 
 def leading_columns(text, prefix=""):
@@ -343,16 +366,12 @@ def find_refs(text, *, doc=None, plugin=None):
             start = match.start(1) - offsets[line_index]
             links.setdefault(line_index, {})[start] = Ref(line_index + 1, start, target, "link")
             display = text[label_start + 1 : match.start()].strip().strip("`").strip()
-            labels.append((label_start, match.start(), target.split("#", 1)[0], display))
+            labels.append((label_start, match.start(), target, display))
         # Keep independent paths in the label and mask the destination.
         raw[match.start() : match.end()] = " " * len(match[0])
         masked[match.start() : match.end()] = " " * len(match[0])
 
-    html = "\n".join(line if block == "html" else " " * len(line) for _, line, block in lines)
-    html_links = HTMLLinks()
-    html_links.feed(html)
-    html_links.close()
-    for ref in html_links.links:
+    for ref in scan_html(lines).links:
         links.setdefault(ref.line - 1, {})[ref.start] = ref
 
     for match in EXTERNAL_URL.finditer("".join(masked)):
@@ -397,12 +416,16 @@ def find_refs(text, *, doc=None, plugin=None):
                 return
             ref = Ref(number, column, target, "path")
             position = start + column
-            if doc is not None and placeholder_start(ref.partition_target()[0]) is None and any(
-                    first < position < last and placeholder_start(destination) is None
-                    and (display == ref.target == destination
-                         or resolve(doc, plugin, ref) == resolve(doc, plugin, Ref(number, column, destination, "link")))
-                    for first, last, destination, display in labels):
-                return
+            if doc is not None and placeholder_start(ref.partition_target()[0]) is None:
+                for first, last, destination, display in labels:
+                    label_link = Ref(number, column, destination, "link")
+                    if not first < position < last or placeholder_start(label_link.partition_target()[0]) is not None:
+                        continue
+                    path, (_, _, fragment) = resolve_reference(doc, plugin, ref)
+                    label_path, (_, _, label_fragment) = resolve_reference(doc, plugin, label_link)
+                    if (display == ref.target == destination
+                            or (path == label_path and (not fragment or unquote(fragment) == unquote(label_fragment)))):
+                        return
             found[column] = ref
 
         if not fenced:
@@ -491,9 +514,10 @@ def slug(heading):
 
 
 def anchors(text):
-    seen, result = {}, set()
+    lines = list(lines_outside_fences(text))
+    seen, result = {}, scan_html(lines, include_inline=True).ids
     paragraph = []
-    for _, line, fenced in lines_outside_fences(text):
+    for _, line, fenced in lines:
         heading = None
         if not fenced:
             atx = re.match(r"^[ ]{0,3}#{1,6}\s+(.*?)\s*#*\s*$", line)

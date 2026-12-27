@@ -16,6 +16,7 @@ import re
 import shutil
 import sys
 import zipfile
+from html import escape
 from pathlib import Path
 
 import refs
@@ -190,7 +191,10 @@ def rewrite(name, source, plugin, skill, staged):
             new = upstream_url(source, text, ref.target)
         if new and new != ref.target:
             line = lines[ref.line - 1]
-            end = ref.start + len(ref.target)
+            original = ref.raw_target if ref.raw_target is not None else ref.target
+            end = ref.start + len(original)
+            if ref.raw_target is not None:
+                new = escape(new).replace(" ", "&#32;").replace("\t", "&#9;")
             lines[ref.line - 1] = line[: ref.start] + new + line[end:]
     return "\n".join(lines).encode("utf-8")
 

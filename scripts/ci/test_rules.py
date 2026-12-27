@@ -142,6 +142,10 @@ class RuleTest(unittest.TestCase):
         self.write(PLAY, "[`data/asvs/V1.1.md`](../data/asvs/V1.1.md)\n")
         self.assert_passes("R4")
 
+    def test_r4_checks_inline_fragment_in_link_label_independently(self):
+        self.write(PLAY, "[`../data/asvs/V1.1.md#missing`](../data/asvs/V1.1.md)\n")
+        self.assert_fails("R4", PLAY, "no heading")
+
     def test_r4_accepts_a_multiline_link_label(self):
         self.write(PLAY, "[`data/asvs/V1.1.md`\ncontinued](../data/asvs/V1.1.md)\n")
         self.assert_passes("R4")
