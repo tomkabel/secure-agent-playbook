@@ -65,7 +65,7 @@ When the CLI gives no cost, the runner prices any reported tokens with the `clau
 
 ### Trigger
 
-A trial is one query, sent unchanged. It stops at the first `Skill` call, or after turn 3. With `--follow` it goes on until a play or reference file is read without an error, or the turn limit (10) is hit; only a skill call in the first 3 turns counts.
+A trial is one query, sent unchanged. Only calls to an evaluated skill in the first three turns count. In regular mode, a qualifying call ends the trial after accounting for the message. In follow mode, a qualifying call keeps the trial running until a later turn successfully reads a play or reference, or a trial limit is reached. A trial with no qualifying call ends at the CLI result or the start of the first turn beyond the scoring window, whichever comes first.
 
 `expected` lists the acceptable skills; `[]` means that none should load. A trial succeeds if the first skill called from these plugins is in `expected`, or, when `expected` is empty, if none is called.
 

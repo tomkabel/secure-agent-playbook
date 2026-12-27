@@ -78,8 +78,18 @@ class TranscriptTest(unittest.TestCase):
         stream = read([assistant(f"m{i}", use(str(i), "Glob", pattern="*")) for i in range(run.TRIGGER_WINDOW - 1)])
         self.assertFalse(stream.should_stop(True, PLUGINS))
         stream.feed(assistant("last", use("z", "Read", file_path="x")))
+        self.assertFalse(stream.should_stop(True, PLUGINS))
+        stream.feed(json.dumps({"type": "stream_event", "event": {
+            "type": "message_start", "message": {"id": "next", "usage": {}}}}))
         self.assertTrue(stream.should_stop(True, PLUGINS))
         self.assertTrue(stream.should_stop(False, PLUGINS))
+
+    def test_waits_for_later_skill_record_on_the_last_scored_turn(self):
+        stream = read([assistant("a"), assistant("b"), assistant("c", {"type": "text", "text": "checking"})])
+        self.assertFalse(stream.should_stop(False, PLUGINS))
+        stream.feed(assistant("c", use("skill", "Skill", skill="code-security-skills:sca-audit")))
+        self.assertTrue(stream.should_stop(False, PLUGINS))
+        self.assertFalse(stream.should_stop(True, PLUGINS))
 
     def test_a_trial_stops_only_when_the_message_is_priced(self):
         def event(**part):
@@ -521,7 +531,9 @@ class CommandLineTest(unittest.TestCase):
 
     def test_buffered_terminal_error_survives_trigger_stop(self):
         terminal = final("fixture execution failed", subtype="error_during_execution", cost=.35, error=True)
-        lines = [assistant(f"m{i}") for i in range(run.TRIGGER_WINDOW)] + [terminal]
+        next_turn = json.dumps({"type": "stream_event", "event": {
+            "type": "message_start", "message": {"id": "next", "usage": {}}}})
+        lines = [assistant(f"m{i}") for i in range(run.TRIGGER_WINDOW)] + [next_turn, terminal]
         with tempfile.TemporaryDirectory() as folder:
             out = Path(folder)
             code, report, _, _ = self.run_fake(lines, "trigger", "--limit", "1", out=out)

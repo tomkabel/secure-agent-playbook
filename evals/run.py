@@ -207,13 +207,15 @@ class Transcript:
 
     def should_stop(self, follow, plugins):
         """Whether a trigger trial has shown everything it is scored on."""
-        if self.open:
-            return False  # let the message finish, so that its cost is known
         calls = self.skill_calls()
         call = scored_trigger_skill(calls, skill_names(plugins)) if calls else None
-        if call is not None:
-            return not follow or bool(self.opened(plugins, after_skill=call))
-        return self.trigger_window_complete()
+        if call is None:
+            # Assistant records with the same ID can arrive separately. The
+            # start of the next turn establishes that the scoring window ended.
+            return self.trigger_window_complete() and len(self.usage) > TRIGGER_WINDOW
+        if self.open:
+            return False  # let the message finish, so that its cost is known
+        return not follow or bool(self.opened(plugins, after_skill=call))
 
     def cost(self):
         """(USD or None, estimated). Prefer the CLI's cost, then price its usage."""
