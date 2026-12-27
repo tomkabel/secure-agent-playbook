@@ -43,8 +43,8 @@ HTML_BLOCK = re.compile(
     r"title|tr|track|ul)(?=[\s>]|/>|$)", re.I,
 )
 HTML_INLINE = r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>"""
-HTML_DESTINATIONS = {"a": "href", "audio": "src", "iframe": "src", "img": "src",
-                     "source": "src", "track": "src", "video": "src"}
+HTML_DESTINATIONS = {"a": ("href",), "audio": ("src",), "iframe": ("src",), "img": ("src",),
+                     "source": ("src",), "track": ("src",), "video": ("src", "poster")}
 HTML_ATTR = re.compile(r"""\s+([^\s="'<>/`]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?""")
 REFERENCE_TITLE = r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\))"""
 LINK_DEFINITION = re.compile(
@@ -152,13 +152,15 @@ class HTMLLinks(HTMLParser):
         if tag in ("pre", "code"):
             self.literal_tags.append(tag)
         self.ids.update(value for key, value in attrs if value and (key == "id" or (tag == "a" and key == "name")))
-        name = HTML_DESTINATIONS.get(tag)
-        if name is None:
+        remaining = set(HTML_DESTINATIONS.get(tag, ()))
+        if not remaining:
             return
         text = self.get_starttag_text()
         for attr in HTML_ATTR.finditer(text, len(tag) + 1):
-            if attr[1].lower() != name:
+            name = attr[1].lower()
+            if name not in remaining:
                 continue
+            remaining.remove(name)
             for group in (2, 3, 4):
                 raw = attr[group]
                 if not raw:
@@ -175,7 +177,8 @@ class HTMLLinks(HTMLParser):
                         self.urls.append((line, target))
                     continue
                 self.links.append(Ref(line, column, target, "link", raw, html_tag=tag))
-            break
+            if not remaining:
+                break
 
 
 def scan_html(lines, inline_source=None, excluded=()):
@@ -302,7 +305,7 @@ def lines_outside_fences(text, *, heading_context=None):
             html = block_content.lstrip(" \t")
             raw_start = HTML_RAW.match(html)
             if raw_start:
-                html_block = not raw_start[1] or raw_start[1].lower() == "pre"
+                html_block = True
                 closing = r"</" + raw_start[1] + r"\s*>" if raw_start[1] else "-->"
                 raw_end = re.compile(closing, re.I)
             else:
@@ -648,8 +651,16 @@ def front_matter(lines):
                 return 0
         # The standalone packager can recognize the bundled metadata without PyYAML.
         keys = [line for line in body if line and not line.startswith((" ", "\t", "#", "- "))]
-        if keys and all(re.fullmatch(r"[\w-]+[ \t]*:[ \t]*(?![ \t]*[\[{]).*", line) for line in keys):
-            return number
+        if not keys:
+            return 0
+        for line in keys:
+            key = re.fullmatch(r"[\w-]+[ \t]*:[ \t]*(.*)", line)
+            if not key:
+                return 0
+            value = key[1]
+            if value.startswith(("[", "{")) and not re.fullmatch(r"(?:\[.*\]|\{.*\})(?:[ \t]+#.*)?", value.rstrip()):
+                return 0
+        return number
         return 0
     return 0
 

@@ -591,10 +591,25 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/after-comment.md", self.read_zip("skills/demo.zip"))
 
+    def test_link_after_raw_html_close_is_visible_without_reading_its_body(self):
+        self.write(f"{PLUGIN}/references/after-raw-tag.md", "# Guide\n")
+        for tag in ("style", "script", "textarea"):
+            with self.subTest(tag=tag):
+                self.write(SKILL, FILES[SKILL] + f'\n<{tag}>\n<a href="../../references/missing.md">Example</a>\n'
+                           f'</{tag}><a href="../../references/after-raw-tag.md">Guide</a>\n')
+                self.assertEqual(self.run_package(), (0, ""))
+                self.assertIn("demo/references/after-raw-tag.md", self.read_zip("skills/demo.zip"))
+
     def test_multiline_inline_example_has_no_fallback_link(self):
         self.write(PLAY, "# Procedure\n\nExample follows\n"
                    "    ```\n    [Example](missing.md)\n    ```\n")
         self.assertEqual(self.run_package(), (0, ""))
+
+    def test_standalone_front_matter_accepts_flow_values(self):
+        text = ('---\nname: demo\nallowed-tools: [Read, Grep]\nmetadata: {category: examples}\ndescription: |\n'
+                '  <div>\n---\n# Demo\n')
+        with mock.patch.object(package.refs, "yaml", None):
+            self.assertEqual(package.refs.anchors(text), {"demo"})
 
     def test_front_matter_html_cannot_hide_the_first_body_link(self):
         self.write(SKILL, '---\nname: demo\ndescription: |\n  <div id="phantom">\n---\n'
