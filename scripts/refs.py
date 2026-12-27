@@ -60,13 +60,17 @@ URL_LIST_ATTRIBUTES = {"archive", "itemtype", "ping"}
 ATTRIBUTE_ENTITY = re.compile(r"&(#(?:[xX][0-9a-fA-F]+|[0-9]+);?|[A-Za-z][A-Za-z0-9]*;?)")
 HTML_ATTR = re.compile(r"""\s+([^\s="'<>/`]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+)))?""")
 REFERENCE_TITLE = r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\))"""
-REFERENCE_DESTINATION = rf"(?P<target><[^<>]*>|\S+)(?:[ \t]+(?P<title>{REFERENCE_TITLE}))?"
-LINK_DEFINITION = re.compile(
-    r"""^[ \t]{0,3}\[(?!\^)(?P<label>(?:\\.|[^\[\]\\])+)\]:[ \t]*"""
-    rf"(?:{REFERENCE_DESTINATION})?[ \t]*$"
-)
+REFERENCE_NAME = r"^[ \t]{0,3}\[(?!\^)(?P<label>(?:\\.|[^\[\]\\])+)\]:[ \t]*"
+REFERENCE_TARGET = r"(?P<target><[^<>\n]*>|\S+)"
+REFERENCE_DESTINATION = rf"{REFERENCE_TARGET}(?:[ \t]+(?P<title>{REFERENCE_TITLE}))?"
+LINK_DEFINITION = re.compile(rf"{REFERENCE_NAME}(?:{REFERENCE_DESTINATION})?[ \t]*$")
 REFERENCE_DESTINATION_LINE = re.compile(rf"[ \t]*{REFERENCE_DESTINATION}[ \t]*$")
 REFERENCE_TITLE_LINE = re.compile(rf"[ \t]*{REFERENCE_TITLE}[ \t]*$")
+TITLE_OPEN = r"""(?P<opening>["'(])"""
+DEFINITION_TITLE_START = re.compile(rf"{REFERENCE_NAME}{REFERENCE_TARGET}[ \t]+{TITLE_OPEN}")
+DESTINATION_TITLE_START = re.compile(rf"[ \t]*{REFERENCE_TARGET}[ \t]+{TITLE_OPEN}")
+TITLE_LINE_START = re.compile(rf"[ \t]*{TITLE_OPEN}")
+URI_AUTOLINK = re.compile(r"<([A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]*)>")
 INLINE_FRAGMENT = re.compile(r"(?<=\.md)#", re.I)
 HTML_TOKEN = re.compile(HTML_INLINE)
 HEADING_INLINE = re.compile(SPAN.pattern + "|" + ESCAPED_TAG.pattern + "|" + HTML_INLINE)
@@ -657,6 +661,28 @@ def inline_regions(lines, text_length, heading_context=None, container_prefixes=
             depth = quote[0].count(">") if quote else 0
         return line[prefix:], prefix, depth, block, bool(context and context[4])
 
+    def definition_match(index, pattern, title_start):
+        content, _, depth, _, _ = container_line(index)
+        match = pattern.fullmatch(content)
+        if match:
+            return match, index
+        opening = title_start.match(content)
+        if not opening:
+            return None, index
+        closing = ")" if opening["opening"] == "(" else opening["opening"]
+        delimiter = re.compile(r"(?<!\\)(?:\\\\)*" + re.escape(closing))
+        if delimiter.search(content, opening.end()):
+            return None, index
+        parts = [content]
+        for last in range(index + 1, len(lines)):
+            following, _, next_depth, block, new_item = container_line(last)
+            if block not in (None, "html") or new_item or depth != next_depth or not following.strip():
+                break
+            parts.append(following)
+            if delimiter.search(following):
+                return pattern.fullmatch("\n".join(parts)), last
+        return None, index
+
     for index, (_, line, fenced) in enumerate(lines):
         offsets.append(cursor)
         quote = QUOTE_START.match(line)
@@ -668,14 +694,14 @@ def inline_regions(lines, text_length, heading_context=None, container_prefixes=
         content = line[quote.end():] if quote else line
         structural_content = content.lstrip() if in_list else content
         if not fenced and not paragraph_open and index + 1 not in definition_lines:
-            definition_content, column, definition_depth, _, _ = container_line(index)
-            definition = LINK_DEFINITION.fullmatch(definition_content)
+            _, column, definition_depth, _, _ = container_line(index)
+            definition, last = definition_match(index, LINK_DEFINITION, DEFINITION_TITLE_START)
             if definition:
                 target_match, target_index = definition, index
                 if not definition["target"] and index + 1 < len(lines):
                     following, next_column, next_depth, next_block, new_item = container_line(index + 1)
                     if not next_block and not new_item and next_depth == definition_depth:
-                        target_match = REFERENCE_DESTINATION_LINE.fullmatch(following)
+                        target_match, last = definition_match(index + 1, REFERENCE_DESTINATION_LINE, DESTINATION_TITLE_START)
                         target_index, column = index + 1, next_column
                 if target_match and target_match["target"]:
                     target = target_match["target"]
@@ -683,14 +709,15 @@ def inline_regions(lines, text_length, heading_context=None, container_prefixes=
                     if target.startswith("<") and target.endswith(">"):
                         target, column = target[1:-1], column + 1
                     ref = markdown_ref(target_index + 1, column, target)
-                    if target_index != index:
-                        definition_lines[target_index + 1] = None
+                    if not target_match["title"] and last + 1 < len(lines):
+                        _, _, next_depth, next_block, new_item = container_line(last + 1)
+                        if not next_block and not new_item and next_depth == definition_depth:
+                            title, title_end = definition_match(last + 1, REFERENCE_TITLE_LINE, TITLE_LINE_START)
+                            if title:
+                                last = title_end
                     definition_lines[index + 1] = (definition["label"], ref)
-                    if not target_match["title"] and target_index + 1 < len(lines):
-                        following, _, next_depth, next_block, new_item = container_line(target_index + 1)
-                        if (not next_block and not new_item and next_depth == definition_depth
-                                and REFERENCE_TITLE_LINE.fullmatch(following)):
-                            definition_lines[target_index + 2] = None
+                    for continuation in range(index + 1, last + 1):
+                        definition_lines[continuation + 1] = None
         definition_line = index + 1 in definition_lines
         block_start = fenced or BLOCK_LINE.match(structural_content) or item or definition_line
         table_row = not block_start and TABLE_PIPE.search(content)
@@ -1087,7 +1114,13 @@ def slug(heading, links):
         spans = list(reference_spans(masked, heading, 0, len(heading), links))
         for opening, closing, end, _ in reversed(spans):
             heading = heading[:opening] + heading[opening + 1:closing] + heading[end:]
-    text = HEADING_INLINE.sub(lambda token: "" if token[0].startswith("<") else token[0], heading)
+    def visible(token):
+        if not token[0].startswith("<"):
+            return token[0]
+        autolink = URI_AUTOLINK.fullmatch(token[0])
+        return autolink[1] if autolink else ""
+
+    text = HEADING_INLINE.sub(visible, heading)
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text).strip().lower()
     return re.sub(r"[^\w\- ]", "", text).replace(" ", "-")
 

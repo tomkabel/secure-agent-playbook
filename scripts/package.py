@@ -350,6 +350,8 @@ def replace_targets(text, replacements, paths):
             # Re-encode delimiters introduced by Markdown entity and escape decoding.
             suffix = separator + query + mark + fragment
             new = link_path + re.sub(r"[()<>\s\\]", lambda match: quote(match[0], safe=""), suffix)
+            new = refs.MARKDOWN_TARGET_TOKEN.sub(
+                lambda match: "&amp;" + match[2] + ";" if match[2] else match[0], new)
         if ref.yaml_quote == '"':
             new = json.dumps(new, ensure_ascii=False)[1:-1]
         elif ref.yaml_quote == "'":

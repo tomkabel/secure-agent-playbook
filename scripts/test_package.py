@@ -1267,6 +1267,32 @@ class PackageTest(unittest.TestCase):
         self.assertTrue(package.refs.has_anchor(entries["plays/workflow.md"].decode(), "referencesguidemdold"))
         package.check_links(entries)
 
+    def test_reference_definition_multiline_titles_do_not_hide_the_destination(self):
+        sources = (
+            'Read [guide].\n\n[guide]: ../../references/manual.md "First\n  second line"\n',
+            'Read [guide].\n\n[guide]:\n  ../../references/manual.md "First\n  second line"\n',
+            'Read [guide].\n\n[guide]: ../../references/manual.md\n  "First\n  second line"\n',
+        )
+        self.write(f"{PLUGIN}/references/manual.md", "# Manual\n")
+        for source in sources:
+            with self.subTest(source=source):
+                self.write(SKILL, source)
+                self.assertEqual(self.run_package(), (0, ""))
+                files = self.read_zip("skills/demo.zip")
+                self.assertIn("demo/references/manual.md", files)
+                self.assertNotIn("../../references/manual.md", files["demo/SKILL.md"])
+                self.assertIn("second line", files["demo/SKILL.md"])
+
+    def test_markdown_rebasing_does_not_decode_a_query_entity_twice(self):
+        self.write(SKILL, "[Guide](../../references/guide.md?mode=&amp;copy;)\n")
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("[Guide](references/guide.md?mode=&amp;copy;)", self.read_zip("skills/demo.zip")["demo/SKILL.md"])
+
+    def test_heading_uri_autolinks_contribute_their_visible_text_to_slugs(self):
+        self.assertTrue(package.refs.has_anchor("# Source <urn:isbn:9780131103627>\n",
+                                                "source-urnisbn9780131103627"))
+
     def test_reference_definitions_respect_continuations_and_list_indentation(self):
         sources = (
             "Read [guide].\n\n[guide]:\n  ../../references/manual.md\n",
