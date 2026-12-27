@@ -45,7 +45,7 @@ def cited(root):
     urls, cres, cwes = {}, {}, {}
     for path in documents(root):
         text = path.read_text(encoding="utf-8")
-        code = {n for n, _, fenced in refs.lines_outside_fences(text) if fenced}
+        code = {n for n, _, block in refs.lines_outside_fences(text) if block == "literal"}
         for number, line in enumerate(text.split("\n"), 1):
             place = f"{path.relative_to(root).as_posix()}:{number}"
             prose = "" if number in code else refs.SPAN.sub(" ", line)

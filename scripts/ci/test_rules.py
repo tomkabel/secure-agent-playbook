@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import links  # noqa: E402
 import rules  # noqa: E402
 
 CODE = "plugins/code-security-skills"
@@ -69,6 +70,13 @@ class RuleTest(unittest.TestCase):
     def assert_fails(self, name, path, fragment):
         found = rules.check(self.root, only={name})
         self.assertTrue(any(f[1] == path and fragment in f[3] for f in found), found)
+
+    def test_advisory_urls_include_html_blocks_but_skip_code_fences(self):
+        self.write(PLAY, '<details>\n<a href="https://owasp.org/guide">Guide</a>\n</details>\n\n'
+                   '```text\nhttps://owasp.org/literal\n```\n')
+        urls, _, _ = links.cited(self.root)
+        self.assertIn("https://owasp.org/guide", urls)
+        self.assertNotIn("https://owasp.org/literal", urls)
 
     def test_r1_allowed_tools(self):
         self.replace(SKILL, "license:", "allowed-tools: Read, Grep\nlicense:")

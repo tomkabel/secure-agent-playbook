@@ -27,6 +27,7 @@ QUOTE_START = re.compile(r"^[ \t]{0,3}>[ \t]?(?:[ \t]{0,3}>[ \t]?)*")
 FENCE = re.compile(r"^\s*(`{3,}(?!`)|~{3,}(?!~))(.*)$")
 SPAN = re.compile(r"(?<![\\`])(?:\\\\)*(?:\\`)?(`+)(?!`)((?:[^\n]|\n(?![ \t]*\n))+?)(?<!`)\1(?!`)")
 EXTERNAL_URL = re.compile(r"<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]+>|\b(?:https?|ftp)://[^<>\s`|)]+", re.I)
+ESCAPED_TAG = re.compile(r"(?<!\\)(?:\\\\)*\\<")
 HTML_RAW = re.compile(r"^[ \t]{0,3}(?:<!--|<(pre|script|style|textarea)(?=[ \t>]|$))", re.I)
 HTML_BLOCK = re.compile(
     r"^</?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|"
@@ -123,7 +124,7 @@ def scan_html(lines, inline_source=None):
     for index, (_, line, block) in enumerate(lines):
         if block == "html" or (inline_lines is not None and block is None):
             if block is None:
-                line = inline_lines[index]
+                line = ESCAPED_TAG.sub(lambda match: match[0][:-1] + " ", inline_lines[index])
             quote = QUOTE_START.match(lines[index][1])
             if quote:
                 line = " " * quote.end() + line[quote.end():]
@@ -233,12 +234,14 @@ def lines_outside_fences(text):
         if not fence and not raw_end and relative_indent < 4:
             html = block_content.lstrip(" \t")
             raw_start = HTML_RAW.match(html)
-            html_block = not raw_start and bool(HTML_BLOCK.match(html))
             if raw_start:
+                html_block = (raw_start[1] or "").lower() == "pre"
                 closing = r"</" + raw_start[1] + r"\s*>" if raw_start[1] else "-->"
                 raw_end = re.compile(closing, re.I)
-            elif html_block:
-                raw_end = re.compile(r"^[ \t]*$")
+            else:
+                html_block = bool(HTML_BLOCK.match(html))
+                if html_block:
+                    raw_end = re.compile(r"^[ \t]*$")
             if raw_end:
                 block_depth = opener_depth
                 outer_indent = list_indent(0)
@@ -460,8 +463,10 @@ def find_refs(text, *, doc=None, plugin=None, dedupe_labels=False):
                     add(span.start(2) + match.start(), match[0])
             for match in PROSE_PATH.finditer(masked_line):
                 add(match.start(), match[0])
+        html_refs = [ref for ref in found.values() if ref.raw_target is not None]
         for match in VAR_PATH.finditer(line):
-            add(match.start(), match[0])
+            if not any(ref.start <= match.start() < ref.start + len(ref.raw_target) for ref in html_refs):
+                add(match.start(), match[0])
         refs.extend(found[key] for key in sorted(found))
     return refs
 

@@ -516,6 +516,30 @@ class PackageTest(unittest.TestCase):
         self.assertIn("demo/references/R&D.md", files)
         self.assertIn('>  href="references/R&amp;D.md#details"', files["demo/SKILL.md"])
 
+    def test_html_root_link_with_whitespace_is_rewritten_once(self):
+        self.write(SKILL, FILES[SKILL] + '\n<details>\n'
+                   '<a href=" ${CLAUDE_PLUGIN_ROOT}/references/html-root.md ">Guide</a>\n</details>\n')
+        self.write(f"{PLUGIN}/references/html-root.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn('<a href="references/html-root.md">Guide</a>', files["demo/SKILL.md"])
+        self.assertIn("demo/references/html-root.md", files)
+
+    def test_pre_stages_html_links_and_ignores_markdown_examples(self):
+        self.write(SKILL, FILES[SKILL] + '\n<pre>\n'
+                   '<a href="../../templates/pre-only.md">Guide</a>\n'
+                   '[Literal](../../templates/missing.md)\n</pre>\n')
+        self.write(f"{PLUGIN}/templates/pre-only.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn('<a href="templates/pre-only.md">Guide</a>', files["demo/SKILL.md"])
+        self.assertIn("demo/templates/pre-only.md", files)
+
+    def test_escaped_html_id_is_not_an_anchor(self):
+        self.write(PLAY, "# Procedure\n\n[Guide](../references/guide.md#notes)\n")
+        self.write(f"{PLUGIN}/references/guide.md", 'Literal HTML: \\<a id="notes">Notes</a>\n')
+        self.assert_fails("guide.md#notes (no heading)")
+
     def test_html_url_path_is_decoded_for_lookup_and_encoded_in_the_archive(self):
         self.write(SKILL, FILES[SKILL] + '\n<details>\n'
                    '<a href="../../references/reading%20notes.md?view=1#notes">Notes</a>\n</details>\n')
