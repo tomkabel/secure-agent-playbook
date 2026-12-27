@@ -139,6 +139,11 @@ class Transcript:
         self.malformed_turns = set()
         self.unknown_turn = None
         self.unidentified_usage = {}
+        self.unidentified_streams = []
+        self.anonymous_usage = None
+        self.anonymous_first_unknown = False
+        self.active_stream_id = None
+        self.latest_started_turn = 0
         self.unidentified_open = False
         self.earlier_open_usage = False
         self.tools = []
@@ -161,21 +166,28 @@ class Transcript:
                 ident = start.get("id")
                 usage = usage_counters(start.get("usage"))
                 self.earlier_open_usage |= self.open is not None or self.unidentified_open
+                if self.anonymous_usage is not None:
+                    self.unidentified_streams.append(self.anonymous_usage)
+                    self.anonymous_usage = None
                 self.unidentified_open = not isinstance(ident, str) or not ident
                 if self.unidentified_open:
-                    if self.unknown_turn is None:
+                    self.active_stream_id = self.open = None
+                    self.anonymous_first_unknown = self.unknown_turn is None
+                    self.latest_started_turn = max(self.latest_started_turn, len(self.usage) + 1)
+                    if self.anonymous_first_unknown:
                         self.unknown_turn = len(self.usage) + 1
-                    self.unidentified_usage = merge_usage(self.unidentified_usage, usage)
-                    self.open = None
+                    self.anonymous_usage = usage
                 else:
-                    self.open = ident
+                    self.active_stream_id = self.open = ident
                     self.usage[ident] = merge_usage(self.usage.get(ident, {}), usage)
+                    self.latest_started_turn = max(self.latest_started_turn, list(self.usage).index(ident) + 1)
             elif part.get("type") == "message_delta":
                 usage = usage_counters(part.get("usage"))
-                if self.open:
-                    self.usage[self.open] = merge_usage(self.usage[self.open], usage)
-                elif self.unidentified_open:
-                    self.unidentified_usage = merge_usage(self.unidentified_usage, usage)
+                if self.active_stream_id:
+                    ident = self.active_stream_id
+                    self.usage[ident] = merge_usage(self.usage[ident], usage)
+                elif self.anonymous_usage is not None:
+                    self.anonymous_usage = merge_usage(self.anonymous_usage, usage)
                 if "output_tokens" in usage:
                     self.open = None
                     self.unidentified_open = False
@@ -183,14 +195,24 @@ class Transcript:
             ident = message.get("id")
             usage = usage_counters(message.get("usage"))
             if not isinstance(ident, str) or not ident:
+                active = self.active_stream_id
                 if self.unknown_turn is None:
-                    self.unknown_turn = (list(self.usage).index(self.open) + 1
-                                         if self.open else len(self.usage) + 1)
-                if self.open:
-                    self.usage[self.open] = merge_usage(self.usage[self.open], usage)
+                    self.unknown_turn = list(self.usage).index(active) + 1 if active else len(self.usage) + 1
+                if active:
+                    self.usage[active] = merge_usage(self.usage[active], usage)
+                elif self.anonymous_usage is not None:
+                    self.anonymous_usage = merge_usage(self.anonymous_usage, usage)
                 else:
                     self.unidentified_usage = merge_usage(self.unidentified_usage, usage)
                 return
+            if self.anonymous_usage is not None and ident not in self.usage:
+                usage = merge_usage(self.anonymous_usage, usage)
+                self.active_stream_id = ident
+                self.open = ident if self.unidentified_open else None
+                self.anonymous_usage = None
+                self.unidentified_open = False
+                if self.anonymous_first_unknown:
+                    self.unknown_turn = None
             self.usage[ident] = merge_usage(self.usage.get(ident, {}), usage)
             turn = list(self.usage).index(ident) + 1
             content = message.get("content")
@@ -271,7 +293,8 @@ class Transcript:
 
     def trigger_window_closed(self):
         # The next turn proves that all assistant records for the window arrived.
-        return len(self.usage) > TRIGGER_WINDOW and self.trigger_window_complete()
+        return (max(len(self.usage), self.latest_started_turn) > TRIGGER_WINDOW
+                and self.trigger_window_complete())
 
     def should_stop(self, follow, plugins):
         """Whether a trigger trial has shown everything it is scored on."""
@@ -281,6 +304,16 @@ class Transcript:
         if self.open:
             return False  # let the message finish, so that its cost is known
         return not follow or bool(self.opened(plugins, after_skill=call))
+
+    def usage_incomplete(self):
+        terminal = usage_counters((self.result or {}).get("usage"))
+        if {"input_tokens", "output_tokens"} <= terminal.keys():
+            return False
+        usage = [*self.usage.values(), *self.unidentified_streams]
+        if self.anonymous_usage is not None:
+            usage.append(self.anonymous_usage)
+        return (self.open is not None or self.unidentified_open or self.earlier_open_usage
+                or any(not counters for counters in usage))
 
     def cost(self):
         """(USD or None, estimated). Prefer the CLI's cost, then price its usage."""
@@ -295,7 +328,7 @@ class Transcript:
         if valid_count(result.get("total_cost_usd")):
             return result["total_cost_usd"], False
         streamed = collections.Counter(counters(self.unidentified_usage))
-        for usage in self.usage.values():
+        for usage in [*self.usage.values(), *self.unidentified_streams, self.anonymous_usage]:
             streamed.update(counters(usage))
         terminal = counters(result.get("usage"))
         # These sources overlap, but either can omit counters. Reconcile each
@@ -545,8 +578,7 @@ def run_trial(trial, cfg, args, plugins, auth, out):
         cost, attempt_estimated = stream.cost()
         spent += cost or 0
         estimated |= attempt_estimated
-        usage_incomplete = stream.open is not None or stream.unidentified_open or stream.earlier_open_usage
-        unknown += cost is None or (attempt_estimated and usage_incomplete)
+        unknown += cost is None or (attempt_estimated and stream.usage_incomplete())
         subtype = result.get("subtype")
         malformed_stop = subtype is not None and not isinstance(subtype, str)
         stop = subtype if isinstance(subtype, str) else None

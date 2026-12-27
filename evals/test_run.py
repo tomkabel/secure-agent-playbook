@@ -130,6 +130,30 @@ class TranscriptTest(unittest.TestCase):
             "usage": {"output_tokens": 100, "cache_creation": {"ephemeral_1h_input_tokens": 0}}}})
         self.assertEqual(read([start, delta]).cost(), (.005, True))
 
+    def test_stream_and_assistant_usage_are_reconciled_when_one_id_is_missing(self):
+        for stream_id, assistant_id in ((None, "a"), ("a", None)):
+            with self.subTest(stream_id=stream_id):
+                start = json.dumps({"type": "stream_event", "event": {"type": "message_start",
+                    "message": {"id": stream_id, "usage": {"input_tokens": 1000}}}})
+                delta = json.dumps({"type": "stream_event", "event": {"type": "message_delta",
+                    "usage": {"output_tokens": 100}}})
+                for records in ([start, delta, assistant(assistant_id, output=100)],
+                                [start, assistant(assistant_id, output=100), delta]):
+                    self.assertEqual(read(records).cost(), (.003, True))
+
+    def test_unidentified_fourth_stream_start_closes_the_scoring_window(self):
+        start = json.dumps({"type": "stream_event", "event": {"type": "message_start", "message": {}}})
+        stream = read([assistant("a"), assistant("b"), assistant("c"), start])
+        self.assertTrue(stream.trigger_window_closed())
+
+    def test_missing_usage_for_a_completed_message_keeps_the_estimate_incomplete(self):
+        absent = json.dumps({"type": "assistant", "message": {"id": "a", "content": []}})
+        stream = read([absent, assistant("b")])
+        self.assertEqual(stream.cost(), (.0021, True))
+        self.assertTrue(stream.usage_incomplete())
+        stream.feed(json.dumps({"type": "result", "usage": {"input_tokens": 2000, "output_tokens": 50}}))
+        self.assertFalse(stream.usage_incomplete())
+
     def test_cost_is_estimated_without_a_result_event(self):
         cost, estimated = read([assistant("m1", output=100)]).cost()
         self.assertTrue(estimated)
