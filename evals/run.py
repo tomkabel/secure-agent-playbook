@@ -594,15 +594,14 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                     if time.monotonic() >= timeout_at:
                         terminate("timeout")
 
-            def request_trigger_stop():
+            def request_trigger_stop(received_at):
                 nonlocal stop_requested
                 if (stop_requested is not None or stream.result is not None or cfg["kind"] != "trigger"
                         or not stream.should_stop(cfg["follow"], plugins)):
                     return
                 with termination_lock:
-                    now = time.monotonic()
-                    if now < timeout_at and termination_reason is None:
-                        stop_requested = now
+                    if received_at < timeout_at:
+                        stop_requested = received_at
 
             timer = threading.Timer(cfg["timeout"], terminate, args=("timeout",))
             timer.start()
@@ -652,7 +651,7 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                                 received_at = pending_result_at if pending_result_at is not None else chunk_at
                                 consume(raw, "\n", received_at)
                                 pending_result_at = None
-                                request_trigger_stop()
+                                request_trigger_stop(chunk_at)
                             pending = bytearray(lines[-1])
                         # A complete-looking record can buy time for cleanup, but
                         # only a delimited line or EOF can commit it.
@@ -669,11 +668,12 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                             pending_result_at = None
                     if pending:
                         if stream_closed:
-                            consume(pending, "", pending_result_at if pending_result_at is not None else chunk_at)
+                            received_at = pending_result_at if pending_result_at is not None else chunk_at
+                            consume(pending, "", received_at)
+                            request_trigger_stop(received_at)
                         else:
                             stream.truncated_record = stream.result is None
                             log.write(pending.decode("utf-8", errors="replace"))
-                    request_trigger_stop()
                     stopped = stopped or (stop_requested is not None and stream.result is None)
             finally:
                 try:
@@ -697,9 +697,9 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
         stderr = error_path.read_text(encoding="utf-8", errors="replace")
         stream.timed_out = stop_requested is None and (
             result_received >= timeout_at if result_received is not None else termination_reason == "timeout")
-        if stream.result is None and status:
-            stopped = stopped and termination_reason == "trigger"
-            if not stopped:
+        if stream.result is None and (status or stream.truncated_record):
+            stopped = stopped and termination_reason in ("trigger", "timeout")
+            if status and not stopped:
                 stderr = f"{stderr}\nlauncher exited with status {status}"
         return stream, stopped, stderr
     finally:
@@ -746,8 +746,7 @@ def run_trial(trial, cfg, args, plugins, auth, out):
                 follow_up_incomplete = follow and not opened
         observed_turns = max(len(stream.usage), stream.unknown_turn or 0)
         incomplete = trigger and call is None and not stream.trigger_window_complete(observed_turns)
-        missing = (stream.timed_out or stream.truncated_record or incomplete
-                   or (not result and not stopped) or (failed and not decided))
+        missing = stream.timed_out or incomplete or (not result and not stopped) or (failed and not decided)
         error = "launcher timed out" if stream.timed_out else ""
         if stream.truncated_record:
             error = (error + " incomplete terminal transcript record").strip()

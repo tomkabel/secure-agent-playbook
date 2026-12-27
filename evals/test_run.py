@@ -851,6 +851,22 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(report["detection"]["trials"], 1)
         self.assertEqual(report["detection"]["cost_usd"], .35)
 
+    def test_trigger_record_read_before_deadline_scores_after_slow_parsing(self):
+        settings = run.settings
+        feed = run.Transcript.feed
+        call = assistant("a", use("skill", "Skill", skill="code-security-skills:sca-audit"))
+
+        def slow_feed(stream, line):
+            time.sleep(.5)
+            return feed(stream, line)
+
+        with (mock.patch.object(run, "settings", side_effect=lambda kind, args:
+                                {**settings(kind, args), "timeout": .35}),
+              mock.patch.object(run.Transcript, "feed", slow_feed)):
+            code, report, _, _ = self.run_fake([call], "trigger", "--limit", "1", hang=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["trials"], 1)
+
     def test_late_terminal_result_is_only_billed_when_the_timer_did_not_run(self):
         settings = run.settings
         with (mock.patch.object(run, "settings", side_effect=lambda kind, args:
@@ -869,6 +885,14 @@ class CommandLineTest(unittest.TestCase):
                                            cleanup=True, cleanup_delay=.06, exit_code=3)
         self.assertEqual(code, 0)
         self.assertEqual(report["trigger"]["missing"], 1)
+
+    def test_intentional_stop_preserves_trigger_score_with_a_truncated_tail(self):
+        call = assistant("a", use("skill", "Skill", skill="code-security-skills:sca-audit"))
+        code, report, _, _ = self.run_fake([call, '{"type":"stream_event"'],
+                                           "trigger", "--limit", "1", hang=True, final_newline=False)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["trials"], 1)
+        self.assertEqual(report["trigger"]["cost_unknown_attempts"], 1)
 
     def test_truncated_final_record_at_eof_leaves_spend_incomplete(self):
         code, report, _, _ = self.run_fake([assistant("a"), '{"type":"result"'],
