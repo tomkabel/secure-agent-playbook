@@ -93,6 +93,9 @@ def tree_hash(*roots):
 
 # ---------------------------------------------------------------- transcript
 
+def object_fields(value):
+    return value if isinstance(value, dict) else {}
+
 class Transcript:
     """Incremental reader of `claude -p --output-format stream-json --verbose`."""
 
@@ -110,25 +113,25 @@ class Transcript:
             return
         if not isinstance(event, dict):
             return
-        kind, message = event.get("type"), event.get("message") or {}
+        kind, message = event.get("type"), object_fields(event.get("message"))
         if kind == "stream_event":
-            part = event.get("event") or {}
+            part = object_fields(event.get("event"))
             if part.get("type") == "message_start":
-                start = part.get("message") or {}
+                start = object_fields(part.get("message"))
                 self.open = start.get("id")
-                self.usage[self.open] = start.get("usage") or {}
+                self.usage[self.open] = object_fields(start.get("usage"))
             elif part.get("type") == "message_delta" and self.open:
-                self.usage[self.open] = {**self.usage[self.open], **(part.get("usage") or {})}
+                self.usage[self.open] = {**self.usage[self.open], **object_fields(part.get("usage"))}
                 self.open = None
         elif kind == "assistant":
             ident = message.get("id")
-            self.usage[ident] = {**self.usage.get(ident, {}), **(message.get("usage") or {})}
+            self.usage[ident] = {**self.usage.get(ident, {}), **object_fields(message.get("usage"))}
             turn = list(self.usage).index(ident) + 1
             content = message.get("content")
             for block in content if isinstance(content, list) else []:
                 if isinstance(block, dict) and block.get("type") == "tool_use":
                     self.tools.append({"id": block.get("id"), "name": block.get("name"),
-                                       "input": block.get("input") or {}, "turn": turn})
+                                       "input": object_fields(block.get("input")), "turn": turn})
         elif kind == "user" and isinstance(message.get("content"), list):
             for block in message["content"]:
                 if isinstance(block, dict) and block.get("type") == "tool_result" and not block.get("is_error"):
@@ -170,34 +173,36 @@ class Transcript:
         def valid(value):
             return type(value) in (int, float) and 0 <= value < float("inf")
 
-        def priced(usage):
-            if not isinstance(usage, dict):
-                return {}
-            amounts = {key: usage[key] * price for key, price in PRICES.items()
-                       if not key.startswith("ephemeral_") and valid(usage.get(key))}
-            written = usage.get("cache_creation")
-            written = written if isinstance(written, dict) else {}
-            breakdown = {key: written[key] if valid(written.get(key)) else usage.get(key)
-                         for key in PRICES if key.startswith("ephemeral_")}
-            cache_amounts = [tokens * PRICES[key] for key, tokens in breakdown.items() if valid(tokens)]
-            if cache_amounts:
-                amounts["cache_creation"] = sum(cache_amounts)
-            elif valid(usage.get("cache_creation_input_tokens")):
-                amounts["cache_creation"] = usage["cache_creation_input_tokens"] * PRICES["ephemeral_5m_input_tokens"]
-            return amounts
+        cache_durations = ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")
+        cache_total = "cache_creation_input_tokens"
+
+        def counters(usage):
+            usage = object_fields(usage)
+            values = {key: usage[key] for key in PRICES if valid(usage.get(key))}
+            written = object_fields(usage.get("cache_creation"))
+            values.update({key: written[key] for key in cache_durations if valid(written.get(key))})
+            known_writes = sum(values.get(key, 0) for key in cache_durations)
+            if valid(usage.get(cache_total)):
+                values[cache_total] = max(usage[cache_total], known_writes)
+            elif any(key in values for key in cache_durations):
+                values[cache_total] = known_writes
+            return values
 
         result = self.result or {}
         if valid(result.get("total_cost_usd")):
             return result["total_cost_usd"], False
         streamed = collections.Counter()
         for usage in self.usage.values():
-            streamed.update(priced(usage))
-        terminal = priced(result.get("usage"))
-        # The terminal summary and transcript overlap. A partial summary can omit
-        # counters or report zero, so keep the greater observed amount per category.
-        keys = streamed.keys() | terminal.keys()
-        if keys:
-            return sum(max(streamed[key], terminal.get(key, 0)) for key in keys) / 1e6, True
+            streamed.update(counters(usage))
+        terminal = counters(result.get("usage"))
+        # These sources overlap, but either can omit counters. Reconcile each
+        # category before pricing cache tokens with an unknown duration.
+        merged = {key: max(streamed[key], terminal.get(key, 0)) for key in streamed.keys() | terminal.keys()}
+        if merged:
+            known_writes = sum(merged.get(key, 0) for key in cache_durations)
+            remaining = max(0, merged.get(cache_total, 0) - known_writes)
+            priced = sum(merged.get(key, 0) * price for key, price in PRICES.items())
+            return (priced + remaining * PRICES["ephemeral_5m_input_tokens"]) / 1e6, True
         return None, False
 
 

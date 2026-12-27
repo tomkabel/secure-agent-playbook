@@ -114,6 +114,25 @@ class TranscriptTest(unittest.TestCase):
                 self.assertEqual(read([assistant("m1", output=100), terminal]).cost(), (expected, True))
 
 
+    def test_partial_cache_usage_preserves_each_duration_and_the_unsplit_remainder(self):
+        cases = [
+            ({"cache_creation": {"ephemeral_5m_input_tokens": 1000}},
+             {"cache_creation": {"ephemeral_1h_input_tokens": 1000}}, .0065),
+            ({}, {"cache_creation_input_tokens": 1500,
+                  "cache_creation": {"ephemeral_1h_input_tokens": 1000}}, .00525),
+        ]
+        for streamed, terminal, cost in cases:
+            with self.subTest(streamed=streamed, terminal=terminal):
+                stream = read([json.dumps({"type": "assistant", "message": {"id": "a", "usage": streamed}}),
+                               json.dumps({"type": "result", "usage": terminal})])
+                self.assertEqual(stream.cost(), (cost, True))
+
+    def test_malformed_usage_does_not_hide_the_reported_charge(self):
+        stream = read([json.dumps({"type": "assistant", "message": {"id": "a", "usage": "invalid"}}),
+                       final("ok", cost=.5)])
+        self.assertEqual(stream.cost(), (.5, False))
+
+
 class DetectionGradingTest(unittest.TestCase):
     def setUp(self):
         self.case = run.load_cases()["case01"]
