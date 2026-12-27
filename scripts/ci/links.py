@@ -65,11 +65,17 @@ def cited(root):
             targets_by_line.setdefault(number, []).append(target)
         for number, target in html.urls:
             targets_by_line.setdefault(number, []).extend(URL.findall(target))
+        header = [line for number, line, block in blocks if number > 1 and block == "metadata"]
+        indent = refs.metadata_indent(header)
         for number, line, block in blocks:
             place = f"{path.relative_to(root).as_posix()}:{number}"
             targets = targets_by_line.get(number, [])
             if block is None:
                 targets.extend(URL.findall(prose[number - 1]))
+            elif block == "metadata":
+                key = refs.YAML_KEY.fullmatch(line[indent:])
+                if key and (url := URL.match(key["value"].lstrip("\"'"))):
+                    targets.append(url[0])
             for url in targets:
                 url = url.rstrip(".,:;")
                 if PUBLIC.match(url) and not SKIP.search(url):

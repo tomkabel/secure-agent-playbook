@@ -258,7 +258,7 @@ class HTMLLinks(HTMLParser):
         if not target or target.startswith("//"):
             return
         if URI_SCHEME.match(target):
-            if line in self.block_lines or self.inline_urls:
+            if (line in self.block_lines or self.inline_urls) and target.lower().startswith(("http://", "https://")):
                 self.urls.append((line, target))
         elif bundle:
             self.links.append(Ref(line, column, target, "link", raw, html_tag=tag))
@@ -358,9 +358,11 @@ def consume_list_markers(content, prefix, stack, marker):
     return end
 
 
-def lines_outside_fences(text, *, heading_context=None, container_prefixes=None, recognize_html_containers=True):
+def lines_outside_fences(text, *, heading_context=None, container_prefixes=None, completed_fences=None,
+                         recognize_html_containers=True):
     """Yield (line number, line, block type), with None for ordinary Markdown."""
     fence, raw_end = None, None
+    fence_start = None
     html_block = False
     block_depth, outer_indent, inner_indent = 0, 0, 0
     block_nested_indents = ()
@@ -375,7 +377,7 @@ def lines_outside_fences(text, *, heading_context=None, container_prefixes=None,
     front_matter_end = front_matter(lines)
     for number, line in enumerate(lines, 1):
         if number <= front_matter_end:
-            yield number, line, "literal"
+            yield number, line, "metadata"
             continue
         quote = QUOTE_START.match(line)
         depth = quote[0].count(">") if quote else 0
@@ -476,10 +478,13 @@ def lines_outside_fences(text, *, heading_context=None, container_prefixes=None,
             yield number, line, "fence"
             if (match and depth == block_depth and match[1][0] == fence[0]
                     and len(match[1]) >= len(fence) and not match[2].strip()):
+                if completed_fences is not None:
+                    completed_fences[fence_start] = number
                 fence = None
         elif match and (match[1][0] == "~" or "`" not in match[2]):
             paragraph_open = False
             fence, block_depth = match[1], opener_depth
+            fence_start = number
             outer_indent = list_indent(0)
             inner_indent = list_indent(opener_depth) if opener_depth else 0
             block_nested_indents = tuple(list_indent(i) for i in range(1, opener_depth))
@@ -502,22 +507,27 @@ HTML_CONTAINER_START = re.compile(r"<([A-Za-z][A-Za-z0-9-]*)(?=[\s>]|/>)")
 def mask_html_examples(text, lines):
     if not any(block == "html" for _, _, block in lines):
         return lines
-    without_html_containers = lines_outside_fences(text, recognize_html_containers=False)
+    completed_fences = {}
+    without_html_containers = list(lines_outside_fences(
+        text, completed_fences=completed_fences, recognize_html_containers=False,
+    ))
     result = []
     previous_block = previous_second = None
     container = closing = None
-    example = False
+    example, fence_end = False, None
     for (number, line, block), (_, _, second) in zip(lines, without_html_containers):
         content = QUOTE_START.sub("", line).lstrip()
         if block == "html" and previous_block != "html":
             opening = HTML_CONTAINER_START.match(content)
             container = opening[1] if opening else None
-        if second != "fence":
+        previous_closed = fence_end == number - 1
+        if second != "fence" or previous_closed:
             example = False
-        elif previous_second != "fence" and block == "html":
+        if second == "fence" and (previous_second != "fence" or previous_closed) and block == "html":
             example = True
+            fence_end = completed_fences.get(number)
             closing = re.compile(r"</" + re.escape(container) + r"\s*>", re.I) if container else None
-        if example and (closing.search(content) if closing else block != "html"):
+        if example and fence_end is None and (closing.search(content) if closing else block != "html"):
             example = False
         result.append((number, line, "fence" if example else block))
         previous_block, previous_second = block, second

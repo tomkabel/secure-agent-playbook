@@ -304,7 +304,7 @@ def redirect_heading_links(entries, redirects):
         for ref in reversed(refs.find_refs(text)):
             rooted = ref.kind == "path" and not document_relative(ref)
             path, separator, fragment = ref.partition_target(lambda literal: archive_path(name, literal, rooted) in entries)
-            if not fragment or refs.placeholder_start(ref.path_component(path)) is not None:
+            if not fragment:
                 continue
             target = archive_path(name, ref.file_path(path), rooted)
             redirect = redirects.get(target, {}).get(unquote(fragment))

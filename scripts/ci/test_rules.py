@@ -104,6 +104,15 @@ class RuleTest(unittest.TestCase):
         self.assertIn("https://owasp.org/large.png", urls)
         self.assertNotIn("https://owasp.org/example-path", urls)
 
+    def test_advisory_keeps_plain_metadata_urls_but_ignores_non_http_destinations(self):
+        self.write(PLAY, '---\nsource: "https://owasp.org/metadata"\n---\n\n'
+                   '<details>\n<a href="mailto:contact@example.org?body=https://owasp.org/embedded">Email</a>\n'
+                   'Read https://owasp.org/visible-text.\n</details>\n')
+        urls, _, _ = links.cited(self.root)
+        self.assertEqual(urls["https://owasp.org/metadata"], f"{PLAY}:2")
+        self.assertIn("https://owasp.org/visible-text", urls)
+        self.assertNotIn("https://owasp.org/embedded", urls)
+
     def test_advisory_parses_inline_html_targets_without_tooltip_examples(self):
         self.write(PLAY, 'See <span title="Example `https://owasp.org/tooltip`">tip</span> and '
                    '<a href="https://owasp.org/actual">the guide</a>.\n\n<https://owasp.org/autolink>\n')

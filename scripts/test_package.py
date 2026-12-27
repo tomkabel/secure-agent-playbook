@@ -822,6 +822,11 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/after-container.md", self.read_zip("skills/demo.zip"))
 
+    def test_matched_example_fence_can_contain_its_html_closing_tag(self):
+        self.write(SKILL, FILES[SKILL] + '\n<details>\n```html\n</details>\n'
+                   '<a href="example-only.pdf">Example</a>\n```\n</details>\n')
+        self.assertEqual(self.run_package(), (0, ""))
+
     def test_package_ignores_html_links_in_fenced_example_inside_details(self):
         self.write(SKILL, FILES[SKILL] + '\n<details>\n```html\n'
                    '<a href="manual.pdf">Example</a>\n\n'
@@ -917,6 +922,12 @@ class PackageTest(unittest.TestCase):
         files = self.read_zip("skills/demo.zip")
         self.assertIn("[Original second heading](#dataasvs-2)", files["demo/SKILL.md"])
         self.assertIn("../SKILL.md#dataasvs-2", files["demo/references/index.md"])
+
+    def test_heading_redirect_uses_literal_archive_name_with_placeholder_spelling(self):
+        entries = {"GuideXXX.md": b"# Newpath\n\n# Newpath\n",
+                   "SKILL.md": b"[Jump](GuideXXX.md#newpath)\n"}
+        package.redirect_heading_links(entries, {"GuideXXX.md": {"newpath": "newpath-1"}})
+        self.assertEqual(entries["SKILL.md"], b"[Jump](GuideXXX.md#newpath-1)\n")
 
     def test_rebased_heading_template_keeps_the_original_anchor(self):
         self.write(SKILL, "# Guide `${CLAUDE_PLUGIN_ROOT}/data/asvs/VXXX.md`\n\n"
