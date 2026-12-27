@@ -155,9 +155,8 @@ def find_refs(text, *, doc=None, plugin=None):
         line_scan = LINE_SPAN.sub(lambda span: " " * len(span[0]), line)
         for match in LINK_DESTINATION.finditer(line_scan):
             target = match[1].rstrip(".:")
-            if not target or re.match(r"[a-z][a-z0-9+.-]*:", target, re.I):
-                continue
-            links.setdefault(index, {}).setdefault(match.start(1), Ref(number, match.start(1), target, "link"))
+            if target and not re.match(r"[a-z][a-z0-9+.-]*:", target, re.I):
+                links.setdefault(index, {}).setdefault(match.start(1), Ref(number, match.start(1), target, "link"))
             start = offsets[index] + match.start()
             end = offsets[index] + match.end()
             raw[start:end] = masked[start:end] = " " * len(match[0])

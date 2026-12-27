@@ -140,6 +140,10 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/data/asvs/README.md", self.read_zip("skills/demo.zip"))
 
+    def test_external_destination_in_multiline_table_like_label_is_not_a_path(self):
+        self.write(PLAY, "# Procedure\n\n[Before\n| example |\nafter](https://example.invalid/?doc=data/asvs/section.md)\n")
+        self.assertEqual(self.run_package(), (0, ""))
+
     def test_concrete_document_relative_path_keeps_its_prefix(self):
         self.write(f"{PLUGIN}/skills/demo/references/index.md", "`./data/section.md`\n")
         self.write(f"{PLUGIN}/skills/demo/references/data/section.md", "section\n")
