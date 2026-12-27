@@ -111,6 +111,26 @@ class RuleTest(unittest.TestCase):
         self.write(AGENT, "`${CLAUDE_PLUGIN_ROOT}/data/gone/`\n")
         self.assert_fails("R4", AGENT, "does not exist")
 
+    def test_r4_play_data_paths(self):
+        self.write(SKILL, SKILL_TEXT + "`data/asvs/V1.1.md`\n")
+        for text in (
+            "`../data/asvs/V1.1.md`",
+            "`../data/asvs/V<section>.md`",
+            "`${CLAUDE_PLUGIN_ROOT}/data/asvs/V1.1.md`",
+        ):
+            with self.subTest(text):
+                self.write(PLAY, text + "\n")
+                self.assert_passes("R4")
+        for text, fragment in (
+            ("`data/asvs/V1.1.md`", "must be relative to the play"),
+            ("See data/asvs/V1.1.md", "must be relative to the play"),
+            ("[section](data/asvs/V1.1.md)", "must be relative to the play"),
+            ("`../data/asvs/missing.md`", "does not exist"),
+        ):
+            with self.subTest(text):
+                self.write(PLAY, text + "\n")
+                self.assert_fails("R4", PLAY, fragment)
+
     def test_r5_symlinks(self):
         os.symlink("../templates", self.root / CODE / "plays" / "inside")
         self.assert_passes("R5")
