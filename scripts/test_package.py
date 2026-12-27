@@ -1267,6 +1267,22 @@ class PackageTest(unittest.TestCase):
         self.assertTrue(package.refs.has_anchor(entries["plays/workflow.md"].decode(), "referencesguidemdold"))
         package.check_links(entries)
 
+    def test_reference_definition_at_the_start_of_a_later_list_item_is_used(self):
+        self.write(PLAY, "# Procedure\n\n- Previous item.\n- [guide]: guide.pdf\n\nRead [guide].\n")
+        self.write(f"{PLUGIN}/plays/guide.pdf", "PDF bytes")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/plays/guide.pdf", self.read_zip("skills/demo.zip"))
+
+    def test_plugin_root_inside_a_markdown_query_belongs_to_the_link_destination(self):
+        self.write(SKILL, "[Guide](../../plays/demo.md?root=${CLAUDE_PLUGIN_ROOT}/data/#procedure)\n"
+                   "[Another](../../plays/demo.md?root=${CLAUDE_PLUGIN_ROOT}/missing/)\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        archive_path = self.root / "dist/skills/demo.zip"
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("[Guide](plays/demo.md?root=${CLAUDE_PLUGIN_ROOT}/data/#procedure)", files["demo/SKILL.md"])
+        self.assertIn("[Another](plays/demo.md?root=${CLAUDE_PLUGIN_ROOT}/missing/)", files["demo/SKILL.md"])
+        self.assertEqual(load_zip.skill_errors(archive_path, "demo"), [])
+
     def test_reference_definition_multiline_titles_do_not_hide_the_destination(self):
         sources = (
             'Read [guide].\n\n[guide]: ../../references/manual.md "First\n  second line"\n',

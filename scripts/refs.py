@@ -693,7 +693,7 @@ def inline_regions(lines, text_length, heading_context=None, container_prefixes=
             item = None
         content = line[quote.end():] if quote else line
         structural_content = content.lstrip() if in_list else content
-        if not fenced and not paragraph_open and index + 1 not in definition_lines:
+        if not fenced and (item or not paragraph_open) and index + 1 not in definition_lines:
             _, column, definition_depth, _, _ = container_line(index)
             definition, last = definition_match(index, LINK_DEFINITION, DEFINITION_TITLE_START)
             if definition:
@@ -891,7 +891,6 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
     for ref in reference_links:
         if local_destination(ref.target):
             links.setdefault(ref.line - 1, {})[ref.start] = ref
-    ignored_html = []
     destinations = (link for start, end in blocks for link in markdown_links(source, start, end))
     for label_start, match in destinations:
         image = image_link(text, label_start)
@@ -910,7 +909,6 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
 
     for start, end in image_labels:
         for tag in HTML_TOKEN.finditer(source, start, end):
-            ignored_html.append(tag.span())
             blank_range(raw, *tag.span())
             blank_range(masked, *tag.span())
     html_source = list(masked)
@@ -928,7 +926,6 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
             end = start + len(spelling)
             blank_range(raw, start, end)
             blank_range(masked, start, end)
-            ignored_html.append((start, end))
 
     for match in EXTERNAL_URL.finditer("".join(masked)):
         raw[match.start() : match.end()] = masked[match.start() : match.end()] = " " * len(match[0])
@@ -1012,7 +1009,7 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
                 add(match.start(), match[0])
         if fenced != "metadata":
             for match in VAR_PATH.finditer(line):
-                if not any(first <= start + match.start() < end for first, end in ignored_html):
+                if raw[start + match.start()] == "$":
                     add(match.start(), match[0])
         refs.extend(found[key] for key in sorted(found))
     if inside_metadata:
