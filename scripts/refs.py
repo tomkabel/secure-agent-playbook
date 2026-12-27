@@ -1466,7 +1466,7 @@ def mask_link_markup(source, blocks, destinations=None, *, image_labels=()):
     return masked
 
 
-def anchors(text, headings=None):
+def anchors(text, headings=None, *, explicit_ids=None):
     text = text.replace("\r\n", "\n")
     contexts, prefixes = {}, {}
     lines = list(lines_outside_fences(text, heading_context=contexts, container_prefixes=prefixes))
@@ -1477,6 +1477,8 @@ def anchors(text, headings=None):
     masked = mask_link_markup(source, blocks, image_labels=images)
     seen, used = {}, set()
     result = scan_html(lines, "".join(masked), definitions, container_prefixes=prefixes).ids
+    if explicit_ids is not None:
+        explicit_ids.update(result)
     links = named_references(definitions)
     paragraph = []
     previous_container = None

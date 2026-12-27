@@ -127,6 +127,16 @@ class PackageTest(unittest.TestCase):
         self.write(SKILL, "[Test](../../data/mastg/MASTG-TEST-0002.md)\n")
         self.assert_fails("invalid start byte")
 
+    def test_a_masvs_cross_reference_cannot_empty_an_explicit_mastg_catalogue(self):
+        self.write(SKILL, "[Catalogue](../../data/mastg/)\n")
+        self.write(f"{PLUGIN}/data/mastg/MASTG-TEST-0001.md", "[Control](../masvs/MASVS-A.md)\n")
+        self.write(f"{PLUGIN}/data/masvs/MASVS-A.md", "MASTG-TEST-9999\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/data/mastg/MASTG-TEST-0001.md", files)
+        self.assertIn("demo/data/mastg/MASTG-TEST-0002.md", files)
+        self.assertIn("[Catalogue](data/mastg/)", files["demo/SKILL.md"])
+
     def test_unreadable_masvs_selector_does_not_break_a_pruned_branch(self):
         self.write(SKILL, "`${CLAUDE_PLUGIN_ROOT}/data/mastg/`\n")
         self.write(f"{PLUGIN}/data/mastg/MASTG-TEST-0002.md", "[Control](../masvs/MASVS-A.md)\n")
@@ -1257,6 +1267,16 @@ class PackageTest(unittest.TestCase):
         files = self.read_zip("skills/demo.zip")
         self.assertIn("[Original second heading](#dataasvs-2)", files["demo/SKILL.md"])
         self.assertIn("../SKILL.md#dataasvs-2", files["demo/references/index.md"])
+
+    def test_heading_redirect_uses_an_unambiguous_alias_when_the_new_slug_is_an_explicit_id(self):
+        self.write(SKILL, '<a id="dataasvs-2"></a>\n\n'
+                   "# `${CLAUDE_PLUGIN_ROOT}/data/asvs/`\n\n# dataasvs-1\n\n# `data/asvs/`\n\n"
+                   "[Original heading](#dataasvs)\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        skill = self.read_zip("skills/demo.zip")["demo/SKILL.md"]
+        self.assertIn('[Original heading](#dataasvs-2-section)', skill)
+        self.assertIn('# `data/asvs/` <a id="dataasvs-2-section"></a>', skill)
+        self.assertEqual(load_zip.skill_errors(self.root / "dist/skills/demo.zip", "demo"), [])
 
     def test_redirect_in_heading_preserves_another_documents_anchor(self):
         entries = {"references/guide.md": b"# Old\n\n# Old\n",

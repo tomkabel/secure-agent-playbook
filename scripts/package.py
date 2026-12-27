@@ -217,11 +217,11 @@ def prune_mastg(staged, keep, selectors):
             # Collection reports unreadable selectors only if the archive retains them.
             continue
         listed.update(re.findall(r"MASTG-TEST-\d+", text))
-    return {
-        name: path
-        for name, path in staged.items()
-        if not name.startswith("data/mastg/") or path.stem in listed or path in keep
-    }
+    retained_tests = {name for name, path in staged.items()
+                      if name.startswith("data/mastg/") and (path.stem in listed or path in keep)}
+    if not retained_tests:
+        return staged  # An inapplicable selector cannot empty a requested catalogue.
+    return {name: path for name, path in staged.items() if not name.startswith("data/mastg/") or name in retained_tests}
 
 
 def upstream_url(source, text, target, *, embedded):
@@ -378,8 +378,9 @@ def replace_targets(text, replacements, paths):
 
 def preserve_heading_anchors(original, rewritten, paths):
     original_headings, rewritten_headings = [], []
+    explicit_ids = set()
     refs.anchors(original, original_headings)
-    anchors = refs.anchors(rewritten, rewritten_headings)
+    anchors = refs.anchors(rewritten, rewritten_headings, explicit_ids=explicit_ids)
     if len(original_headings) != len(rewritten_headings):
         return rewritten, {}
     redirects = {}
@@ -387,10 +388,19 @@ def preserve_heading_anchors(original, rewritten, paths):
     for (_, _, old), (number, column, new) in zip(original_headings, rewritten_headings):
         if old == new:
             continue
+        alias = old
         if old in anchors:
-            redirects[old] = new
-        else:
-            insertions.append((refs.Ref(number, column, "", "path"), f' <a id="{escape(old)}"></a>'))
+            if new not in explicit_ids:
+                redirects[old] = new
+                continue
+            alias = f"{new}-section"
+            suffix = 1
+            while alias in anchors:
+                alias = f"{new}-section-{suffix}"
+                suffix += 1
+            redirects[old] = alias
+        anchors.add(alias)
+        insertions.append((refs.Ref(number, column, "", "path"), f' <a id="{escape(alias)}"></a>'))
     return replace_targets(rewritten, list(reversed(insertions)), paths), redirects
 
 
