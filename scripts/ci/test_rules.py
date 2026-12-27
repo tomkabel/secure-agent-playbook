@@ -244,6 +244,13 @@ class RuleTest(unittest.TestCase):
         urls, _, _ = links.cited(self.root)
         self.assertEqual(urls["https://owasp.org/physical-line?one=1&two=2"], f"{PLAY}:1")
 
+    def test_advisory_resets_unclosed_preformatted_state_between_markdown_containers(self):
+        self.write(PLAY, '> <pre>\n> https://owasp.org/literal\n\n'
+                   'Read <a href="https://owasp.org/real">the citation</a>.\n')
+        urls, _, _ = links.cited(self.root)
+        self.assertNotIn("https://owasp.org/literal", urls)
+        self.assertEqual(urls["https://owasp.org/real"], f"{PLAY}:4")
+
     def test_advisory_urls_skip_preformatted_html_example_text(self):
         self.write(PLAY, '<details>\n<a href="https://owasp.org/guide">Guide</a>\n'
                    '<pre>```text\nhttps://owasp.org/literal\n```</pre>\n'

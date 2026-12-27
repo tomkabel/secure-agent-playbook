@@ -42,8 +42,9 @@ def documents(root):
 
 
 def url_positions(text):
-    contexts, prefixes = {}, {}
-    blocks = list(refs.lines_outside_fences(text, heading_context=contexts, container_prefixes=prefixes))
+    contexts, prefixes, html_starts = {}, {}, set()
+    blocks = list(refs.lines_outside_fences(text, heading_context=contexts, container_prefixes=prefixes,
+                                           html_starts=html_starts))
     blocks = refs.mask_html_examples(text, blocks)
     offsets, inline_blocks, source, _, definitions = refs.inline_regions(blocks, len(text), contexts, prefixes)
     source = "".join(refs.mask_spans(source, refs.inline_spans(source, inline_blocks)))
@@ -51,7 +52,8 @@ def url_positions(text):
     _, images = refs.reference_uses(source, text, inline_blocks, definitions)
     masked = refs.mask_link_markup(source, inline_blocks, markdown_targets, image_labels=images)
     inline_html = "".join(masked)
-    html = refs.scan_html(blocks, inline_html, definitions, container_prefixes=prefixes, inline_urls=True)
+    html = refs.scan_html(blocks, inline_html, definitions, container_prefixes=prefixes,
+                          html_starts=html_starts, inline_urls=True)
     literal_ranges = []
     for (line, column), end in html.literal_ranges:
         first = offsets[line - 1] + column

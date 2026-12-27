@@ -724,6 +724,10 @@ class PackageTest(unittest.TestCase):
         self.assertIn('<a href="references/html-root.md">Guide</a>', files["demo/SKILL.md"])
         self.assertIn("demo/references/html-root.md", files)
 
+    def test_unclosed_pre_in_a_quote_cannot_hide_links_after_the_quote(self):
+        self.write(SKILL, '> <pre>\n> Example.\n\nRead <a href="../../references/missing.md">Guide</a>.\n')
+        self.assert_fails("references/missing.md is not in")
+
     def test_pre_stages_html_links_and_ignores_markdown_examples(self):
         self.write(SKILL, FILES[SKILL] + '\n<pre>\n'
                    '<a href="../../templates/pre-only.md">Guide</a>\n'

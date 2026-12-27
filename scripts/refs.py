@@ -205,6 +205,7 @@ class HTMLLinks(HTMLParser):
     CDATA_CONTENT_ELEMENTS = HTMLParser.CDATA_CONTENT_ELEMENTS + ("iframe", "textarea", "title")
 
     def __init__(self, block_lines, *, inline_urls=False):
+        self.line_offset = 0
         super().__init__(convert_charrefs=False)
         self.inline_urls = inline_urls
         self.block_lines = block_lines
@@ -218,6 +219,10 @@ class HTMLLinks(HTMLParser):
         self.source_lines = []
         self.text_parts = []
         self.text_origin = None
+
+    def getpos(self):
+        line, column = super().getpos()
+        return line + self.line_offset, column
 
     def position_in(self, text, offset, origin=None):
         line, column = origin if origin is not None else self.getpos()
@@ -303,11 +308,13 @@ class HTMLLinks(HTMLParser):
                 self.literal_ranges.append((self.literal_start, self.getpos()))
                 self.literal_start = None
 
-    def close(self):
+    def close(self, end=None):
         super().close()
         self.flush_text()
         if self.literal_start is not None:
-            self.literal_ranges.append((self.literal_start, None))
+            self.literal_ranges.append((self.literal_start, end))
+            self.literal_start = None
+        self.literal_tags.clear()
 
     def add_destination(self, target, raw, tag, attribute, line, column, *, bundle):
         if not target or target.startswith("//"):
@@ -381,13 +388,18 @@ def mask_html_code_examples(source, block_lines):
     return "".join(masked)
 
 
-def scan_html(lines, inline_source=None, excluded=(), *, container_prefixes=None, inline_urls=False):
+def scan_html(lines, inline_source=None, excluded=(), *, container_prefixes=None, html_starts=(), inline_urls=False):
     block_lines = {number for number, _, block in lines if block == "html" and number not in excluded}
     html = HTMLLinks(block_lines, inline_urls=inline_urls)
     html.container_prefixes = container_prefixes or {}
     source = []
+    boundaries = []
+    previous = None
     inline_lines = inline_source.split("\n") if inline_source is not None else None
     for number, line, block in lines:
+        if previous == "html" and (block != "html" or number in html_starts):
+            boundaries.append(number - 1)
+        previous = block
         if number not in excluded and (block == "html" or (block is None and inline_lines is not None)):
             quote = QUOTE_START.match(line)
             if block is None:
@@ -400,7 +412,14 @@ def scan_html(lines, inline_source=None, excluded=(), *, container_prefixes=None
     # Backticks leave raw HTML live, but advisory requests skip apparent examples.
     html_source = mask_html_code_examples(source, block_lines) if inline_urls else "\n".join(source)
     html.source_lines = html_source.split("\n")
-    html.feed(html_source)
+    start = 0
+    for end in boundaries:
+        html.feed("\n".join(html.source_lines[start:end]))
+        html.close((end + 1, 0))
+        html.reset()
+        html.line_offset = end
+        start = end
+    html.feed("\n".join(html.source_lines[start:]))
     html.close()
     return html
 
@@ -441,7 +460,7 @@ def consume_list_markers(content, prefix, stack, marker):
 
 
 def lines_outside_fences(text, *, heading_context=None, container_prefixes=None, completed_fences=None,
-                         recognize_html_containers=True):
+                         html_starts=None, recognize_html_containers=True):
     """Yield (line number, line, block type), with None for ordinary Markdown."""
     fence, raw_end = None, None
     fence_start = None
@@ -543,6 +562,8 @@ def lines_outside_fences(text, *, heading_context=None, container_prefixes=None,
                 if html_block:
                     raw_end = re.compile(r"^[ \t]*$")
             if raw_end:
+                if html_block and html_starts is not None:
+                    html_starts.add(number)
                 block_depth = opener_depth
                 outer_indent = list_indent(0)
                 inner_indent = list_indent(opener_depth) if opener_depth else 0
@@ -873,8 +894,9 @@ def reference_uses(source, original, blocks, definitions):
 
 @lru_cache(maxsize=512)
 def markdown_syntax(text, _yaml_parser):
-    contexts, prefixes = {}, {}
-    lines = list(lines_outside_fences(text, heading_context=contexts, container_prefixes=prefixes))
+    contexts, prefixes, html_starts = {}, {}, set()
+    lines = list(lines_outside_fences(text, heading_context=contexts, container_prefixes=prefixes,
+                                    html_starts=html_starts))
     lines = mask_html_examples(text, lines)
     offsets, blocks, source, table_lines, definitions = inline_regions(lines, len(text), contexts, prefixes)
     if definitions:
@@ -884,12 +906,12 @@ def markdown_syntax(text, _yaml_parser):
             blank_range(visible, offset, offset + len(lines[number - 1][1]))
         source = "".join(visible)
     spans = inline_spans(source, blocks)
-    return contexts, prefixes, lines, offsets, blocks, source, table_lines, definitions, spans
+    return contexts, prefixes, html_starts, lines, offsets, blocks, source, table_lines, definitions, spans
 
 
 def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_metadata=False):
     text = text.replace("\r\n", "\n")
-    _, prefixes, lines, offsets, blocks, source, _, definitions, spans = markdown_syntax(text, yaml)
+    _, prefixes, html_starts, lines, offsets, blocks, source, _, definitions, spans = markdown_syntax(text, yaml)
     raw = list(text)
     masked = mask_spans(source, spans)
     source = "".join(masked)
@@ -923,7 +945,7 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
     for start, end in image_labels:
         blank_range(html_source, start, end)
     html_paths = {}
-    for ref in scan_html(lines, "".join(html_source), definitions, container_prefixes=prefixes).links:
+    for ref in scan_html(lines, "".join(html_source), definitions, container_prefixes=prefixes, html_starts=html_starts).links:
         if ref.kind == "path":
             html_paths.setdefault(ref.line - 1, []).append(ref)
         else:
@@ -1481,12 +1503,12 @@ def mask_link_markup(source, blocks, destinations=None, *, image_labels=()):
 
 def anchors(text, headings=None, *, explicit_ids=None):
     text = text.replace("\r\n", "\n")
-    contexts, prefixes, lines, _, blocks, source, table_lines, definitions, spans = markdown_syntax(text, yaml)
+    contexts, prefixes, html_starts, lines, _, blocks, source, table_lines, definitions, spans = markdown_syntax(text, yaml)
     source = "".join(mask_spans(source, spans))
     _, images = reference_uses(source, text, blocks, definitions)
     masked = mask_link_markup(source, blocks, image_labels=images)
     seen, used = {}, set()
-    result = scan_html(lines, "".join(masked), definitions, container_prefixes=prefixes).ids
+    result = scan_html(lines, "".join(masked), definitions, container_prefixes=prefixes, html_starts=html_starts).ids
     if explicit_ids is not None:
         explicit_ids.update(result)
     links = named_references(definitions)
