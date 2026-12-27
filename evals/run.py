@@ -191,6 +191,13 @@ class Transcript:
                 if "output_tokens" in usage:
                     self.open = None
                     self.unidentified_open = False
+            elif part.get("type") == "message_stop":
+                if self.open:
+                    self.earlier_open_usage |= "output_tokens" not in self.usage[self.open]
+                elif self.unidentified_open:
+                    self.earlier_open_usage |= "output_tokens" not in (self.anonymous_usage or {})
+                self.open = None
+                self.unidentified_open = False
         elif kind == "assistant":
             ident = message.get("id")
             usage = usage_counters(message.get("usage"))
@@ -307,13 +314,14 @@ class Transcript:
 
     def usage_incomplete(self):
         terminal = usage_counters((self.result or {}).get("usage"))
-        if {"input_tokens", "output_tokens"} <= terminal.keys():
+        required = {"input_tokens", "output_tokens"}
+        if required <= terminal.keys():
             return False
         usage = [*self.usage.values(), *self.unidentified_streams]
         if self.anonymous_usage is not None:
             usage.append(self.anonymous_usage)
         return (self.open is not None or self.unidentified_open or self.earlier_open_usage
-                or any(not counters for counters in usage))
+                or not usage or any(not required <= counters.keys() for counters in usage))
 
     def cost(self):
         """(USD or None, estimated). Prefer the CLI's cost, then price its usage."""
@@ -481,10 +489,13 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                     if not termination_sent:
                         termination_sent = True
                         kill()
+                        return True
+                    return False
 
             timer = threading.Timer(cfg["timeout"], terminate)
             timer.start()
-            deadline = timeout_at + 1
+            deadline = timeout_at + 10
+            runner_stopped = False
             try:
                 try:
                     process.stdin.write(trial["prompt"].encode("utf-8"))
@@ -513,7 +524,7 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                                 if settle <= 0:
                                     stopped = True
                                     if not launcher_exited:
-                                        terminate()
+                                        runner_stopped = terminate()
                                         deadline = min(deadline, time.monotonic() + 10)
                                     remaining = deadline - time.monotonic()
                                 else:
@@ -548,8 +559,8 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
             finally:
                 try:
                     process.stdout.close()
-                    if stopped or stream.result is None:
-                        terminate()
+                    if (stopped or stream.result is None) and not exited():
+                        runner_stopped |= terminate() and stopped
                         deadline = min(deadline, time.monotonic() + 10)
                     while not exited() and (remaining := deadline - time.monotonic()) > 0:
                         time.sleep(min(remaining, .025))
@@ -558,8 +569,14 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                     timer.join()
                     if owns_group:
                         kill(signal.SIGKILL)
-                        process.wait()
-        return stream, stopped, error_path.read_text(encoding="utf-8", errors="replace")
+                        status = process.wait()
+        stderr = error_path.read_text(encoding="utf-8", errors="replace")
+        if stream.result is None and status:
+            intentional = status in (-signal.SIGTERM, -signal.SIGKILL, 128 + signal.SIGTERM, 128 + signal.SIGKILL)
+            stopped = stopped and runner_stopped and intentional
+            if not stopped:
+                stderr = f"{stderr}\nlauncher exited with status {status}"
+        return stream, stopped, stderr
     finally:
         if project.exists():
             set_writable(project, True)

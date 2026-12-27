@@ -141,6 +141,22 @@ class TranscriptTest(unittest.TestCase):
                                 [start, assistant(assistant_id, output=100), delta]):
                     self.assertEqual(read(records).cost(), (.003, True))
 
+    def test_multiple_unidentified_streams_all_contribute_to_estimated_usage(self):
+        records = []
+        for inputs, outputs in ((1000, 100), (2000, 200)):
+            records += [json.dumps({"type": "stream_event", "event": {"type": "message_start",
+                "message": {"usage": {"input_tokens": inputs}}}}),
+                json.dumps({"type": "stream_event", "event": {"type": "message_delta",
+                 "usage": {"output_tokens": outputs}}})]
+        self.assertEqual(read(records).cost(), (.009, True))
+
+    def test_message_stop_completes_the_stream_even_if_the_usage_is_partial(self):
+        start = json.dumps({"type": "stream_event", "event": {"type": "message_start",
+            "message": {"id": "a", "usage": {"input_tokens": 1000}}}})
+        call = assistant("a", use("skill", "Skill", skill="code-security-skills:sca-audit"))
+        stop = json.dumps({"type": "stream_event", "event": {"type": "message_stop"}})
+        self.assertTrue(read([start, call, stop]).should_stop(False, PLUGINS))
+
     def test_unidentified_fourth_stream_start_closes_the_scoring_window(self):
         start = json.dumps({"type": "stream_event", "event": {"type": "message_start", "message": {}}})
         stream = read([assistant("a"), assistant("b"), assistant("c"), start])
@@ -314,7 +330,8 @@ class CommandLineTest(unittest.TestCase):
             self.assertEqual((done.returncode, len(done.stdout.splitlines()), done.stderr), (0, 1, ""))
 
     def run_fake(self, lines, *argv, hang=False, hold_stdout=False, detached=True, final_newline=True,
-                 cleanup=False, cleanup_on_term=False, split_result=False, separate_result=False, out=None, error=""):
+                 cleanup=False, cleanup_on_term=False, split_result=False, separate_result=False,
+                 terminal_on_term=None, exit_code=0, out=None, error=""):
         """run.py with a launcher that prints canned lines instead of calling claude."""
         if not (run.WAITID_SUPPORTED or run.KQUEUE_SUPPORTED):
             self.skipTest("trial process cleanup requires waitid with WNOWAIT or kqueue")
@@ -330,6 +347,12 @@ class CommandLineTest(unittest.TestCase):
                         f"sys.stdout.flush()\ntime.sleep(.03)\nprint({terminal[midpoint:]!r}, flush=True)\n")
             else:
                 emit = f'print({payload!r}, end={(chr(10) if final_newline else "")!r}, flush=True)\n'
+            if terminal_on_term:
+                signal_handler = ("import signal\ndef stop(_signal, _frame):\n    time.sleep(1.2)\n"
+                                  f"    print({terminal_on_term!r}, flush=True)\n"
+                                  "    raise SystemExit(0)\nsignal.signal(signal.SIGTERM, stop)\n")
+            else:
+                signal_handler = ""
             fake.write_text("import sys, time\n"
                             "if '--version' in sys.argv: print('fake'); raise SystemExit\n"
                             "sys.stdin.read()\n"
@@ -342,10 +365,11 @@ class CommandLineTest(unittest.TestCase):
                             + ("import subprocess\n"
                                "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(5)'], "
                                f"start_new_session={detached})\n" if hold_stdout else "")
-                            + emit
+                            + signal_handler + emit
                             + ("import os\nos.close(1)\ntime.sleep(.2)\n"
                                "print('launcher cleanup completed', file=sys.stderr, flush=True)\n" if cleanup else "")
-                            + ("time.sleep(60)\n" if hang or cleanup_on_term else ""))
+                            + ("time.sleep(60)\n" if hang or cleanup_on_term or terminal_on_term else "")
+                            + f"raise SystemExit({exit_code})\n")
             out = out or Path(folder) / "out"
             stdout, stderr = io.StringIO(), io.StringIO()
             with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "EXAMPLE_KEY"}), \
@@ -642,6 +666,21 @@ class CommandLineTest(unittest.TestCase):
                 code, report, _, _ = self.run_fake(lines, "trigger", "--limit", "1")
                 self.assertEqual(code, 0)
                 self.assertEqual(report["trigger"]["missing"], 1)
+
+    def test_a_nonzero_launcher_exit_is_not_an_intentional_trigger_stop(self):
+        lines = [assistant(f"m{i}") for i in range(run.TRIGGER_WINDOW + 1)]
+        code, report, _, _ = self.run_fake(lines, "trigger", "--limit", "1", exit_code=3)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["missing"], 1)
+
+    def test_timeout_gives_the_launcher_time_to_report_final_cost(self):
+        terminal = final(answer(), cost=.35)
+        settings = run.settings
+        with mock.patch.object(run, "settings", side_effect=lambda kind, args:
+                               {**settings(kind, args), "timeout": .6}):
+            code, report, _, _ = self.run_fake([], "detection", "--limit", "1", terminal_on_term=terminal)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["detection"]["cost_usd"], .35)
 
     def test_stopping_at_the_next_turn_records_unfinished_usage(self):
         next_turn = json.dumps({"type": "stream_event", "event": {
