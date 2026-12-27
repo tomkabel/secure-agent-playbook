@@ -270,9 +270,13 @@ The advisory ID is the end of `.via[].url`. `.fixAvailable` describes npm's prop
 **pip-audit** (Python, fully pinned file; these flags stop pip from resolving or building anything):
 
 ```bash
-pip-audit -r requirements.txt --no-deps --disable-pip --format=json --output="$out"
-jq -r '.dependencies[] | .name as $n | .version as $v | .vulns[]? | [$n, $v, .id, (.aliases|join(",")), (.fix_versions|join(","))] | @tsv' "$out"
-jq -r '.dependencies[] | select(.skip_reason) | [.name, .skip_reason] | @tsv' "$out"    # not audited
+(
+  pip_report=$(mktemp) || { printf 'Cannot create private report.\n' >&2; exit 1; }
+  printf 'Private report: %q\n' "$pip_report"
+  pip-audit -r requirements.txt --no-deps --disable-pip --format=json --output="$pip_report"
+  jq -r '.dependencies[] | .name as $n | .version as $v | .vulns[]? | [$n, $v, .id, (.aliases|join(",")), (.fix_versions|join(","))] | @tsv' "$pip_report"
+  jq -r '.dependencies[] | select(.skip_reason) | [.name, .skip_reason] | @tsv' "$pip_report"    # not audited
+)
 ```
 
 List every skipped package under Not Checked: it does not make the run fail. Exit 1: vulnerabilities found, or an error. Without those two flags pip-audit resolves with pip, which can run package build code.
@@ -280,12 +284,16 @@ List every skipped package under Not Checked: it does not make the run fail. Exi
 **govulncheck** (Go; reads the source, so it also answers reachability):
 
 ```bash
-govulncheck -format json ./... > "$out" &&
-jq -rs '[.[] | select(.finding) | .finding] | group_by([.osv, .trace[0].module])[] | . as $g
-  | ([$g[] | select(.trace[0].function)] | first) as $c | ($c // $g[0]) as $f
-  | [$f.osv, $f.trace[0].module, $f.trace[0].version, ($f.fixed_version // "-"),
-     (if $c then "reachable" else "not reachable" end), ($c.trace[0].function // "-"),
-     ($c.trace[-1].position // null | if . then "\(.filename):\(.line)" else "-" end)] | @tsv' "$out"
+(
+  go_report=$(mktemp) || { printf 'Cannot create private report.\n' >&2; exit 1; }
+  printf 'Private report: %q\n' "$go_report"
+  govulncheck -format json ./... > "$go_report" &&
+  jq -rs '[.[] | select(.finding) | .finding] | group_by([.osv, .trace[0].module])[] | . as $g
+    | ([$g[] | select(.trace[0].function)] | first) as $c | ($c // $g[0]) as $f
+    | [$f.osv, $f.trace[0].module, $f.trace[0].version, ($f.fixed_version // "-"),
+       (if $c then "reachable" else "not reachable" end), ($c.trace[0].function // "-"),
+       ($c.trace[-1].position // null | if . then "\(.filename):\(.line)" else "-" end)] | @tsv' "$go_report"
+)
 ```
 
 govulncheck emits module, package and symbol findings for one advisory, so group by advisory ID and affected module. A module row is `reachable` if any of its findings has a function. If you summarize across modules, report an advisory as reachable when any module row is reachable and retain every affected module and fixed version. Columns: advisory ID, module, installed version, fixed version, state, affected function, call site. CVE and GHSA aliases are in the `.osv.aliases` of the matching record. Record a nonzero JSON-mode exit under Not Checked. With `-format json` the exit code is 0 even with findings; in text mode 3 means vulnerabilities in called code.
