@@ -25,7 +25,7 @@ Use this skill when:
 
 | Ecosystem | Manifest | Lockfile |
 |-----------|----------|----------|
-| Node.js | package.json | package-lock.json, yarn.lock, pnpm-lock.yaml |
+| Node.js | package.json | package-lock.json, npm-shrinkwrap.json, yarn.lock, pnpm-lock.yaml |
 | Python | requirements.txt, setup.py, pyproject.toml | Pipfile.lock, poetry.lock, uv.lock |
 | Go | go.mod | go.sum |
 | Java/Kotlin | pom.xml, build.gradle | gradle.lockfile |
@@ -45,7 +45,7 @@ A manifest that allows a version range and has no committed lockfile is a findin
 | Tool | Sent or fetched |
 |------|-----------------|
 | osv-scanner | Package names and versions to OSV.dev; for manifests, also to deps.dev. Nothing with `--offline` |
-| npm audit | Package names and versions, and on older npm clients potentially the full lockfile tree and runtime metadata, to the approved registry. Advisory processing can also fetch package metadata. |
+| npm audit | Package names and versions, and on clients with Quick Audit support potentially the full lockfile tree and runtime metadata, to the approved registry. Advisory processing can also fetch package metadata. |
 | pip-audit | Package names and versions to PyPI (`-s osv`: to OSV) |
 | govulncheck | Module lookups against vuln.go.dev, which show which modules you use; Go may also download modules |
 | trivy | Downloads its database and matches locally; `--offline-scan` stops dependency lookups and `--skip-db-update` reuses a cached database |
@@ -108,11 +108,11 @@ Compare the inventory with **every input file**, including referenced requiremen
 
 **npm audit** (Node.js):
 
-Use `https://registry.npmjs.org/` by default. For a private registry, obtain explicit approval for its exact HTTPS base URL and record it in `private_registry_approved`. Obtain separate approval to send confidential dependency names and versions to the selected registry, including any older-client fallback data described above. Apply both gates before starting npm.
+Use `https://registry.npmjs.org/` by default. For a private registry, obtain explicit approval for its exact HTTPS base URL and record it in `private_registry_approved`. Obtain separate approval to send confidential dependency names and versions to the selected registry, including the full dependency tree and runtime metadata if the installed client can fall back to Quick Audit. Apply both gates before starting npm.
 
 Run under an operator-controlled network policy that allows outbound registry traffic only to the approved HTTPS origin (scheme, host and port). If the approved private registry has a base path, the policy must also limit requests to that path and its descendants. Verify the policy covers npm and any subprocesses, proxies and every redirect hop. If the policy is missing or unverified, list npm audit under **Not Checked**. A registry flag sets the initial destination. The network policy enforces the boundary.
 
-Use Bash for the setup and the npm audit block below. Save the OSV report path before running npm audit. Set `out=$(mktemp)` again to create a separate private report file for npm. Set `project` to the absolute project directory, `npm_bin` to an absolute path in a trusted npm installation (including its built-in npmrc), and `trusted` and `confidential` to the verified `true` or `false` values. Set `npm_node_dir` to the absolute trusted directory containing the matching `node` executable if it is outside `/usr/bin`. The recipe puts that directory first on its clean PATH. Set `metadata_approved=true` only after obtaining approval for this check and registry. Set `registry` and `private_registry_approved` for the approved private registry. Set `egress_origin` to the authorized origin without a trailing slash only after verifying the network policy above, including any approved base-path restriction. The script checks the recorded origin. The operator-controlled policy enforces both origin and path on actual requests.
+Use Bash for the setup and the npm audit block below. Save the OSV report path before running npm audit. Set `out=$(mktemp)` again to create a separate private report file for npm. Set `project` to the absolute project directory, `npm_bin` to an absolute path in a trusted npm installation (including its built-in npmrc), and `trusted` and `confidential` to the verified `true` or `false` values. Set `npm_node_dir` to the absolute trusted directory containing the matching `node` executable if it is outside `/usr/bin`. The recipe puts that directory first on its clean PATH. If both npm lockfiles exist, set `npm_lockfile` to the one the project’s build uses. npm 11 and earlier give shrinkwrap precedence. npm 12 uses package-lock.json. The recipe copies a selected shrinkwrap to the equivalent package-lock.json format in staging. Set `metadata_approved=true` only after obtaining approval for this check and registry. Set `registry` and `private_registry_approved` for the approved private registry. Set `egress_origin` to the authorized origin without a trailing slash only after verifying the network policy above, including any approved base-path restriction. The script checks the recorded origin. The operator-controlled policy enforces both origin and path on actual requests.
 
 ```bash
 (
@@ -147,13 +147,21 @@ Use Bash for the setup and the npm audit block below. Save the OSV report path b
   scratch_root=$(cd -P /tmp && pwd -P) || incomplete 'scratch location inaccessible'
   [[ $scratch_root/ != "${project%/}/"* ]] || incomplete 'scratch location inside project'
   stage=$(mktemp -d "$scratch_root/sca-npm.XXXXXXXXXX") || incomplete 'cannot create private staging directory'
-  for file in package.json package-lock.json; do
-    [[ -f $project/$file && ! -L $project/$file ]] || incomplete 'regular manifest and lockfile required'
-    cp -- "$project/$file" "$stage/$file" || incomplete 'cannot stage audit inputs'
-  done
+  lockfile=${npm_lockfile:-}
   if [[ -e $project/npm-shrinkwrap.json || -L $project/npm-shrinkwrap.json ]]; then
-    incomplete 'npm-shrinkwrap.json takes precedence over package-lock.json'
+    if [[ -e $project/package-lock.json || -L $project/package-lock.json ]]; then
+      [ -n "$lockfile" ] || incomplete 'choose the lockfile used by the build'
+    else
+      lockfile=${lockfile:-npm-shrinkwrap.json}
+    fi
   fi
+  lockfile=${lockfile:-package-lock.json}
+  case $lockfile in package-lock.json|npm-shrinkwrap.json) ;; *) incomplete 'unsupported lockfile name' ;; esac
+  for file in package.json "$lockfile"; do
+    [[ -f $project/$file && ! -L $project/$file ]] || incomplete 'regular manifest and lockfile required'
+  done
+  cp -- "$project/package.json" "$stage/package.json" &&
+    cp -- "$project/$lockfile" "$stage/package-lock.json" || incomplete 'cannot stage audit inputs'
   cd -- "$stage" || incomplete 'cannot enter staging directory'
   if ! jq -es 'length == 1 and (.[0] | type == "object" and (has("workspaces") | not))' package.json >/dev/null 2>&1 ||
      ! jq -es 'length == 1 and (.[0] |
@@ -170,7 +178,7 @@ Use Bash for the setup and the npm audit block below. Save the OSV report path b
   touch user.npmrc global.npmrc || incomplete 'cannot create clean config files'
   status=0
   env -i PATH="$node_dir:/usr/bin:/bin" HOME="$stage" TMPDIR="$stage" \
-    "$npm_bin" audit --package-lock-only --ignore-scripts --json --audit-level=info \
+    "$npm_bin" audit --prefix="$stage" --workspaces=false --package-lock-only --ignore-scripts --json --audit-level=info \
     --registry="$registry" --userconfig="$stage/user.npmrc" --globalconfig="$stage/global.npmrc" \
     --cache="$stage/cache" --no-update-notifier --fetch-retries=0 \
     > audit.json 2> audit.stderr || status=$?
@@ -202,7 +210,7 @@ Use Bash for the setup and the npm audit block below. Save the OSV report path b
 
 Staging excludes the original project, user and global npmrc files and the inherited environment. The registry must accept unauthenticated audit and metadata requests. The recipe removes its private staging directory when it exits. If validation succeeds, an empty vulnerabilities object in the saved report means npm found no vulnerabilities for the dependency versions it checked. A nonempty object retains findings even when npm exits 1. A missing or invalid report, a transport error or an unsupported layout leaves coverage incomplete.
 
-The advisory ID is the end of `.via[].url`. `.fixAvailable` describes npm's proposed upgrade. Its object form names a direct dependency and version. Use the affected range in `.via[].range` or osv-scanner to identify the fixed release. Read the installed version from `.packages["<node>"].version` in package-lock.json, or follow the dependency path in `.dependencies` in a version 1 lockfile.
+The advisory ID is the end of `.via[].url`. `.fixAvailable` describes npm's proposed upgrade. Its object form names a direct dependency and version. Use the affected range in `.via[].range` or osv-scanner to identify the fixed release. Read the installed version from `.packages["<node>"].version` in the selected lockfile, or follow the dependency path in `.dependencies` in a version 1 lockfile.
 
 **pip-audit** (Python, fully pinned file; these flags stop pip from resolving or building anything):
 
@@ -314,7 +322,7 @@ Report a flag only with the evidence in this table.
 | End of life | A runtime or base-image version (Dockerfile `FROM`, `engines`, `.python-version`, `go` directive) is past the vendor's end-of-life date | Flag with the vendor page |
 | Unused | No import, script or configuration uses a direct dependency (cite the search) | Flag for removal |
 
-Apply the confidentiality rule in step 2 to registry, source-host and license lookups. For an approved `npm view` lookup, use the same verified egress policy, trusted npm and isolated configuration, cache and environment as the audit. Run it from a fresh private directory outside the project with a minimal `package.json` containing `{}` and no project npmrc. This gives npm a local project boundary so it does not load an ancestor project’s npmrc.
+Apply the confidentiality rule in step 2 to registry, source-host and license lookups. For an approved `npm view` lookup, use the same verified egress policy, trusted npm and isolated configuration, cache and environment as the audit. Run it from a fresh private directory outside the project with a minimal `package.json` containing `{}` and no project npmrc. Pass `--prefix` with that directory’s absolute path and `--workspaces=false` so project discovery stays within it.
 
 ## Verification
 
