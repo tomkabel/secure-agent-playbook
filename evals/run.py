@@ -165,9 +165,12 @@ class Transcript:
             for block in content:
                 if isinstance(block, dict) and block.get("type") == "tool_use":
                     tool_id = block.get("id")
+                    name = block.get("name")
                     if not isinstance(tool_id, str) or not tool_id:
-                        continue
-                    self.tools.append({"id": tool_id, "name": block.get("name"),
+                        if name != "Skill":
+                            continue
+                        tool_id = None
+                    self.tools.append({"id": tool_id, "name": name,
                                        "input": object_fields(block.get("input")), "turn": turn})
         elif kind == "user" and isinstance(message.get("content"), list):
             for block in message["content"]:
@@ -334,9 +337,10 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                 except ProcessLookupError:
                     pass
 
+            timeout_at = time.monotonic() + cfg["timeout"]
             timer = threading.Timer(cfg["timeout"], kill)
             timer.start()
-            deadline = time.monotonic() + cfg["timeout"] + 1
+            deadline = timeout_at + 1
             try:
                 try:
                     process.stdin.write(trial["prompt"].encode("utf-8"))
@@ -348,26 +352,28 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                     pending = bytearray()
                     while (remaining := deadline - time.monotonic()) > 0 and selector.select(remaining):
                         chunk = process.stdout.read1(65536)
+                        if not chunk:
+                            break
                         lines = chunk.split(b"\n")
                         pending.extend(lines[0])
-                        if chunk and len(lines) == 1:
+                        if len(lines) == 1:
                             continue
-                        # A read may return several records or an incomplete final record.
                         for raw in [pending, *lines[1:-1]]:
-                            if not raw and not chunk:
-                                break
                             line = raw.decode("utf-8", errors="replace")
-                            log.write(line + ("\n" if chunk else ""))
+                            log.write(line + "\n")
                             stream.feed(line)
                             if (not stopped and stream.result is None and cfg["kind"] == "trigger"
-                                    and stream.should_stop(cfg["follow"], plugins)):
+                                    and stream.should_stop(cfg["follow"], plugins)
+                                    and time.monotonic() < timeout_at):
                                 stopped = True
                                 kill()
                                 # Retain terminal records during shutdown, with or without EOF.
                                 deadline = min(deadline, time.monotonic() + 1)
-                        if not chunk:
-                            break
                         pending = bytearray(lines[-1])
+                    if pending:
+                        line = pending.decode("utf-8", errors="replace")
+                        log.write(line)
+                        stream.feed(line)
             finally:
                 timer.cancel()
                 if time.monotonic() >= deadline:

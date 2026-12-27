@@ -92,6 +92,12 @@ class TranscriptTest(unittest.TestCase):
         self.assertTrue(stream.should_stop(False, PLUGINS))
         self.assertFalse(stream.should_stop(True, PLUGINS))
 
+    def test_skill_calls_are_scored_even_if_the_tool_id_is_missing(self):
+        known = "code-security-skills:sca-audit"
+        stream = read([assistant("a", use(None, "Skill", skill=known))])
+        self.assertEqual(stream.skill_calls(), [{"skill": known, "turn": 1}])
+        self.assertTrue(stream.should_stop(False, PLUGINS))
+
     def test_a_trial_stops_only_when_the_message_is_priced(self):
         def event(**part):
             return json.dumps({"type": "stream_event", "event": part})
@@ -265,7 +271,7 @@ class CommandLineTest(unittest.TestCase):
                                   env=env, capture_output=True, text=True, timeout=30)
             self.assertEqual((done.returncode, len(done.stdout.splitlines()), done.stderr), (0, 1, ""))
 
-    def run_fake(self, lines, *argv, hang=False, hold_stdout=False, out=None, error=""):
+    def run_fake(self, lines, *argv, hang=False, hold_stdout=False, final_newline=True, out=None, error=""):
         """run.py with a launcher that prints canned lines instead of calling claude."""
         with tempfile.TemporaryDirectory() as folder:
             temp = Path(folder) / "trials"
@@ -278,7 +284,7 @@ class CommandLineTest(unittest.TestCase):
                             + ("import subprocess\n"
                                "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(5)'], "
                                "start_new_session=True)\n" if hold_stdout else "")
-                            + f"print({chr(10).join(lines)!r}, flush=True)\n"
+                            + f'print({chr(10).join(lines)!r}, end={(chr(10) if final_newline else "")!r}, flush=True)\n'
                             + ("time.sleep(60)\n" if hang else ""))
             out = out or Path(folder) / "out"
             stdout, stderr = io.StringIO(), io.StringIO()
@@ -550,12 +556,14 @@ class CommandLineTest(unittest.TestCase):
         self.assertIn("fixture execution failed", row["error"])
 
     def test_trigger_stop_bounds_stdout_drain_when_a_descendant_holds_the_pipe(self):
-        lines = [assistant("a", use("skill", "Skill", skill="code-security-skills:sca-audit"))]
+        terminal = final("fixture execution failed", subtype="error_during_execution", cost=.35, error=True)
+        lines = [assistant("a", use("skill", "Skill", skill="code-security-skills:sca-audit")), terminal]
         started = time.monotonic()
-        code, report, _, _ = self.run_fake(lines, "trigger", "--limit", "1", hold_stdout=True)
+        code, report, _, _ = self.run_fake(lines, "trigger", "--limit", "1", hold_stdout=True, final_newline=False)
         self.assertLess(time.monotonic() - started, 4)
         self.assertEqual(code, 0)
-        self.assertEqual(report["trigger"]["missing"], 0)
+        self.assertEqual(report["trigger"]["missing"], 1)
+        self.assertEqual(report["trigger"]["cost_usd"], .35)
 
     def test_turn_limit_with_missing_assistant_content_is_not_a_score(self):
         malformed = json.dumps({"type": "assistant", "message": {"id": "lost", "content": None}})
