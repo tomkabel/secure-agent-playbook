@@ -143,25 +143,35 @@ class Transcript:
             part = object_fields(event.get("event"))
             if part.get("type") == "message_start":
                 start = object_fields(part.get("message"))
-                self.open = start.get("id")
+                ident = start.get("id")
+                if not isinstance(ident, str) or not ident:
+                    return
+                self.open = ident
                 self.usage[self.open] = usage_counters(start.get("usage"))
             elif part.get("type") == "message_delta" and self.open:
                 self.usage[self.open] = {**self.usage[self.open], **usage_counters(part.get("usage"))}
                 self.open = None
         elif kind == "assistant":
             ident = message.get("id")
+            if not isinstance(ident, str) or not ident:
+                return
             self.usage[ident] = {**self.usage.get(ident, {}), **usage_counters(message.get("usage"))}
             turn = list(self.usage).index(ident) + 1
             self.completed_turns.add(turn)
             content = message.get("content")
             for block in content if isinstance(content, list) else []:
                 if isinstance(block, dict) and block.get("type") == "tool_use":
-                    self.tools.append({"id": block.get("id"), "name": block.get("name"),
+                    tool_id = block.get("id")
+                    if not isinstance(tool_id, str) or not tool_id:
+                        continue
+                    self.tools.append({"id": tool_id, "name": block.get("name"),
                                        "input": object_fields(block.get("input")), "turn": turn})
         elif kind == "user" and isinstance(message.get("content"), list):
             for block in message["content"]:
                 if isinstance(block, dict) and block.get("type") == "tool_result" and not block.get("is_error"):
-                    self.ok.add(block.get("tool_use_id"))
+                    tool_id = block.get("tool_use_id")
+                    if isinstance(tool_id, str) and tool_id:
+                        self.ok.add(tool_id)
         elif kind == "result":
             self.result = event
 
@@ -169,10 +179,15 @@ class Transcript:
         return [{"skill": str(t["input"].get("skill", "")), "turn": t["turn"]}
                 for t in self.tools if t["name"] == "Skill"]
 
-    def opened(self, plugins):
-        """Play and reference files of the plugins that were read without an error."""
+    def opened(self, plugins, after_skill=None):
+        """Return successful plugin reads, optionally after the scored skill call."""
         found = []
         for tool in self.tools:
+            if after_skill is not None:
+                if (tool["name"] == "Skill" and tool["turn"] <= TRIGGER_WINDOW
+                        and str(tool["input"].get("skill", "")).split(":")[-1] == after_skill):
+                    after_skill = None
+                continue
             if tool["name"] != "Read" or tool["id"] not in self.ok:
                 continue
             path = str(tool["input"].get("file_path", ""))
@@ -188,11 +203,10 @@ class Transcript:
         if self.open:
             return False  # let the message finish, so that its cost is known
         calls = self.skill_calls()
-        if not follow:
-            return bool(calls)
-        if calls:
-            return bool(self.opened(plugins))
-        return len(self.usage) > TRIGGER_WINDOW
+        call = scored_trigger_skill(calls, skill_names(plugins)) if calls else None
+        if call is not None:
+            return not follow or bool(self.opened(plugins, after_skill=call))
+        return follow and len(self.usage) > TRIGGER_WINDOW
 
     def cost(self):
         """(USD or None, estimated). Prefer the CLI's cost, then price its usage."""
@@ -363,15 +377,18 @@ def run_trial(trial, cfg, args, plugins, auth, out):
         failed = bool(result.get("is_error") or errors or (stop or "").startswith("error_"))
         decided = stop in LIMIT_STOPS
         follow_up_incomplete = False
-        if decided and cfg["kind"] == "trigger":
-            follow = cfg.get("follow", False)
-            call = scored_trigger_skill(stream.skill_calls(), skill_names(plugins))
+        calls = stream.skill_calls()
+        trigger = cfg["kind"] == "trigger"
+        follow = trigger and cfg.get("follow", False)
+        call = scored_trigger_skill(calls, skill_names(plugins)) if trigger and calls else None
+        opened = stream.opened(plugins, after_skill=call if follow else None)
+        if decided and trigger:
             if stop == "error_max_turns":
                 decided = bool(stream.completed_turns)
             elif call is None:
                 decided = all(turn in stream.completed_turns for turn in range(1, TRIGGER_WINDOW + 1))
             else:
-                follow_up_incomplete = follow and not stream.opened(plugins)
+                follow_up_incomplete = follow and not opened
         missing = (not result and not stopped) or (failed and not decided)
         error = ""
         if missing or failed:
@@ -382,7 +399,7 @@ def run_trial(trial, cfg, args, plugins, auth, out):
         time.sleep(args.retry_wait)
     return {"key": trial["key"], "unit": trial["unit"], "k": trial["k"], "named": trial.get("named"),
             "stop": stop, "stopped": stopped, "text": result.get("result") or "",
-            "skill_calls": stream.skill_calls(), "opened": stream.opened(plugins),
+            "skill_calls": calls, "opened": opened,
             "follow_up_incomplete": follow_up_incomplete,
             "cost": round(spent, 6), "estimated": estimated, "cost_unknown_attempts": unknown,
             "usage": result.get("usage") or {},

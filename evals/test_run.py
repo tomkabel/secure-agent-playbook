@@ -485,6 +485,24 @@ class CommandLineTest(unittest.TestCase):
             self.assertEqual(report["trigger"]["trials"], 1)
             self.assertEqual(len({row["key"] for row in run.read_jsonl(out / "trigger.jsonl")}), 2)
 
+    def test_follow_budget_cutoff_ignores_reads_before_the_skill(self):
+        terminal = final("", subtype="error_max_budget_usd", cost=.01, error=True)
+        lines = [assistant("a", use("r", "Read", file_path=PLAY)), tool_result("r"),
+                 assistant("b", use("s", "Skill", skill="code-security-skills:sca-audit")), terminal]
+        code, report, _, _ = self.run_fake(lines, "trigger", "--follow", "--limit", "1")
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["trials"], 1)
+        self.assertEqual(report["trigger"]["play_opened"], [0, 1])
+        self.assertEqual(report["trigger"]["follow_up_incomplete"], 1)
+
+    def test_invalid_assistant_envelope_does_not_complete_the_trigger_window(self):
+        invalid = json.dumps({"type": "assistant", "message": None})
+        terminal = final("", subtype="error_max_budget_usd", cost=.01, error=True)
+        code, report, _, _ = self.run_fake([invalid, assistant("a"), assistant("b"), terminal],
+                                          "trigger", "--limit", "1")
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["missing"], 1)
+
     def test_malformed_result_subtype_retains_the_charge(self):
         code, report, _, _ = self.run_fake([final("", subtype=[], cost=.05, error=True)], "detection", "--limit", "1")
         self.assertEqual(code, 0)
