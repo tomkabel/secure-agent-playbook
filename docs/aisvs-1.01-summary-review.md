@@ -4,8 +4,8 @@ This ledger compares every requirement in the [AI Security Verification play](..
 
 Regenerating the source with `scripts/extract_aisvs_sections.py` from the pinned commit produces 44 section files and an index identical byte for byte to both copies under `data/aisvs/` and `plugins/ai-security-skills/data/aisvs/`. Section links below point to the root copy. The source lists 213 active requirements, with 57 L1, 110 L2 and 46 L3. C10.2.6 is retired and excluded. The named baseline commit above has 98 per-requirement checklist rows, counted from table rows that begin with a requirement ID. The revised play pairs every requirement’s pinned wording with a separate inspection guide, so verdicts use the complete requirement. It also clarifies when a missing component may justify `N/A` and carries the C9.2 section's trusted approval guidance alongside the individual requirements.
 
-- **Corrected (147)** means the baseline warning omitted or changed a binding condition.
-- **Split (58)** means the grouped warning preserved the condition and now has its own row.
+- **Corrected (148)** means the baseline warning omitted or changed a binding condition.
+- **Split (57)** means the grouped warning preserved the condition and now has its own row.
 - **Retained (8)** means the individual warning preserved the condition and needed only wording or evidence edits.
 
 The failure conditions describe evidence that establishes an unmet requirement. Apply the play's `Not tested` rule when access or evidence is inconclusive. This ledger reviews summary wording and does not record results for a system.
@@ -175,7 +175,7 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C9.3.8 | 3 | [C9.3](../data/aisvs/C9.3.md) | Split | Keeps automatic containment of affected tools distinct from policy enforcement. |
 | C9.3.9 | 2 | [C9.3](../data/aisvs/C9.3.md) | Corrected | Keeps the boundary on agent-writable state and object names in reachable services. |
 | C9.4.1 | 2 | [C9.4](../data/aisvs/C9.4.md) | Corrected | Restores downstream authentication as a first-class principal. |
-| C9.4.2 | 2 | [C9.4](../data/aisvs/C9.4.md) | Split | Keeps cryptographic chain binding of actions distinct from instance identity. |
+| C9.4.2 | 2 | [C9.4](../data/aisvs/C9.4.md) | Corrected | Makes non-repudiation an explicit outcome of the cryptographic execution-chain binding. |
 | C9.4.3 | 3 | [C9.4](../data/aisvs/C9.4.md) | Corrected | Requires actual rotation on a schedule as well as the schedule itself. |
 | C9.4.4 | 3 | [C9.4](../data/aisvs/C9.4.md) | Corrected | Keeps integrity protection specific to state persisted between invocations. |
 | C9.5.1 | 2 | [C9.5](../data/aisvs/C9.5.md) | Corrected | Restores fine-grained runtime authorization over both allowed tools and allowed parameter values. |
