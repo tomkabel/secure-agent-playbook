@@ -471,6 +471,20 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(report["trigger"]["missing"], 1)
         self.assertEqual(row["attempts"], 1)
 
+    def test_resume_advances_past_an_undecided_per_trial_cutoff(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            terminal = final("", subtype="error_max_budget_usd", cost=.05, error=True)
+            args = ("trigger", "--limit", "2", "--workers", "1")
+            code, report, _, _ = self.run_fake([assistant("a"), terminal], *args, "--budget-usd", ".1", out=out)
+            self.assertEqual(code, 0)
+            self.assertEqual(report["trigger"]["missing"], 1)
+            code, report, _, _ = self.run_fake([final("")], *args, "--budget-usd", ".2", out=out)
+            self.assertEqual(code, 0)
+            self.assertEqual(report["trigger"]["missing"], 1)
+            self.assertEqual(report["trigger"]["trials"], 1)
+            self.assertEqual(len({row["key"] for row in run.read_jsonl(out / "trigger.jsonl")}), 2)
+
     def test_malformed_result_subtype_retains_the_charge(self):
         code, report, _, _ = self.run_fake([final("", subtype=[], cost=.05, error=True)], "detection", "--limit", "1")
         self.assertEqual(code, 0)

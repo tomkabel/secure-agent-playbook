@@ -422,9 +422,11 @@ def run_kind(kind, args, plugins, auth, out, budget):
     config_path.write_text(json.dumps(dict(config, date=time.strftime("%Y-%m-%d"), k=args.k), indent=1) + "\n",
                            encoding="utf-8")
     path = out / f"{kind}.jsonl"
-    done = {r["key"] for r in read_jsonl(path) if not r.get("missing")}
+    previous = {row["key"]: row for row in read_jsonl(path)}
+    done = {key for key, row in previous.items() if not row.get("missing")}
+    capped = {key for key, row in previous.items() if row.get("missing") and row.get("stop") in LIMIT_STOPS}
     wanted = trials(kind, args)
-    queue = [t for t in wanted if t["key"] not in done]
+    queue = [t for t in wanted if t["key"] not in done and t["key"] not in capped]
     state = {"spent": total_cost(out), "reserved": 0.0, "ran": 0, "missing": 0, "abort": "", "budget": False}
     condition = threading.Condition()
 
