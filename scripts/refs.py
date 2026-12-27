@@ -99,6 +99,7 @@ class HTMLLinks(HTMLParser):
         self.block_lines = block_lines
         self.quote_prefixes = {}
         self.links = []
+        self.urls = []
         self.ids = set()
         self.literal_tags = []
 
@@ -112,11 +113,28 @@ class HTMLLinks(HTMLParser):
     def handle_data(self, data):
         if self.literal_tags or self.cdata_elem:
             return
-        data = EXTERNAL_URL.sub(lambda match: " " * len(match[0]), data)
-        for match in PROSE_PATH.finditer(data):
-            line, column = self.position_in(data, match.start())
+
+        def add_path(start, target):
+            line, column = self.position_in(data, start)
             if line in self.block_lines:
-                self.links.append(Ref(line, column, match[0], "path"))
+                self.links.append(Ref(line, column, target, "path"))
+
+        def mask_url(match):
+            line, _ = self.position_in(data, match.start())
+            if line in self.block_lines:
+                self.urls.append((line, match[0]))
+            return " " * len(match[0])
+
+        for span in SPAN.finditer(data):
+            if "\n" in span[0]:
+                continue
+            code = EXTERNAL_URL.sub(lambda match: " " * len(match[0]), span[2])
+            for match in SPAN_PATH.finditer(code):
+                add_path(span.start(2) + match.start(), match[0])
+        prose = "".join(mask_spans(data, SPAN.finditer(data)))
+        prose = EXTERNAL_URL.sub(mask_url, prose)
+        for match in PROSE_PATH.finditer(prose):
+            add_path(match.start(), match[0])
 
     def handle_endtag(self, tag):
         if self.literal_tags and tag == self.literal_tags[-1]:
@@ -142,20 +160,25 @@ class HTMLLinks(HTMLParser):
                 target = pieces[0] + "".join(
                     piece[self.quote_prefixes.get(line + offset, 0):] for offset, piece in enumerate(pieces[1:], 1))
                 target = unescape(target).replace("\r", "").replace("\n", "").replace("\t", "").strip()
-                if not target or target.startswith("//") or URI_SCHEME.match(target):
+                if not target or target.startswith("//"):
+                    continue
+                if URI_SCHEME.match(target):
+                    if not self.literal_tags and line in self.block_lines:
+                        self.urls.append((line, target))
                     continue
                 self.links.append(Ref(line, column, target, "link", raw, html_tag=tag))
             break
 
 
-def scan_html(lines, inline_source, excluded=()):
+def scan_html(lines, inline_source=None, excluded=()):
     html = HTMLLinks({number for number, _, block in lines if block == "html" and number not in excluded})
     source = []
-    for (number, line, block), inline in zip(lines, inline_source.split("\n")):
-        if number not in excluded and (block == "html" or block is None):
+    inline_lines = inline_source.split("\n") if inline_source is not None else None
+    for number, line, block in lines:
+        if number not in excluded and (block == "html" or (block is None and inline_lines is not None)):
             quote = QUOTE_START.match(line)
             if block is None:
-                line = ESCAPED_TAG.sub(lambda match: match[0][:-1] + " ", inline)
+                line = ESCAPED_TAG.sub(lambda match: match[0][:-1] + " ", inline_lines[number - 1])
             if quote:
                 html.quote_prefixes[number] = quote.end()
                 line = " " * quote.end() + line[quote.end():]

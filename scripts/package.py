@@ -71,53 +71,72 @@ def zip_path(source, plugin, skill):
 
 def collect(plugin, skill):
     """Return {path in zip: source file} for everything the skill reaches."""
-    staged, datasets, readmes, direct = {}, set(), set(), set()
-    queue = []
+    staged, datasets, expanded, direct = {}, set(), set(), set()
+    queue, enqueued = [], set()
 
-    def add(source):
+    def stage(source, *, discover=True):
         name = zip_path(source, plugin, skill)
         if staged.setdefault(name, source) != source:
             raise PackagingError(f"{source} and {staged[name]} both map to {name}")
-        if staged[name] == source and source.suffix == ".md" and source not in queue:
+        if discover:
+            enqueue(source)
+
+    def enqueue(source):
+        if source.suffix == ".md" and source not in enqueued:
             queue.append(source)
+            enqueued.add(source)
 
-    add(skill / "SKILL.md")
+    stage(skill / "SKILL.md")
     for path in shipped_files(skill):
-        add(path)
+        stage(path)
 
-    for doc in queue:  # grows while it is read
-        for ref in refs.find_refs(doc.read_text(encoding="utf-8"), doc=doc, plugin=plugin):
-            target = refs.resolve(doc, plugin, ref)
-            where = f"{doc}:{ref.line}: {ref.target}"
-            if not target.is_relative_to(plugin) or not refs.inside(target, plugin):
-                raise PackagingError(f"{where} is outside {plugin}")
-            if not target.exists():
-                raise PackagingError(f"{where} is not in {plugin}")
-            parts = target.relative_to(plugin).parts
-            if parts[:1] == ("data",):
-                if len(parts) > 1:
-                    datasets.add(parts[1])
-                if target.is_file():
-                    (readmes if target.name == "README.md" else direct).add(target)
-            elif target.is_file():
-                add(target)
-            elif parts and parts[0] in ("plays", "templates", "references"):
-                for path in shipped_files(target):
-                    add(path)
-
-    for name in sorted(datasets):
-        folder = plugin / "data" / name
-        if folder.is_file():
-            add(folder)
-            continue
-        found = [p for p in shipped_files(folder) if p.suffix == ".md" and p.name != "README.md"]
-        if not found:
-            raise PackagingError(f"{skill.name}: data/{name} holds no files")
-        for path in found + sorted(p for p in readmes if p.is_relative_to(folder)):
-            staged[zip_path(path, plugin, skill)] = path
-    for path in direct:
-        staged[zip_path(path, plugin, skill)] = path
-    return prune_mastg(staged, direct)
+    index = 0
+    while True:
+        while index < len(queue):
+            doc = queue[index]
+            index += 1
+            bundled_data = doc.is_relative_to(plugin / "data")
+            for ref in refs.find_refs(doc.read_text(encoding="utf-8"), doc=doc, plugin=plugin):
+                if bundled_data and ref.kind == "path" and not ref.target.startswith(("../", "./", refs.ROOT_VAR)):
+                    continue
+                target = refs.resolve(doc, plugin, ref)
+                where = f"{doc}:{ref.line}: {ref.target}"
+                if not target.is_relative_to(plugin) or not refs.inside(target, plugin):
+                    if bundled_data:
+                        continue  # Vendored cross-repository links are handled during rewrite.
+                    raise PackagingError(f"{where} is outside {plugin}")
+                if not target.exists():
+                    if bundled_data:
+                        continue
+                    raise PackagingError(f"{where} is not in {plugin}")
+                parts = target.relative_to(plugin).parts
+                if parts[:1] == ("data",):
+                    if len(parts) > 1:
+                        datasets.add(parts[1])
+                    if target.is_file():
+                        direct.add(target)
+                        stage(target, discover=False)
+                elif target.is_file():
+                    stage(target)
+                elif parts and parts[0] in ("plays", "templates", "references"):
+                    for path in shipped_files(target):
+                        stage(path)
+        for name in sorted(datasets - expanded):
+            folder = plugin / "data" / name
+            if folder.is_file():
+                stage(folder, discover=False)
+                continue
+            found = [p for p in shipped_files(folder) if p.suffix == ".md" and p.name != "README.md"]
+            if not found:
+                raise PackagingError(f"{skill.name}: data/{name} holds no files")
+            for path in found:
+                stage(path, discover=False)
+        expanded.update(datasets)
+        selected = prune_mastg(staged, direct)
+        for path in selected.values():
+            enqueue(path)
+        if index == len(queue):
+            return selected
 
 
 def prune_mastg(staged, keep):

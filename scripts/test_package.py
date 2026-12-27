@@ -80,6 +80,19 @@ class PackageTest(unittest.TestCase):
                       files["demo/data/mastg/MASTG-TEST-0001.md"])
         self.assertEqual(files["demo/LICENSE.md"], "license\n\nnotices\n")
 
+    def test_bundled_data_html_link_stages_local_dependency(self):
+        source = f"{PLUGIN}/data/asvs/V1.1.md"
+        self.write(source, '<details>\n<a href="../../references/from-data.md">Guide</a>\n</details>\n')
+        self.write(f"{PLUGIN}/references/from-data.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/from-data.md", self.read_zip("skills/demo.zip"))
+
+    def test_visible_html_code_span_can_reference_a_data_directory(self):
+        self.write(PLAY, "# Procedure\n\n<details>\nSee `../data/extra/`.\n</details>\n")
+        self.write(f"{PLUGIN}/data/extra/chapter.md", "# Chapter\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/data/extra/chapter.md", self.read_zip("skills/demo.zip"))
+
     def test_unbundled_mastg_screenshot_keeps_its_upstream_relative_spelling(self):
         source = f"{PLUGIN}/data/mastg/MASTG-TEST-0001.md"
         image = '<img src="Images/Chapters/fixture/Screenshot.png" />'

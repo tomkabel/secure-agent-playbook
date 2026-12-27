@@ -45,11 +45,17 @@ def cited(root):
     urls, cres, cwes = {}, {}, {}
     for path in documents(root):
         text = path.read_text(encoding="utf-8")
-        code = {n for n, _, block in refs.lines_outside_fences(text) if block == "literal"}
-        for number, line in enumerate(text.split("\n"), 1):
+        blocks = list(refs.lines_outside_fences(text))
+        html_urls = {}
+        for number, target in refs.scan_html(blocks).urls:
+            html_urls.setdefault(number, []).append(target)
+        for number, line, block in blocks:
             place = f"{path.relative_to(root).as_posix()}:{number}"
-            prose = "" if number in code else refs.SPAN.sub(" ", line)
-            for url in URL.findall(prose):
+            if block is None:
+                targets = URL.findall(refs.SPAN.sub(" ", line))
+            else:
+                targets = (url for target in html_urls.get(number, ()) for url in URL.findall(target))
+            for url in targets:
                 url = url.rstrip(".,:;")
                 if PUBLIC.match(url) and not SKIP.search(url):
                     urls.setdefault(url, place)
