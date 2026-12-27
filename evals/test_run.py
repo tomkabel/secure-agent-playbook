@@ -290,7 +290,7 @@ class CommandLineTest(unittest.TestCase):
             self.assertEqual((done.returncode, len(done.stdout.splitlines()), done.stderr), (0, 1, ""))
 
     def run_fake(self, lines, *argv, hang=False, hold_stdout=False, detached=True, final_newline=True,
-                 cleanup=False, cleanup_on_term=False, split_result=False, out=None, error=""):
+                 cleanup=False, cleanup_on_term=False, split_result=False, separate_result=False, out=None, error=""):
         """run.py with a launcher that prints canned lines instead of calling claude."""
         if not (run.WAITID_SUPPORTED or run.KQUEUE_SUPPORTED):
             self.skipTest("trial process cleanup requires waitid with WNOWAIT or kqueue")
@@ -299,9 +299,9 @@ class CommandLineTest(unittest.TestCase):
             temp.mkdir()
             fake = Path(folder) / "fake.py"
             payload = chr(10).join(lines)
-            if split_result:
+            if split_result or separate_result:
                 prefix, terminal = payload.rsplit(chr(10), 1)
-                midpoint = len(terminal) // 2
+                midpoint = len(terminal) // 2 if split_result else 0
                 emit = (f"sys.stdout.write({(prefix + chr(10) + terminal[:midpoint])!r})\n"
                         f"sys.stdout.flush()\ntime.sleep(.03)\nprint({terminal[midpoint:]!r}, flush=True)\n")
             else:
@@ -596,6 +596,23 @@ class CommandLineTest(unittest.TestCase):
         call = assistant("a", use("skill", "Skill", skill="code-security-skills:sca-audit"))
         terminal = final("fixture failure", subtype="error_during_execution", cost=.35, error=True)
         code, report, _, _ = self.run_fake([call, terminal], "trigger", "--limit", "1", split_result=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["missing"], 1)
+        self.assertEqual(report["trigger"]["cost_usd"], .35)
+
+    def test_trigger_stop_preserves_a_terminal_result_written_after_the_qualifying_event(self):
+        call = assistant("a", use("skill", "Skill", skill="code-security-skills:sca-audit"))
+        terminal = final("fixture failure", subtype="error_during_execution", cost=.35, error=True)
+        code, report, _, _ = self.run_fake([call, terminal], "trigger", "--limit", "1", separate_result=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["missing"], 1)
+        self.assertEqual(report["trigger"]["cost_usd"], .35)
+
+    def test_unidentified_first_turn_does_not_promote_a_fourth_turn_skill(self):
+        lines = [assistant(None), assistant("b"), assistant("c"),
+                 assistant("d", use("skill", "Skill", skill="code-security-skills:sca-audit")),
+                 final("", subtype="error_max_turns", cost=.35, error=True)]
+        code, report, _, _ = self.run_fake(lines, "trigger", "--limit", "1")
         self.assertEqual(code, 0)
         self.assertEqual(report["trigger"]["missing"], 1)
         self.assertEqual(report["trigger"]["cost_usd"], .35)

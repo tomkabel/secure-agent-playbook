@@ -137,6 +137,7 @@ class Transcript:
         self.usage = {}  # message id -> usage, in turn order
         self.completed_turns = set()
         self.malformed_turns = set()
+        self.unknown_turn = None
         self.tools = []
         self.ok = set()
         self.result = None
@@ -165,6 +166,9 @@ class Transcript:
         elif kind == "assistant":
             ident = message.get("id")
             if not isinstance(ident, str) or not ident:
+                if self.unknown_turn is None:
+                    self.unknown_turn = (list(self.usage).index(self.open) + 1
+                                         if self.open else len(self.usage) + 1)
                 return
             self.usage[ident] = merge_usage(self.usage.get(ident, {}), usage_counters(message.get("usage")))
             content = message.get("content")
@@ -197,6 +201,11 @@ class Transcript:
         return [{"skill": str(t["input"].get("skill", "")), "turn": t["turn"]}
                 for t in self.tools if t["name"] == "Skill"]
 
+    def trigger_skill(self, plugins):
+        calls = [call for call in self.skill_calls()
+                 if self.unknown_turn is None or call["turn"] < self.unknown_turn]
+        return scored_trigger_skill(calls, skill_names(plugins)) if calls else None
+
     def opened(self, plugins, after_skill=None):
         """Return successful plugin reads, optionally after the scored skill call."""
         found = []
@@ -220,8 +229,9 @@ class Transcript:
 
     def trigger_window_complete(self, turn_limit=TRIGGER_WINDOW):
         last_turn = min(turn_limit, TRIGGER_WINDOW)
-        return all(turn in self.completed_turns and turn not in self.malformed_turns
-                   for turn in range(1, last_turn + 1))
+        return (self.unknown_turn is None or self.unknown_turn > last_turn) and all(
+            turn in self.completed_turns and turn not in self.malformed_turns
+            for turn in range(1, last_turn + 1))
 
     def trigger_window_closed(self):
         # The next turn proves that all assistant records for the window arrived.
@@ -229,8 +239,7 @@ class Transcript:
 
     def should_stop(self, follow, plugins):
         """Whether a trigger trial has shown everything it is scored on."""
-        calls = self.skill_calls()
-        call = scored_trigger_skill(calls, skill_names(plugins)) if calls else None
+        call = self.trigger_skill(plugins)
         if call is None:
             return self.trigger_window_closed()
         if self.open:
@@ -369,18 +378,29 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
             process = subprocess.Popen(command, cwd=project, env=env, stdin=subprocess.PIPE,
                                        stdout=subprocess.PIPE, stderr=err, start_new_session=True)
 
+            owns_group = True
+
             def kill(signum=signal.SIGTERM):
-                try:
-                    os.killpg(process.pid, signum)
-                except ProcessLookupError:
-                    pass
+                if owns_group:
+                    try:
+                        os.killpg(process.pid, signum)
+                    except ProcessLookupError:
+                        pass
 
             try:
-                exited = process_exit_probe(process.pid, resources)
+                probe = process_exit_probe(process.pid, resources)
             except OSError:
                 kill(signal.SIGKILL)
                 process.wait()
                 raise
+
+            def exited():
+                nonlocal owns_group
+                try:
+                    return probe()
+                except ChildProcessError as exc:
+                    owns_group = False
+                    raise RunnerError("trial process was reaped outside the runner") from exc
 
             timeout_at = time.monotonic() + cfg["timeout"]
             timer = threading.Timer(cfg["timeout"], kill)
@@ -412,7 +432,7 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                                 stream.result = record
                             else:
                                 settle = stop_requested + .15 - time.monotonic()
-                                if settle <= 0 or (not pending and not selector.select(0)):
+                                if settle <= 0:
                                     stopped = True
                                     if not launcher_exited:
                                         kill()
@@ -449,16 +469,19 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                         stopped = stop_requested is not None or (
                             time.monotonic() < timeout_at and stream.should_stop(cfg["follow"], plugins))
             finally:
-                process.stdout.close()
-                if (stopped or stream.result is None) and not stop_sent:
-                    kill()
-                    deadline = min(deadline, time.monotonic() + 10)
-                while not exited() and (remaining := deadline - time.monotonic()) > 0:
-                    time.sleep(min(remaining, .025))
-                timer.cancel()
-                timer.join()
-                kill(signal.SIGKILL)
-                process.wait()
+                try:
+                    process.stdout.close()
+                    if (stopped or stream.result is None) and not stop_sent:
+                        kill()
+                        deadline = min(deadline, time.monotonic() + 10)
+                    while not exited() and (remaining := deadline - time.monotonic()) > 0:
+                        time.sleep(min(remaining, .025))
+                finally:
+                    timer.cancel()
+                    timer.join()
+                    if owns_group:
+                        kill(signal.SIGKILL)
+                        process.wait()
         return stream, stopped, error_path.read_text(encoding="utf-8", errors="replace")
     finally:
         if project.exists():
@@ -493,7 +516,7 @@ def run_trial(trial, cfg, args, plugins, auth, out):
         calls = stream.skill_calls()
         trigger = cfg["kind"] == "trigger"
         follow = trigger and cfg.get("follow", False)
-        call = scored_trigger_skill(calls, skill_names(plugins)) if trigger and calls else None
+        call = stream.trigger_skill(plugins) if trigger else None
         opened = stream.opened(plugins, after_skill=call if follow else None)
         if decided and trigger:
             if stop == "error_max_turns":
@@ -502,10 +525,12 @@ def run_trial(trial, cfg, args, plugins, auth, out):
                 decided = stream.trigger_window_closed()
             else:
                 follow_up_incomplete = follow and not opened
-        missing = (not result and not stopped) or (failed and not decided)
-        error = ""
+        order_unknown = (trigger and call is None and stream.unknown_turn is not None
+                         and stream.unknown_turn <= min(cfg.get("max_turns", TRIGGER_WINDOW), TRIGGER_WINDOW))
+        missing = order_unknown or (not result and not stopped) or (failed and not decided)
+        error = "unidentified assistant message in trigger window" if order_unknown else ""
         if missing or failed:
-            error = " ".join(str(part).strip() for part in [result.get("result"), *errors, stderr] if part).strip()
+            error = " ".join(str(part).strip() for part in [error, result.get("result"), *errors, stderr] if part).strip()
         fatal = missing and any(s in error.lower() for s in FATAL)
         if not missing or stop in LIMIT_STOPS or fatal or stream.usage or cost or number == 3:
             break
@@ -976,6 +1001,8 @@ def main(argv=None):
                 raise RunnerError("claude is not on PATH")
             if not (WAITID_SUPPORTED or KQUEUE_SUPPORTED):
                 raise RunnerError("running trials requires POSIX waitid with WNOWAIT or kqueue")
+            if signal.getsignal(signal.SIGCHLD) == signal.SIG_IGN:
+                raise RunnerError("running trials requires SIGCHLD to be handled normally")
             plugins = plugin_dirs(args.plugins)
             (out / "transcripts").mkdir(parents=True, exist_ok=True)
             try:
