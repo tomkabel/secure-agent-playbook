@@ -659,7 +659,7 @@ class PackageTest(unittest.TestCase):
     def test_standalone_front_matter_accepts_flow_values(self):
         text = ('---\n"name": demo\nallowed-tools: [Read, Grep]\nmetadata: {\n'
                 '  category: [examples, "other }"],\n  id: test\n}\n'
-                'description: |\n  <div>\n  `<a href="manual.pdf">Example</a>`\n---\n# Demo\n')
+                'description: |\n  <div>\n\n  `<a href="manual.pdf">Example</a>`\n---\n# Demo\n')
         with mock.patch.object(package.refs, "yaml", None):
             self.assertEqual(package.refs.anchors(text), {"demo"})
             self.assertEqual(package.refs.find_refs(text), [])
@@ -712,6 +712,13 @@ class PackageTest(unittest.TestCase):
                     files = self.read_zip("skills/demo.zip")
                     self.assertIn("demo/references/metadata-guide.md", files)
                     self.assertIn(r'href=\"references/metadata-guide.md#guide\"', files["demo/SKILL.md"])
+
+    def test_metadata_html_attribute_rewrites_plugin_root_only_once(self):
+        self.write(SKILL, '---\nname: demo\ndescription: |\n'
+                   '  <a href=" ${CLAUDE_PLUGIN_ROOT}/templates/finding.md ">Guide</a>\n---\n')
+        self.assertEqual(self.run_package(), (0, ""))
+        item = self.read_zip("skills/demo.zip")["demo/SKILL.md"]
+        self.assertIn('<a href="templates/finding.md">Guide</a>', item)
 
     def test_escaped_link_label_does_not_trigger_same_line_fallback(self):
         self.write(SKILL, r"\[Example](sample.md 'optional title')" + "\n")
@@ -864,10 +871,16 @@ class PackageTest(unittest.TestCase):
                 self.assertIn("demo/references/indented.md", files)
                 self.assertIn('href="references/indented.md"', files["demo/SKILL.md"])
 
-    def test_backticked_html_link_in_raw_block_is_not_required(self):
+    def test_backticked_html_link_in_raw_block_is_live_until_the_blank_line(self):
         self.write(SKILL, FILES[SKILL] + '\n<details>\n'
-                   '`<a href="../../references/missing-example.md">Example</a>`\n</details>\n')
+                   '`<a href="../../references/live.md">Guide</a>`\n\n'
+                   '`<a href="manual.pdf">Example</a>`\n</details>\n')
+        self.write(f"{PLUGIN}/references/live.md", "# Guide\n")
         self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/references/live.md", files)
+        self.assertIn('`<a href="references/live.md">Guide</a>`', files["demo/SKILL.md"])
+        self.assertIn('`<a href="manual.pdf">Example</a>`', files["demo/SKILL.md"])
 
     def test_html_fence_mask_cannot_extend_past_its_container(self):
         self.write(SKILL, '> <div>\n> ```\n> </div>\n>\n'

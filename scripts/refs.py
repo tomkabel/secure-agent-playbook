@@ -343,7 +343,8 @@ def scan_html(lines, inline_source=None, excluded=(), *, container_prefixes=None
         else:
             line = " " * len(line)
         source.append(line)
-    html_source = mask_html_code_examples(source, block_lines)
+    # Backticks leave raw HTML live, but advisory requests skip apparent examples.
+    html_source = mask_html_code_examples(source, block_lines) if inline_urls else "\n".join(source)
     html.source_lines = html_source.split("\n")
     html.feed(html_source)
     html.close()
@@ -800,9 +801,10 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
                     add(span.start(2) + match.start(), match[0])
             for match in PROSE_PATH.finditer(masked_line):
                 add(match.start(), match[0])
-        for match in VAR_PATH.finditer(line):
-            if not any(first <= start + match.start() < end for first, end in ignored_html):
-                add(match.start(), match[0])
+        if fenced != "metadata":
+            for match in VAR_PATH.finditer(line):
+                if not any(first <= start + match.start() < end for first, end in ignored_html):
+                    add(match.start(), match[0])
         refs.extend(found[key] for key in sorted(found))
     if inside_metadata:
         return refs
