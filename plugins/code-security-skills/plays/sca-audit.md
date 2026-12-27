@@ -114,7 +114,7 @@ Run under an operator-controlled network policy that allows outbound registry tr
 
 Use Bash for the setup and the npm audit block below. Leave the OSV report in `osv_report`. Create a separate private destination for npm with `out=$(mktemp)`. Set `project` to the absolute project directory, `npm_bin` to an absolute path in a trusted npm installation (including its built-in npmrc), and `trusted` and `confidential` to the verified `true` or `false` values. Set `npm_node_dir` to the absolute trusted directory containing the matching `node` executable if it is outside `/usr/bin`. The recipe puts that directory first on its clean PATH. If a shrinkwrap exists, confirm which lockfile the build consumes and set `npm_lockfile` to that filename, even when only the shrinkwrap is present. If the build consumes neither file, record npm audit under Not Checked. npm 11 and earlier give shrinkwrap precedence. npm 12 uses package-lock.json. The recipe copies a selected shrinkwrap to the equivalent package-lock.json format in staging. Check the trusted npm client’s version before enabling network access. Use npm 7 or newer with a version 2 or 3 lockfile, and require a client that supports the selected lockfile format. npm 6 is supported only for version 1. Record incompatible combinations under **Not Checked**. Treat `confidential` as true if any data the selected npm client may transmit is confidential, including data sent only on fallback. If confidentiality is unknown, leave it unset and skip npm. Obtain approval for the current project, effective lockfile, client disclosure and registry each time before setting `metadata_approved=true`. Run the block in that same shell. It consumes the approval setting even when the audit is skipped or fails. Set `registry` and `private_registry_approved` for the approved private registry. Set `egress_origin` to the normalized authorized origin (lowercase hostname and no default port or trailing slash) only after verifying the network policy above, including any approved base-path restriction. The script checks the recorded origin. The operator-controlled policy enforces both origin and path on actual requests.
 
-For a private registry that requires bearer authentication, use an owner-approved read-only token scoped to the approved registry. The owner should run the recipe privately and set `npm_token_file` to an absolute path to an owner-only regular file containing just the token. Keep the token and configuration out of agent inputs and reports. Unset that variable for unauthenticated audits. If the approved private registry uses an internal CA, set `npm_ca_file` to an absolute path to an operator-approved PEM bundle. Leave TLS verification enabled.
+For a registry that requires bearer authentication, use an owner-approved read-only token scoped to the exact approved registry. For npmjs.org, set `npm_token_registry_approved` to the exact registry URL only after separately approving that use of the token. The owner should run the recipe privately and set `npm_token_file` to an absolute path to an owner-only regular file containing just the token. Keep the token and configuration out of agent inputs and reports. Unset that variable for unauthenticated audits. If the approved private registry uses an internal CA, set `npm_ca_file` to an absolute path to an operator-approved PEM bundle. Leave TLS verification enabled.
 
 ```bash
 if (
@@ -168,12 +168,12 @@ if (
   cp -- "$project/package.json" "$stage/package.json" &&
     cp -- "$project/$lockfile" "$stage/package-lock.json" || incomplete 'cannot stage audit inputs'
   cd -- "$stage" || incomplete 'cannot enter staging directory'
-  if ! jq -es 'length == 1 and (.[0] | type == "object" and (has("workspaces") | not))' package.json >/dev/null 2>&1 ||
+  if ! jq -es 'length == 1 and (.[0] | type == "object" and ((has("workspaces") | not) or .workspaces == []))' package.json >/dev/null 2>&1 ||
      ! jq -es 'length == 1 and (.[0] |
        if .lockfileVersion == 1 then
          all(recurse(.dependencies[]?); all(.version?, .resolved?; strings | startswith("file:") | not))
        elif .lockfileVersion == 2 or .lockfileVersion == 3 then
-         (.packages[""] | type == "object" and (has("workspaces") | not)) and
+         (.packages[""] | type == "object" and ((has("workspaces") | not) or .workspaces == [])) and
          all(.packages | to_entries[] | select(.key != "");
            (.key | startswith("node_modules/")) and (.value | type == "object" and
             (.link // false) == false and ((.resolved // "") | startswith("file:") | not)))
@@ -204,19 +204,19 @@ if (
   touch user.npmrc global.npmrc || incomplete 'cannot create clean config files'
   if [ -n "${npm_token_file:-}" ]; then
     set +x
-    case $registry_origin in
-      https://registry.npmjs.org) incomplete 'token requires an approved private registry' ;;
-    esac
+    if [[ $registry_origin == https://registry.npmjs.org && ${npm_token_registry_approved:-} != "$registry" ]]; then
+      incomplete 'npmjs.org token approval missing'
+    fi
     [[ $npm_token_file = /* && -f $npm_token_file && -O $npm_token_file && ! -L $npm_token_file ]] ||
-      incomplete 'private registry token file must be owner-controlled'
+      incomplete 'registry token file must be owner-controlled'
     mode=$(stat -c '%a' -- "$npm_token_file" 2>/dev/null) ||
       mode=$(stat -f '%Lp' "$npm_token_file") || incomplete 'cannot check token file permissions'
     [[ $mode =~ ^[0-7]{3,4}$ ]] && (( (8#$mode & 077) == 0 )) ||
-      incomplete 'private registry token file must be owner-only'
-    token=$(cat -- "$npm_token_file") || incomplete 'cannot read private registry token'
-    [[ $token =~ ^[A-Za-z0-9._~+/-]+=*$ ]] || incomplete 'unsupported private registry token format'
+      incomplete 'registry token file must be owner-only'
+    token=$(cat -- "$npm_token_file") || incomplete 'cannot read registry token'
+    [[ $token =~ ^[A-Za-z0-9._~+/-]+=*$ ]] || incomplete 'unsupported registry token format'
     printf '//%s%s/:_authToken=%s\n' "${registry_origin#https://}" "${registry_path%/}" "$token" > user.npmrc ||
-      incomplete 'cannot stage private registry token'
+      incomplete 'cannot stage registry token'
     unset token
   fi
   if [ -n "${npm_ca_file:-}" ]; then
