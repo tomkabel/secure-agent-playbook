@@ -192,6 +192,11 @@ Use Bash for the setup and the npm audit block below. Save the OSV report path b
     --registry="$registry" --userconfig="$stage/user.npmrc" --globalconfig="$stage/global.npmrc" \
     --cache="$stage/cache" --no-update-notifier --fetch-retries=0 \
     > audit.json 2> audit.stderr || status=$?
+  if [ -s audit.stderr ]; then
+    diagnostics=$(mktemp "${out}.stderr.XXXXXXXX") || incomplete 'cannot create private diagnostics'
+    cp -- audit.stderr "$diagnostics" || incomplete 'cannot save private diagnostics'
+    printf 'Private npm diagnostics: %q\n' "$diagnostics" >&2
+  fi
   if ! jq -es --argjson status "$status" 'length == 1 and (.[0] |
       .auditReportVersion == 2 and (has("error") | not) and
       (.vulnerabilities | type == "object" and all(.[];
@@ -218,7 +223,7 @@ Use Bash for the setup and the npm audit block below. Save the OSV report path b
 )
 ```
 
-Staging excludes the original project, user and global npmrc files and the inherited environment. The registry must accept unauthenticated audit and metadata requests. The recipe removes its private staging directory when it exits. Record each `not_checked` entry under **Not Checked** and reconcile the selected lockfile with the audit. If validation succeeds, an empty vulnerabilities object in the saved report means npm found no vulnerabilities for the dependency versions it checked. A nonempty object retains findings even when npm exits 1. A missing or invalid report, a transport error or an unsupported layout leaves coverage incomplete.
+Staging excludes the original project, user and global npmrc files and the inherited environment. The registry must accept unauthenticated audit and metadata requests. The recipe removes its staging directory on exit. When npm emits stderr, the recipe saves it to a private file beside the report and prints its location. Review that file privately for skipped packages or incomplete coverage, record only a sanitized reason, and remove it when finished. Record each `not_checked` entry under **Not Checked** and reconcile the selected lockfile with the audit. If validation succeeds, an empty vulnerabilities object in the saved report means npm found no vulnerabilities for the dependency versions it checked. A nonempty object retains findings even when npm exits 1. A missing or invalid report, a transport error or an unsupported layout leaves coverage incomplete.
 
 The advisory ID is the end of `.via[].url`. `.fixAvailable` describes npm's proposed upgrade. Its object form names a direct dependency and version. Use the affected range in `.via[].range` or osv-scanner to identify the fixed release. Read the installed version from `.packages["<node>"].version` in the selected lockfile, or follow the dependency path in `.dependencies` in a version 1 lockfile.
 
@@ -332,7 +337,7 @@ Report a flag only with the evidence in this table.
 | End of life | A runtime or base-image version (Dockerfile `FROM`, `engines`, `.python-version`, `go` directive) is past the vendor's end-of-life date | Flag with the vendor page |
 | Unused | No import, script or configuration uses a direct dependency (cite the search) | Flag for removal |
 
-Apply the confidentiality rule in step 2 to registry, source-host and license lookups. For an approved `npm view` lookup, use the same verified egress policy, trusted npm and isolated configuration, cache and environment as the audit. Run it from a fresh private directory outside the project with a minimal `package.json` containing `{}` and no project npmrc. Pass `--prefix` with that directory’s absolute path and `--workspaces=false` so project discovery stays within it.
+Apply the confidentiality rule in step 2 to registry, source-host and license lookups. For an approved `npm view` lookup, use the same verified egress policy, trusted npm and isolated configuration, cache and environment as the audit. Run it from a fresh private directory outside the project with a minimal `package.json` containing `{}` and no project npmrc. Pass `--prefix` with that directory’s absolute path, `--workspaces=false` and `--registry="$registry"` for the approved registry.
 
 ## Verification
 
