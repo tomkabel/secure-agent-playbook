@@ -1250,6 +1250,31 @@ class PackageTest(unittest.TestCase):
         self.assertTrue(package.refs.has_anchor(entries["plays/workflow.md"].decode(), "referencesguidemdold"))
         package.check_links(entries)
 
+    def test_reference_definitions_respect_continuations_and_list_indentation(self):
+        sources = (
+            "Read [guide].\n\n[guide]:\n  ../../references/manual.md\n",
+            "100. Read [guide].\n\n     [guide]: ../../references/manual.md\n",
+            "> Read [guide].\n>\n> [guide]:\n>   ../../references/manual.md\n",
+        )
+        self.write(f"{PLUGIN}/references/manual.md", "# Manual\n")
+        for source in sources:
+            with self.subTest(source=source):
+                self.write(SKILL, source)
+                self.assertEqual(self.run_package(), (0, ""))
+                files = self.read_zip("skills/demo.zip")
+                self.assertIn("demo/references/manual.md", files)
+                self.assertNotIn("../../references/manual.md", files["demo/SKILL.md"])
+
+    def test_fenced_definition_cannot_shadow_a_live_markdown_reference(self):
+        self.write(SKILL, "Read [guide].\n\n```md\n[guide]: example.md\n```\n\n"
+                   "[guide]: ../../references/manual.md\n")
+        self.write(f"{PLUGIN}/references/manual.md", "# Manual\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/references/manual.md", files)
+        self.assertIn("[guide]: references/manual.md", files["demo/SKILL.md"])
+        self.assertIn("[guide]: example.md", files["demo/SKILL.md"])
+
     def test_heading_redirect_checks_used_markdown_reference_definitions(self):
         entries = {
             "references/guide.md": b"# Notes\n\n# Notes\n",

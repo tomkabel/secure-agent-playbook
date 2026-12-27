@@ -60,10 +60,12 @@ URL_LIST_ATTRIBUTES = {"archive", "itemtype", "ping"}
 ATTRIBUTE_ENTITY = re.compile(r"&(#(?:[xX][0-9a-fA-F]+|[0-9]+);?|[A-Za-z][A-Za-z0-9]*;?)")
 HTML_ATTR = re.compile(r"""\s+([^\s="'<>/`]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+)))?""")
 REFERENCE_TITLE = r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\))"""
+REFERENCE_DESTINATION = rf"(?P<target><[^<>]*>|\S+)(?:[ \t]+(?P<title>{REFERENCE_TITLE}))?"
 LINK_DEFINITION = re.compile(
-    r"""^[ \t]{0,3}\[(?!\^)(?P<label>(?:\\.|[^\[\]\\])+)\]:[ \t]*(?P<target><[^<>]*>|\S+)"""
-    rf"(?:[ \t]+(?P<title>{REFERENCE_TITLE}))?[ \t]*$"
+    r"""^[ \t]{0,3}\[(?!\^)(?P<label>(?:\\.|[^\[\]\\])+)\]:[ \t]*"""
+    rf"(?:{REFERENCE_DESTINATION})?[ \t]*$"
 )
+REFERENCE_DESTINATION_LINE = re.compile(rf"[ \t]*{REFERENCE_DESTINATION}[ \t]*$")
 REFERENCE_TITLE_LINE = re.compile(rf"[ \t]*{REFERENCE_TITLE}[ \t]*$")
 INLINE_FRAGMENT = re.compile(r"(?<=\.md)#", re.I)
 HTML_TOKEN = re.compile(HTML_INLINE)
@@ -612,11 +614,26 @@ def table_columns(line):
     return 1 + len(pipes) - line.startswith("|") - (pipes[-1].end() == len(line))
 
 
-def inline_regions(lines, text_length, heading_context=None):
+def inline_regions(lines, text_length, heading_context=None, container_prefixes=None):
     masked_lines, offsets, cursor = [], [], 0
     boundaries = {0, text_length}
-    table_lines, definition_lines = set(), set()
+    table_lines, definition_lines = set(), {}
     paragraph_open, in_list, in_table, quote_depth = False, False, False, 0
+
+    def container_line(index):
+        number, line, block = lines[index]
+        context = heading_context.get(number) if heading_context else None
+        quote = QUOTE_START.match(line)
+        prefix = quote.end() if quote else 0
+        if container_prefixes:
+            prefix = max(prefix, container_prefixes.get(number, 0))
+        if context:
+            prefix = max(prefix, len(line) - len(context[0]))
+            depth = context[1]
+        else:
+            depth = quote[0].count(">") if quote else 0
+        return line[prefix:], prefix, depth, block, bool(context and context[4])
+
     for index, (_, line, fenced) in enumerate(lines):
         offsets.append(cursor)
         quote = QUOTE_START.match(line)
@@ -627,16 +644,30 @@ def inline_regions(lines, text_length, heading_context=None):
             item = None
         content = line[quote.end():] if quote else line
         structural_content = content.lstrip() if in_list else content
-        definition = not paragraph_open and LINK_DEFINITION.fullmatch(content)
-        if definition:
-            definition_lines.add(index + 1)
-            if not definition["title"] and index + 1 < len(lines):
-                _, next_line, next_block = lines[index + 1]
-                next_quote = QUOTE_START.match(next_line)
-                next_depth = next_quote[0].count(">") if next_quote else 0
-                next_content = next_line[next_quote.end():] if next_quote else next_line
-                if not next_block and next_depth == depth and REFERENCE_TITLE_LINE.fullmatch(next_content):
-                    definition_lines.add(index + 2)
+        if not fenced and not paragraph_open and index + 1 not in definition_lines:
+            definition_content, column, definition_depth, _, _ = container_line(index)
+            definition = LINK_DEFINITION.fullmatch(definition_content)
+            if definition:
+                target_match, target_index = definition, index
+                if not definition["target"] and index + 1 < len(lines):
+                    following, next_column, next_depth, next_block, new_item = container_line(index + 1)
+                    if not next_block and not new_item and next_depth == definition_depth:
+                        target_match = REFERENCE_DESTINATION_LINE.fullmatch(following)
+                        target_index, column = index + 1, next_column
+                if target_match and target_match["target"]:
+                    target = target_match["target"]
+                    column += target_match.start("target")
+                    if target.startswith("<") and target.endswith(">"):
+                        target, column = target[1:-1], column + 1
+                    ref = Ref(target_index + 1, column, target, "link")
+                    if target_index != index:
+                        definition_lines[target_index + 1] = None
+                    definition_lines[index + 1] = (definition["label"], ref)
+                    if not target_match["title"] and target_index + 1 < len(lines):
+                        following, _, next_depth, next_block, new_item = container_line(target_index + 1)
+                        if (not next_block and not new_item and next_depth == definition_depth
+                                and REFERENCE_TITLE_LINE.fullmatch(following)):
+                            definition_lines[target_index + 2] = None
         definition_line = index + 1 in definition_lines
         block_start = fenced or BLOCK_LINE.match(structural_content) or item or definition_line
         table_row = not block_start and TABLE_PIPE.search(content)
@@ -728,23 +759,17 @@ def image_link(text, label_start):
 REFERENCE_USE = re.compile(r"\[((?:\\.|[^\[\]\\])*)\]")
 
 
-def reference_uses(source, original, blocks, lines, definitions):
+def reference_uses(source, original, blocks, definitions):
     links = {}
 
     def normalized(label):
         return " ".join(label.casefold().split())
 
     for number in sorted(definitions):
-        _, line, _ = lines[number - 1]
-        quote = QUOTE_START.match(line)
-        start = quote.end() if quote else 0
-        match = LINK_DEFINITION.fullmatch(line[start:])
-        if match:
-            target = match["target"]
-            column = start + match.start("target")
-            if target.startswith("<") and target.endswith(">"):
-                target, column = target[1:-1], column + 1
-            links.setdefault(normalized(match["label"]), Ref(number, column, target, "link"))
+        definition = definitions[number]
+        if definition is not None:
+            label, ref = definition
+            links.setdefault(normalized(label), ref)
     used, images = {}, []
     if not links:
         return [], images
@@ -787,14 +812,14 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
     contexts, prefixes = {}, {}
     lines = list(lines_outside_fences(text, heading_context=contexts, container_prefixes=prefixes))
     lines = mask_html_examples(text, lines)
-    offsets, blocks, source, _, definitions = inline_regions(lines, len(text), contexts)
+    offsets, blocks, source, _, definitions = inline_regions(lines, len(text), contexts, prefixes)
     spans = inline_spans(source, blocks)
     raw = list(text)
     masked = mask_spans(source, spans)
     source = "".join(masked)
 
     links, labels = {}, []
-    reference_links, image_labels = reference_uses(source, text, blocks, lines, definitions)
+    reference_links, image_labels = reference_uses(source, text, blocks, definitions)
     for ref in reference_links:
         if ref.target and not URI_SCHEME.match(ref.target):
             links.setdefault(ref.line - 1, {})[ref.start] = ref
@@ -1365,9 +1390,9 @@ def anchors(text, headings=None):
     contexts, prefixes = {}, {}
     lines = list(lines_outside_fences(text, heading_context=contexts, container_prefixes=prefixes))
     lines = mask_html_examples(text, lines)
-    _, blocks, source, table_lines, definitions = inline_regions(lines, len(text), contexts)
+    _, blocks, source, table_lines, definitions = inline_regions(lines, len(text), contexts, prefixes)
     source = "".join(mask_spans(source, inline_spans(source, blocks)))
-    _, images = reference_uses(source, text, blocks, lines, definitions)
+    _, images = reference_uses(source, text, blocks, definitions)
     masked = mask_link_markup(source, blocks, image_labels=images)
     seen, used = {}, set()
     result = scan_html(lines, "".join(masked), definitions, container_prefixes=prefixes).ids
