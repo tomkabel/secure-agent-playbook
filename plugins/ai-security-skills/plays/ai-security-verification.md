@@ -132,7 +132,7 @@ Sections: `../data/aisvs/C4.1.md`, `../data/aisvs/C4.2.md`, `../data/aisvs/C4.3.
 | C4.2.4 L3 | Accelerator memory partitioning and job cleanup | **Verify that** accelerator (GPU) memory is isolated between workloads through partitioning mechanisms with memory sanitization between jobs. |
 | C4.2.5 L3 | Accelerator topology and endpoint authentication policy | **Verify that** accelerator interconnects are restricted to approved topologies and authenticated endpoints. |
 | C4.3.1 L1 | Edge device authentication to central infrastructure | **Verify that** edge AI devices authenticate to central infrastructure using strong authentication mechanisms. |
-| C4.3.2 L2 | Edge and mobile packaging signatures and runtime validation | **Verify that** models deployed to edge or mobile devices are cryptographically signed during packaging, and that the on-device runtime validates these signatures or checksums before loading or inference. |
+| C4.3.2 L2 | Packaging signatures, runtime validation and the provenance of the expected checksum | **Verify that** models deployed to edge or mobile devices are cryptographically signed during packaging, and that the on-device runtime validates these signatures or checksums before loading or inference. |
 | C4.3.3 L3 | Inference runtime policy | **Verify that** inference runtimes enforce process, memory, and file access isolation. |
 | C4.3.4 L3 | Local weights and sensitive parameters, hardware-backed key use | **Verify that** model weights and sensitive parameters stored locally are encrypted using hardware-backed key stores or secure enclaves. |
 | C4.3.5 L3 | Mobile, IoT and embedded packages and runtime decryption | **Verify that** models packaged within mobile, IoT, or embedded applications are encrypted at rest, and decrypted only inside a trusted runtime or secure enclave, preventing direct extraction from the app package or filesystem. |
@@ -212,7 +212,7 @@ Sections: `../data/aisvs/C8.1.md`, `../data/aisvs/C8.2.md`, `../data/aisvs/C8.3.
 
 Sections: `../data/aisvs/C9.1.md`, `../data/aisvs/C9.2.md`, `../data/aisvs/C9.3.md`, `../data/aisvs/C9.4.md`, `../data/aisvs/C9.5.md`, `../data/aisvs/C9.6.md`. List every tool with its side effects first.
 
-For C9.2, apply trusted approval checkpoints to permitted agent actions that are privileged, high-impact or hard to reverse. Assess the explicit human approval gate in C9.2.1 and the runtime enforcement options in C9.2.4 against their numbered wording. Report a missing trusted checkpoint under the section guidance when neither numbered requirement captures the gap.
+For C9.2, apply trusted approval checkpoints to permitted agent actions that are privileged, high-impact or hard to reverse. Assess the explicit human approval gate in C9.2.1 and the runtime enforcement options in C9.2.4 against their numbered wording. Record every confirmed missing trusted checkpoint under the section guidance and cross-reference any related numbered finding.
 
 | Requirement | Inspect for evidence | Pinned requirement text |
 |---|---|---|

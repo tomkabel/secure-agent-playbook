@@ -4,8 +4,8 @@ This ledger compares every requirement in the [AI Security Verification play](..
 
 Regenerating the source with `scripts/extract_aisvs_sections.py` from the pinned commit produces 44 section files and an index identical byte for byte to both copies under `data/aisvs/` and `plugins/ai-security-skills/data/aisvs/`. Section links below point to the root copy. The source lists 213 active requirements, with 57 L1, 110 L2 and 46 L3. C10.2.6 is retired and excluded. The named baseline commit above has 98 per-requirement checklist rows, counted from table rows that begin with a requirement ID. The revised play pairs every requirement’s pinned wording with a separate inspection guide, so verdicts use the complete requirement. It also clarifies when a missing component may justify `N/A` and carries the C9.2 section's trusted approval guidance alongside the individual requirements.
 
-- **Corrected (148)** means the baseline warning omitted or changed a binding condition.
-- **Split (57)** means the grouped warning preserved the condition and now has its own row.
+- **Corrected (149)** means the baseline warning omitted or changed a binding condition.
+- **Split (56)** means the grouped warning preserved the condition and now has its own row.
 - **Retained (8)** means the individual warning preserved the condition and needed only wording or evidence edits.
 
 The failure conditions describe evidence that establishes an unmet requirement. Apply the play's `Not tested` rule when access or evidence is inconclusive. This ledger reviews summary wording and does not record results for a system.
@@ -206,7 +206,7 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C10.2.9 | 2 | [C10.2](../data/aisvs/C10.2.md) | Corrected | Restores the client binding obligation even if no cross-server presentation has yet occurred. |
 | C10.2.10 | 2 | [C10.2](../data/aisvs/C10.2.md) | Corrected | Restores server-side enforcement even before observing reuse. |
 | C10.3.1 | 1 | [C10.3](../data/aisvs/C10.3.md) | Split | Keeps the authenticated, encrypted streamable HTTP requirement specific to remote transport. |
-| C10.3.2 | 1 | [C10.3](../data/aisvs/C10.3.md) | Split | Keeps stdio limited to controlled local environments. |
+| C10.3.2 | 1 | [C10.3](../data/aisvs/C10.3.md) | Corrected | Checks whether policy permits stdio outside controlled local environments, including when it has never been used there. |
 | C10.3.3 | 1 | [C10.3](../data/aisvs/C10.3.md) | Corrected | Restores independent validation on every HTTP-based transport. |
 | C10.3.4 | 2 | [C10.3](../data/aisvs/C10.3.md) | Corrected | Restores minimum version enforcement including retries and legacy handshakes. |
 | C10.3.5 | 3 | [C10.3](../data/aisvs/C10.3.md) | Corrected | Requires sender-constraining of client-server access tokens by an allowed mechanism. |
