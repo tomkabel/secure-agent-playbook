@@ -305,6 +305,21 @@ class PackageTest(unittest.TestCase):
                 self.assertEqual(self.run_package(), (0, ""))
                 self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
 
+    def test_indented_code_examples_ignore_literal_links(self):
+        self.write(PLAY, "# Procedure\n\n    ```text\n    [Literal](example.md)\n"
+                   "    ``` trailing example\n\n[Guide](../references/guide.md)\n")
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
+    def test_fence_can_resume_in_a_parent_item_after_a_nested_bullet(self):
+        self.write(PLAY, "# Procedure\n\n100. Parent\n     - Nested\n\n"
+                   "     ```text\n     [Literal](example.md)\n     ```\n"
+                   "     [Guide](../references/guide.md)\n")
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
     def test_literal_paths_inside_html_blocks_are_ignored(self):
         self.write(PLAY, "# Procedure\n\n<div>\n`\n../data/example-only/\n`\n</div>\n")
         self.assertEqual(self.run_package(), (0, ""))

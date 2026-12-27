@@ -63,7 +63,12 @@ def lines_outside_fences(text):
     fence, raw_end = None, None
     block_depth, outer_indent, inner_indent = 0, 0, 0
     list_indents = {}
-    paragraph_open, previous_depth = False, 0
+    paragraph_open, previous_depth, indented_code = False, 0, False
+
+    def list_indent(level):
+        stack = list_indents.get(level)
+        return stack[-1] if stack else 0
+
     for number, line in enumerate(text.split("\n"), 1):
         quote = QUOTE_START.match(line)
         depth = quote[0].count(">") if quote else 0
@@ -78,20 +83,32 @@ def lines_outside_fences(text):
         block_line = BLOCK_LINE.match(content.lstrip())
         if not fence and not raw_end:
             list_indents = {level: indent for level, indent in list_indents.items() if level <= depth}
-            if quote and column < list_indents.get(0, 0):
-                list_indents.pop(0, None)
-            if not block_line:
+            if quote:
+                outer = list_indents.get(0, [])
+                while outer and column < outer[-1]:
+                    outer.pop()
+            stack = list_indents.setdefault(depth, [])
+            previous_indent = list_indent(depth)
+            if content.strip():
+                while stack and content_column < stack[-1]:
+                    stack.pop()
+            if not block_line and content_column - list_indent(depth) < 4:
                 item = PLAIN_LIST_ITEM.match(content)
             if (item and item[1] not in (None, "1") and paragraph_open
-                    and previous_depth == depth and content_column >= list_indents.get(depth, 0)):
+                    and previous_depth == depth and content_column >= previous_indent):
                 item = None
             if item:
                 marker = item[0].expandtabs(4)
-                list_indents[depth] = len(marker) + (not marker.endswith(" "))
-            elif content.strip() and content_column < list_indents.get(depth, 0):
-                list_indents.pop(depth)
+                stack.append(len(marker) + (not marker.endswith(" ")))
         block_content = content[item.end():] if item else content
-        relative_indent = 0 if item else content_column - list_indents.get(depth, 0)
+        relative_indent = 0 if item else content_column - list_indent(depth)
+        if not fence and not raw_end and (
+                (relative_indent >= 4 and (indented_code or not paragraph_open))
+                or (indented_code and not content.strip() and previous_depth == depth)):
+            indented_code, paragraph_open, previous_depth = True, False, depth
+            yield number, line, True
+            continue
+        indented_code = False
         if not fence and not raw_end and relative_indent < 4:
             html = block_content.lstrip(" \t")
             raw_start = HTML_RAW.match(html)
@@ -102,8 +119,8 @@ def lines_outside_fences(text):
                 raw_end = re.compile(r"^[ \t]*$")
             if raw_end:
                 block_depth = depth
-                outer_indent = list_indents.get(0, 0)
-                inner_indent = list_indents.get(depth, 0) if depth else 0
+                outer_indent = list_indent(0)
+                inner_indent = list_indent(depth) if depth else 0
         if raw_end:
             paragraph_open = False
             yield number, line, True
@@ -121,8 +138,8 @@ def lines_outside_fences(text):
         elif match and (match[1][0] == "~" or "`" not in match[2]):
             paragraph_open = False
             fence, block_depth = match[1], depth
-            outer_indent = list_indents.get(0, 0)
-            inner_indent = list_indents.get(depth, 0) if depth else 0
+            outer_indent = list_indent(0)
+            inner_indent = list_indent(depth) if depth else 0
             yield number, line, True
         else:
             paragraph_open = bool(content.strip()) and not block_line
