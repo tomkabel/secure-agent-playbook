@@ -152,8 +152,8 @@ def references_resolve(repo):
                     yield path, ref.line, f"{ref.target} is outside the plugin"
                 elif not target.exists():
                     yield path, ref.line, f"{ref.target} does not exist in the plugin"
-                elif ref.kind == "link" and target.suffix.lower() == ".md" and target.is_file():
-                    _, _, fragment = ref.target.partition("#")
+                elif target.suffix.lower() == ".md" and target.is_file():
+                    _, _, fragment = ref.partition_target()
                     if fragment and not refs.has_anchor(target.read_text(encoding="utf-8"), fragment):
                         yield path, ref.line, f"no heading for anchor {ref.target}"
 

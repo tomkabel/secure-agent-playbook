@@ -490,13 +490,35 @@ class PackageTest(unittest.TestCase):
         self.write(PLAY, "# Procedure\n\nUnderlined heading\n-\n\n    [Literal](example.md)\n")
         self.assertEqual(self.run_package(), (0, ""))
 
+    def test_link_definition_title_does_not_mask_a_following_paragraph(self):
+        self.write(PLAY, '# Procedure\n\n[label]: https://example.invalid "A literal `"\n'
+                   'See **../references/guide.md** and a literal `.\n')
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
+    def test_html_block_stages_local_href_and_ignores_commented_links(self):
+        self.write(PLAY, '# Procedure\n\n<details>\n'
+                   '<a href="../references/guide.md#guide">Guide</a>\n'
+                   '<!-- <a href="../references/example.md">Example</a> -->\n'
+                   '</details>\n')
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
+    def test_inline_path_can_name_a_markdown_file_containing_a_hash(self):
+        self.write(PLAY, "# Procedure\n\n`../references/C#-guide.md`\n")
+        self.write(f"{PLUGIN}/references/C#-guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/C#-guide.md", self.read_zip("skills/demo.zip"))
+
     def test_inline_data_path_rebases_and_preserves_fragment(self):
         self.write(SKILL, FILES[SKILL] + "`../../data/asvs/V1.1.md#section`\n")
-        self.write(f"{PLUGIN}/data/asvs/V1.1.md", "`../../data/asvs/V1.1.md#section`\n")
+        self.write(f"{PLUGIN}/data/asvs/V1.1.md", "# Section\n\n`../../data/asvs/V1.1.md#section`\n")
         self.assertEqual(self.run_package(), (0, ""))
         files = self.read_zip("skills/demo.zip")
         self.assertIn("`data/asvs/V1.1.md#section`", files["demo/SKILL.md"])
-        self.assertIn("`../asvs/V1.1.md#section`", files["demo/data/asvs/V1.1.md"])
+        self.assertIn("`../../data/asvs/V1.1.md#section`", files["demo/data/asvs/V1.1.md"])
 
     def test_large_list_marker_gap_is_code_indent_inside_the_item(self):
         self.write(PLAY, "# Procedure\n\n10.     [Example](example.md)\n\n"
@@ -572,6 +594,10 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         files = self.read_zip("skills/demo.zip")
         self.assertEqual(files["demo/references/linked.md"], "[section](../data/asvs/V1.1.md#section)\n")
+
+    def test_fails_on_missing_heading_in_packaged_inline_path(self):
+        self.write(f"{PLUGIN}/data/asvs/V1.1.md", "# Section\n\n`../../data/asvs/V1.1.md#missing`\n")
+        self.assert_fails("V1.1.md#missing (no heading)")
 
     def test_fails_on_missing_heading_in_packaged_markdown(self):
         self.write(f"{PLUGIN}/references/linked.md",

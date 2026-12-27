@@ -130,6 +130,7 @@ class RuleTest(unittest.TestCase):
             ("`data/asvs/V1.1.md`", "must be relative to the play"),
             ("See data/asvs/V1.1.md", "must be relative to the play"),
             ("[section](data/asvs/V1.1.md)", "must be relative to the play"),
+            ("`../data/asvs/V1.1.md#no-such-heading`", "no heading"),
             ("`../data/asvs/missing.md`", "does not exist"),
             ("[section](data/asvs/missing.md)", "does not exist"),
         ):

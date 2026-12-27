@@ -34,6 +34,14 @@ HTML_BLOCK = re.compile(
     r"title|tr|track|ul)(?=[\s>]|/>|$)", re.I,
 )
 HTML_INLINE = r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>"""
+HTML_TAG = re.compile(HTML_INLINE)
+HTML_LINK_TAG = re.compile(r"<(a|img)[ \t]", re.I)
+HTML_ATTR = re.compile(r"""\s+([^\s="'<>/`]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?""")
+LINK_DEFINITION = re.compile(
+    r"""^[ \t]{0,3}\[(?!\^)(?:\\.|[^\[\]\\])+\]:[ \t]*(?:<[^<>]*>|\S+)"""
+    r"""(?:[ \t]+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\)))?[ \t]*$"""
+)
+INLINE_FRAGMENT = re.compile(r"(?<=\.md)#", re.I)
 BRACKETS = re.compile(HTML_INLINE + r"|\\[^\n]|[\[\]]|\n[ \t]*\n")
 LINE_SPAN = re.compile(r"(`+)(.+?)\1")
 LINK_DESTINATION = re.compile(r"\]\([ \t]*<?([^)<>\s]+)>?(?:[ \t]+\"[^\n\"]*\")?[ \t]*\)")
@@ -59,10 +67,14 @@ class Ref(NamedTuple):
     kind: str  # "link" or "path"
 
     def partition_target(self):
-        path, mark, fragment = self.target.partition("#")
-        if self.kind == "path" and fragment.startswith("#"):
-            return self.target, "", ""
-        return path, mark, fragment
+        if self.kind == "link":
+            return self.target.partition("#")
+        # Inline paths are filenames. A hash after .md can introduce a heading.
+        mark = INLINE_FRAGMENT.search(self.target)
+        if mark:
+            return self.target[:mark.start()], "#", self.target[mark.end():]
+        return self.target, "", ""
+
 
 
 def leading_columns(text, prefix=""):
@@ -71,8 +83,9 @@ def leading_columns(text, prefix=""):
 
 
 def lines_outside_fences(text):
-    """Yield (line number, line, inside a fence)."""
+    """Yield (line number, line, block type), with None for ordinary Markdown."""
     fence, raw_end = None, None
+    html_block = False
     block_depth, outer_indent, inner_indent = 0, 0, 0
     block_nested_indents = ()
     list_indents = {}
@@ -156,16 +169,17 @@ def lines_outside_fences(text):
                 (relative_indent >= 4 and (indented_code or not paragraph_open or item is not None))
                 or (indented_code and not content.strip() and previous_depth == depth)):
             indented_code, paragraph_open, previous_depth = True, False, depth
-            yield number, line, True
+            yield number, line, "literal"
             continue
         indented_code = False
         if not fence and not raw_end and relative_indent < 4:
             html = block_content.lstrip(" \t")
             raw_start = HTML_RAW.match(html)
+            html_block = not raw_start and bool(HTML_BLOCK.match(html))
             if raw_start:
                 closing = r"</" + raw_start[1] + r"\s*>" if raw_start[1] else "-->"
                 raw_end = re.compile(closing, re.I)
-            elif HTML_BLOCK.match(html):
+            elif html_block:
                 raw_end = re.compile(r"^[ \t]*$")
             if raw_end:
                 block_depth = opener_depth
@@ -174,7 +188,7 @@ def lines_outside_fences(text):
                 block_nested_indents = tuple(list_indent(i) for i in range(1, opener_depth))
         if raw_end:
             paragraph_open = False
-            yield number, line, True
+            yield number, line, "html" if html_block else "literal"
             if raw_end.search(content):
                 raw_end = None
             continue
@@ -182,7 +196,7 @@ def lines_outside_fences(text):
         match = FENCE.match(block_content) if relative_indent < 4 else None
         if fence:
             paragraph_open = False
-            yield number, line, True
+            yield number, line, "literal"
             if (match and depth == block_depth and match[1][0] == fence[0]
                     and len(match[1]) >= len(fence) and not match[2].strip()):
                 fence = None
@@ -192,11 +206,11 @@ def lines_outside_fences(text):
             outer_indent = list_indent(0)
             inner_indent = list_indent(opener_depth) if opener_depth else 0
             block_nested_indents = tuple(list_indent(i) for i in range(1, opener_depth))
-            yield number, line, True
+            yield number, line, "literal"
         else:
             paragraph_open = bool(block_content.strip()) and (
                 relative_indent >= 4 or not BLOCK_LINE.match(block_content.lstrip()))
-            yield number, line, False
+            yield number, line, None
         if not lazy or not paragraph_open:
             previous_depth = opener_depth
 
@@ -252,7 +266,8 @@ def find_refs(text, *, doc=None, plugin=None):
             in_table = (not next_fenced and next_depth == depth and TABLE_PIPE.search(next_content)
                         and TABLE_DELIMITER.fullmatch(next_content)
                         and table_columns(content) == table_columns(next_content))
-        standalone = (fenced or BLOCK_LINE.match(structural_content) or in_table
+        definition = not paragraph_open and LINK_DEFINITION.fullmatch(content)
+        standalone = (fenced or BLOCK_LINE.match(structural_content) or in_table or definition
                       or (quote and not content.strip()))
         if not quote and paragraph_open and line.strip() and not standalone and not item:
             depth = quote_depth  # a lazy continuation of the quoted paragraph
@@ -297,6 +312,24 @@ def find_refs(text, *, doc=None, plugin=None):
         # Keep independent paths in the label and mask the destination.
         raw[match.start() : match.end()] = " " * len(match[0])
         masked[match.start() : match.end()] = " " * len(match[0])
+
+    html = "\n".join(line if block == "html" else " " * len(line) for _, line, block in lines)
+    for tag in HTML_TAG.finditer(html):
+        element = HTML_LINK_TAG.match(tag[0])
+        if not element:
+            continue
+        name = "href" if element[1].lower() == "a" else "src"
+        for attr in HTML_ATTR.finditer(tag[0], element.end() - 1):
+            if attr[1].lower() != name:
+                continue
+            for group in (2, 3, 4):
+                target = attr[group]
+                if target and not target.startswith("//") and not URI_SCHEME.match(target):
+                    position = tag.start() + attr.start(group)
+                    index = bisect_right(offsets, position) - 1
+                    start = position - offsets[index]
+                    links.setdefault(index, {})[start] = Ref(index + 1, start, target, "link")
+            break
 
     for match in EXTERNAL_URL.finditer("".join(masked)):
         raw[match.start() : match.end()] = masked[match.start() : match.end()] = " " * len(match[0])

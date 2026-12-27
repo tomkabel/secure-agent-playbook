@@ -179,6 +179,8 @@ def rewrite(name, source, plugin, skill, staged):
             else:
                 continue  # left as written; check_links reports a broken link
             if new is None:
+                if ref.kind == "path" and posixpath.normpath(posixpath.join(here, path)) == zipped:
+                    continue
                 new = posixpath.relpath(zipped, here) + ("/" if path.endswith("/") else "")
             if ref.kind == "path" and here != "." and not new.startswith(("../", "./")):
                 # A bare ./ path can refer to the user's checkout. Keep generated
@@ -210,7 +212,7 @@ def check_links(entries):
             relative = ref.target.startswith(("../", "./")) or ref.target.startswith(refs.ROOT_VAR)
             target, _, fragment = ref.partition_target()
             template = refs.placeholder_start(target)
-            if ref.kind == "path" and not relative and template is None:
+            if ref.kind == "path" and not relative and template is None and not fragment:
                 continue
             if template is not None:
                 target, fragment = target[:template] or ".", ""
@@ -221,7 +223,7 @@ def check_links(entries):
             path = "" if path == "." else path
             if path not in entries and path not in folders:
                 broken.append(f"{name}:{ref.line}: {ref.target}")
-            elif (ref.kind == "link" and fragment and path in entries
+            elif (fragment and path in entries
                   and path.lower().endswith(".md")
                   and not refs.has_anchor(entries[path].decode("utf-8"), fragment)):
                 broken.append(f"{name}:{ref.line}: {ref.target} (no heading)")
