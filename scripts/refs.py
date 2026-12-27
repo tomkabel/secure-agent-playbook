@@ -18,6 +18,7 @@ ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}/"
 BLOCK_LINE = re.compile(r"^[ \t]{0,3}(?:#{1,6}(?:[ \t]|$)|(?:=+|-+|\*(?:[ \t]*\*){2,}|_(?:[ \t]*_){2,}|-(?:[ \t]*-){2,})[ \t]*$)")
 LIST_ITEM = re.compile(r"^(?:[ \t]*>[ \t]*)*[ \t]*(?:[-+*]|([0-9]{1,9})[.)])[ \t]+")
 TABLE_ROW = re.compile(r"^[ \t]*\|.*\|[ \t]*$")
+PLAIN_LIST_ITEM = re.compile(r"^[ \t]*(?:[-+*]|[0-9]{1,9}[.)])[ \t]+")
 QUOTE_START = re.compile(r"^[ \t]{0,3}>[ \t]?(?:[ \t]{0,3}>[ \t]?)*")
 FENCE = re.compile(r"^\s*(`{3,}(?!`)|~{3,}(?!~))(.*)$")
 SPAN = re.compile(r"(?<![\\`])(?:\\\\)*(`+)(?!`)((?:[^\n]|\n(?![ \t]*\n))+?)(?<!`)\1(?!`)")
@@ -28,8 +29,9 @@ LINK_DESTINATION = re.compile(r"\]\([ \t]*<?([^)<>\s]+)>?(?:[ \t]+\"[^\n\"]*\")?
 FOLDERS = r"(?:plays|templates|data|references)"
 END = r"[^\s\"'`)\],;|]*"
 SPAN_PATH = re.compile(
-    rf"(?<![^\s(\"'=])(?:\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}|(?:\.\.?/)*{FOLDERS}/{END}|\./{END}\.md(?!{END[:-1]}))"
+    rf"(?<![^\s(\"'=])(?:\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}|(?:\.\.?/)*{FOLDERS}/{END})"
 )
+STANDALONE_MD_PATH = re.compile(rf"\s*(\./{END}\.md(?:#[^\s]+)?)\s*")
 LINE_SPAN_PATH = re.compile(
     rf"(?<![^\s(\"'=])(?:\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}|(?:\.\./)*{FOLDERS}/{END})"
 )
@@ -47,8 +49,19 @@ class Ref(NamedTuple):
 
 def lines_outside_fences(text):
     """Yield (line number, line, inside a fence)."""
-    fence, fence_depth = None, 0
+    fence, fence_depth, fence_indent = None, 0, 0
+    list_indent = 0
     for number, line in enumerate(text.split("\n"), 1):
+        leading = len(line) - len(line.lstrip(" \t"))
+        column = len(line[:leading].expandtabs(4))
+        if fence and (fence_depth or line.strip()) and column < fence_indent:
+            fence = None
+        if not fence and line.strip():
+            item = PLAIN_LIST_ITEM.match(line)
+            if item:
+                list_indent = len(item[0].expandtabs(4))
+            elif column < list_indent:
+                list_indent = 0
         quote = QUOTE_START.match(line)
         depth = quote[0].count(">") if quote else 0
         content = line[quote.end():] if quote else line
@@ -65,7 +78,7 @@ def lines_outside_fences(text):
                     and len(match[1]) >= len(fence) and not match[2].strip()):
                 fence = None
         elif match and (match[1][0] == "~" or "`" not in match[2]):
-            fence, fence_depth = match[1], depth
+            fence, fence_depth, fence_indent = match[1], depth, list_indent
             yield number, line, True
         else:
             yield number, line, False
@@ -164,10 +177,13 @@ def find_refs(text, *, doc=None, plugin=None):
     code_paths = {}
     for span in spans:
         code = "".join(raw[span.start(2) : span.end(2)])
-        for match in SPAN_PATH.finditer(code):
-            position = span.start(2) + match.start()
+        standalone = STANDALONE_MD_PATH.fullmatch(code)
+        matches = ((standalone.start(1), standalone[1]),) if standalone else (
+            (match.start(), match[0]) for match in SPAN_PATH.finditer(code))
+        for column, target in matches:
+            position = span.start(2) + column
             index = bisect_right(offsets, position) - 1
-            code_paths.setdefault(index, []).append((position - offsets[index], match[0]))
+            code_paths.setdefault(index, []).append((position - offsets[index], target))
 
     refs = []
     for index, (number, line, fenced) in enumerate(lines):

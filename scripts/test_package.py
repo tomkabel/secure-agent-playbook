@@ -144,6 +144,10 @@ class PackageTest(unittest.TestCase):
         self.write(PLAY, "# Procedure\n\n[Before\n| example |\nafter](https://example.invalid/?doc=data/asvs/section.md)\n")
         self.assertEqual(self.run_package(), (0, ""))
 
+    def test_command_in_inline_code_does_not_require_a_document_relative_file(self):
+        self.write(PLAY, '# Procedure\n\nRun `cat ./README.md` in the repository under review.\n')
+        self.assertEqual(self.run_package(), (0, ""))
+
     def test_concrete_document_relative_path_keeps_its_prefix(self):
         self.write(f"{PLUGIN}/skills/demo/references/index.md", "`./data/section.md`\n")
         self.write(f"{PLUGIN}/skills/demo/references/data/section.md", "section\n")
@@ -243,6 +247,12 @@ class PackageTest(unittest.TestCase):
                    "> ${CLAUDE_PLUGIN_ROOT}/data/asvs/README.md\n> ```\n")
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/data/asvs/README.md", self.read_zip("skills/demo.zip"))
+
+    def test_outdented_quote_ends_a_fenced_example_in_a_list(self):
+        self.write(PLAY, "# Procedure\n\n- Example\n  > ```text\n  > Example contents\n> [Guide](../references/guide.md)\n")
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
 
     def test_heading_nested_in_ordered_list_preserves_data_reference(self):
         self.write(PLAY, "# Procedure\n1. Setup\n    # Heading `\n    `../data/asvs/`\n")
