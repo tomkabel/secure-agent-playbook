@@ -141,7 +141,7 @@ if (
   fi
   registry_path=${registry#"${BASH_REMATCH[1]}"}
   [[ ! $registry_path =~ (^|/)\.\.?(/|$) && $registry_path != *//* ]] || incomplete 'registry path is not canonical'
-  registry_origin=$(env -i "$node_dir/node" -e 'process.stdout.write(new URL(process.argv[1]).origin)' "$registry" 2>/dev/null) ||
+  registry_origin=$(env -i "$node_dir/node" -e 'process.stdout.write(new (require("url").URL)(process.argv[1]).origin)' "$registry" 2>/dev/null) ||
     incomplete 'invalid HTTPS registry origin'
   [ "${egress_origin:-}" = "$registry_origin" ] || incomplete 'egress policy unverified'
   if [[ $registry_origin != https://registry.npmjs.org || ( -n $registry_path && $registry_path != / ) ]]; then
@@ -180,7 +180,7 @@ if (
     incomplete 'invalid manifest or workspace declarations'
   workspace_paths=$(jq -rs --argjson count "$workspace_count" '
     def installed: test("(^|/)node_modules/");
-    def workspace: test("^[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$")
+    def workspace: test("^[A-Za-z0-9_@-][A-Za-z0-9_.@-]*(/[A-Za-z0-9_@-][A-Za-z0-9_.@-]*)*$")
       and (split("/") | all(.[]; . != "node_modules"))
       and (split("/")[0] as $top | ["package.json","package-lock.json","audit.json","audit.stderr",
         "user.npmrc","global.npmrc","registry-ca.pem","cache"] | index($top) == null);
@@ -219,6 +219,7 @@ if (
   registry_base="$registry_origin${registry_path%/}/"
   env -i "$node_dir/node" - "$registry_base" <<'NODE' || incomplete 'cannot reconcile dependency versions and origins'
 const fs = require('fs')
+const URL = require('url').URL
 const path = require('path').posix
 const lock = JSON.parse(fs.readFileSync('package-lock.json', 'utf8'))
 const registry = new URL(process.argv[2])
@@ -250,11 +251,11 @@ function installation(parent, name) {
 }
 const alternateSources = new Set()
 for (const [parent, manifest] of manifests) {
-  for (const type of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
-    for (const [name, spec] of Object.entries(manifest[type] || {})) {
-      if (typeof spec === 'string' && /^(?:https?:|git[+:@]|ssh:|github:|gitlab:|bitbucket:|file:|npm:)|\.tgz$/i.test(spec)) {
-        alternateSources.add(installation(parent, name))
-      }
+  const effective = Object.assign({}, manifest.peerDependencies, manifest.devDependencies,
+    manifest.dependencies, manifest.optionalDependencies)
+  for (const [name, spec] of Object.entries(effective)) {
+    if (typeof spec === 'string' && /^(?:https?:|git[+:@]|ssh:|github:|gitlab:|bitbucket:|file:|npm:)|\.tgz$/i.test(spec)) {
+      alternateSources.add(installation(parent, name))
     }
   }
 }
@@ -264,7 +265,7 @@ function collectOverrideArchives(value) {
     for (const child of Object.values(value)) collectOverrideArchives(child)
   } else if (typeof value === 'string') {
     const spec = value.startsWith('$') ? Object.assign({}, root.devDependencies,
-      root.optionalDependencies, root.peerDependencies, root.dependencies)[value.slice(1)] : value
+      root.peerDependencies, root.dependencies, root.optionalDependencies)[value.slice(1)] : value
     if (typeof spec === 'string' && /^https?:/i.test(spec)) overrideArchives.add(new URL(spec).href)
   }
 }
