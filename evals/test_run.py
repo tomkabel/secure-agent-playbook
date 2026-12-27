@@ -157,6 +157,19 @@ class TranscriptTest(unittest.TestCase):
         stop = json.dumps({"type": "stream_event", "event": {"type": "message_stop"}})
         self.assertTrue(read([start, call, stop]).should_stop(False, PLUGINS))
 
+    def test_recovering_a_stream_id_does_not_hide_an_unidentified_assistant_reply(self):
+        start = json.dumps({"type": "stream_event", "event": {"type": "message_start", "message": {}}})
+        lost = assistant(None, use("skill", "Skill", skill="code-security-skills:sca-audit"))
+        stream = read([start, lost, assistant("a"), final("")])
+        self.assertFalse(stream.trigger_window_complete(1))
+
+    def test_unidentified_partial_usage_remains_incomplete_after_a_later_full_record(self):
+        fragment = json.dumps({"type": "assistant",
+                               "message": {"content": [], "usage": {"input_tokens": 1000}}})
+        stream = read([fragment, assistant("a")])
+        self.assertAlmostEqual(stream.cost()[0], .0041)
+        self.assertTrue(stream.usage_incomplete())
+
     def test_unidentified_fourth_stream_start_closes_the_scoring_window(self):
         start = json.dumps({"type": "stream_event", "event": {"type": "message_start", "message": {}}})
         stream = read([assistant("a"), assistant("b"), assistant("c"), start])

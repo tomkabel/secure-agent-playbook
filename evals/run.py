@@ -138,10 +138,11 @@ class Transcript:
         self.completed_turns = set()
         self.malformed_turns = set()
         self.unknown_turn = None
-        self.unidentified_usage = {}
+        self.unidentified_usage = None
         self.unidentified_streams = []
         self.anonymous_usage = None
         self.anonymous_first_unknown = False
+        self.anonymous_had_assistant = False
         self.active_stream_id = None
         self.latest_started_turn = 0
         self.unidentified_open = False
@@ -173,6 +174,7 @@ class Transcript:
                 if self.unidentified_open:
                     self.active_stream_id = self.open = None
                     self.anonymous_first_unknown = self.unknown_turn is None
+                    self.anonymous_had_assistant = False
                     self.latest_started_turn = max(self.latest_started_turn, len(self.usage) + 1)
                     if self.anonymous_first_unknown:
                         self.unknown_turn = len(self.usage) + 1
@@ -209,8 +211,9 @@ class Transcript:
                     self.usage[active] = merge_usage(self.usage[active], usage)
                 elif self.anonymous_usage is not None:
                     self.anonymous_usage = merge_usage(self.anonymous_usage, usage)
+                    self.anonymous_had_assistant = True
                 else:
-                    self.unidentified_usage = merge_usage(self.unidentified_usage, usage)
+                    self.unidentified_usage = merge_usage(self.unidentified_usage or {}, usage)
                 return
             if self.anonymous_usage is not None and ident not in self.usage:
                 usage = merge_usage(self.anonymous_usage, usage)
@@ -218,7 +221,7 @@ class Transcript:
                 self.open = ident if self.unidentified_open else None
                 self.anonymous_usage = None
                 self.unidentified_open = False
-                if self.anonymous_first_unknown:
+                if self.anonymous_first_unknown and not self.anonymous_had_assistant:
                     self.unknown_turn = None
             self.usage[ident] = merge_usage(self.usage.get(ident, {}), usage)
             turn = list(self.usage).index(ident) + 1
@@ -318,8 +321,8 @@ class Transcript:
         if required <= terminal.keys():
             return False
         usage = [*self.usage.values(), *self.unidentified_streams]
-        if self.anonymous_usage is not None:
-            usage.append(self.anonymous_usage)
+        usage.extend(counters for counters in (self.anonymous_usage, self.unidentified_usage)
+                     if counters is not None)
         return (self.open is not None or self.unidentified_open or self.earlier_open_usage
                 or not usage or any(not required <= counters.keys() for counters in usage))
 
