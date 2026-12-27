@@ -32,7 +32,7 @@ AISVS covers only what is specific to AI. It assumes the application is also ver
 | Vector store, RAG or agent memory | The C8 requirements for the absent component, plus C7.4.1 to C7.4.3 when there is no RAG | Check vector-backed semantic caches and conversation memory. C7.4.4 applies to generated media independently of RAG |
 | Agents or tool calls | C9 controls that require the absent agent or tool, and C12.4.1 and C12.4.2 if there are no autonomous or security-critical proactive actions | C9.1.2, C9.5.3, C9.6.1 and C12.4.3 can apply to a plain model call |
 | MCP client or server | C10 | Coding agents and IDE integrations in the pipeline |
-| Multiple tenants | C5.3, C8.1.1 | Internal teams with separate data can be tenants |
+| Multiple tenants | C5.3 | Internal teams with separate data can be tenants. Apply C8.1.1’s within-tenant key uniqueness check whenever the deployment uses a vector store, including a single-tenant store. |
 
 Provider rule: apply the same evidence rules to applicable controls operated by an in-scope provider. Identify the deployed model or service in the evidence. Record `Pass` when evidence shows the requirement is met, `Fail` when evidence shows it is unmet, or `Not tested` when evidence is unavailable or inconclusive. If the user explicitly excludes a provider-operated requirement from scope because it is outside the organization's control, record `N/A` with the reason and who decided.
 
@@ -289,7 +289,7 @@ Sections: `../data/aisvs/C10.1.md`, `../data/aisvs/C10.2.md`, `../data/aisvs/C10
 | C10.4.9 L2 | Proxy authorization for each requesting client under a shared upstream OAuth client identity | A proxy using a shared upstream OAuth client identity allows a requesting MCP client to inherit authorization established for a different MCP client. |
 | C10.4.10 L2 | Client endpoint binding and re-approval workflow | Consent or authorization for an approved server is not bound to its approved endpoint, or the client interacts after the endpoint changes without first obtaining user re-approval. |
 | C10.4.11 L1 | Client checks of mirrored-header annotations | The client retains a tool definition containing an invalid mirrored-header annotation or rejects the whole tool list because of the affected tool. |
-| C10.4.12 L2 | Server decoding and comparison of mirrored request headers | The server compares an encoded mirrored header without decoding it, or accepts a request with an undecodable header or a decoded value that differs from the corresponding body value. |
+| C10.4.12 L2 | Server decoding and comparison of mirrored request headers | The server compares an encoded mirrored header without decoding it, accepts an undecodable header, or accepts any mirrored header whose value differs from the corresponding body value after any required decoding. |
 | C10.4.13 L2 | Schema validator resource bounds, such as depth, element count or time limits | Schema validation runs without resource bounds. |
 | C10.4.14 L1 | JSON Schema `$ref` resolver settings and external address policy | Network references resolve automatically, or optional external resolution is on by default or permits loopback, link-local or private addresses. |
 | C10.4.15 L2 | Schema validation error handling for external `$ref` | The implementation accepts instead of rejecting a schema that fails validation because an external reference is unresolved. |
@@ -347,7 +347,7 @@ Sections: `../data/aisvs/C12.1.md`, `../data/aisvs/C12.2.md`, `../data/aisvs/C12
 | C12.3.3 L2 | Hallucination rate time-series metrics | Hallucination rates are not tracked as continuous time-series metrics that support trend and sustained degradation analysis. |
 | C12.3.4 L3 | Behavior monitoring rules and drift baselines | Monitoring does not distinguish unexplained behavioral shifts from gradual, expected operational drift. |
 | C12.4.1 L2 | Autonomous action trigger logic and assessments | An autonomous action trigger lacks proactive behavior-pattern analysis, security evaluation or threat-landscape assessment. |
-| C12.4.2 L2 | Audit log for security-critical proactive actions | A security-critical proactive action lacks a reliably attributable audit trail that records the approver identity, timestamp, action parameters and decision outcomes. These fields may be captured in reliably correlated records. |
+| C12.4.2 L2 | Audit log for security-critical proactive actions | A security-critical proactive action lacks a reliably attributable audit trail that records the approver identity, timestamp, action parameters and decision outcomes. These fields may be split across reliably correlated audit log records. |
 | C12.4.3 L2 | Kill-switch and override audit records | A kill-switch activation or override command is unlogged. |
 | C12.5.1 L1 | Dataset lineage records | Lineage omits a dataset or component, or any transformation, augmentation or merge. |
 | C12.5.2 L1 | Labeling activity logs | A labeling activity is unlogged. |
