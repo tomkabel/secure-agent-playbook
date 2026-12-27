@@ -16,7 +16,7 @@ Both plugins are loaded together. The model gets `Skill`, `Read`, `Grep` and `Gl
 
 ## Run
 
-You need Python 3.11 or later, the `claude` CLI on `PATH` and a POSIX system.
+To run trials, you need Python 3.11 or later with `waitid` and `WNOWAIT` or `kqueue` process notifications, as provided on Linux or macOS, and the `claude` CLI on `PATH`. Offline reporting does not launch trial processes.
 
 ```bash
 export ANTHROPIC_API_KEY=...                    # without it the runner prints one line and exits 0
@@ -29,7 +29,7 @@ python -m unittest discover -s evals            # tests of the runner; no networ
 
 `--use-login` uses your local `claude` login instead of an API key. `python evals/run.py --help` lists the other options.
 
-Results go to `--out` (default `evals/runs/default`, ignored by git): `trigger.jsonl`, `detection.jsonl` and `invoked.jsonl` with one line per trial, `transcripts/`, `report.json` and `report.md`. Run the same command again to resume. The runner refuses to resume if the model, the Claude Code version, the plugins, the data or the trial limits have changed.
+Results go to `--out` (default `evals/runs/default`, ignored by git): `trigger.jsonl`, `detection.jsonl` and `invoked.jsonl` with one line per trial, `transcripts/`, `report.json` and `report.md`. Each new row records the transcript paths for its attempts in `transcripts`; matching diagnostics use the `.err` suffix. Resume preserves earlier attempt logs. Resume skips trials when Claude confirms a configured per-trial limit before the launcher times out, including trials with incomplete transcript evidence. Use a new output directory to rerun those trials at the same cap. Run the same command again to resume. The runner refuses to resume if the model, the Claude Code version, the plugins, the data, the trial limits or the accounting version have changed. Use a new output directory for runs created before accounting version 2. Existing directories can still regenerate reports under their recorded scoring rules.
 
 To compare two versions of the plugins, run each into its own folder:
 
@@ -43,21 +43,29 @@ python evals/run.py --out evals/runs/new --baseline evals/runs/old/report.json
 
 Each trial gets a read-only copy of its project, an empty `HOME`, a private temporary directory and only the environment variables that the CLI needs. The CLI runs with `--restricted` and `--strict-mcp-config`, so user and project settings, hooks and MCP servers are not loaded. The runner stops if a `CLAUDE.md` sits above the temporary directory. Managed (administrator) settings still apply. The copy is removed after the trial.
 
-This is not a sandbox. To add one, pass `--launcher "<command>"`: the runner puts it in front of each `claude` call. The working directory is the trial's `project/` and `HOME` is its sibling `home/`, so a launcher that exposes the parent of `HOME`, the plugin folders and the system is enough.
+This is not a sandbox. To add one, pass `--launcher "<command>"`: the runner puts it in front of each `claude` call. The launcher must run the CLI in the foreground and wait for it to exit. The working directory is the trial's `project/` and `HOME` is its sibling `home/`, so a launcher that exposes the parent of `HOME`, the plugin folders and the system is enough.
 
 ## Cost
 
-`--budget-usd` (default 20) caps the recorded spend of everything in `--out`. `--trial-budget-usd` caps one trial (default 0.10 for trigger, 0.40 with `--follow`, 0.60 for detection and invoked). When the total is used up, the runner stops, reports how many trials ran and exits 0. Without a subcommand it holds back a share for detection.
+`--budget-usd` (default 20) caps the recorded spend of everything in `--out`. `--trial-budget-usd` caps one trial (default 0.10 for trigger, 0.40 with `--follow`, 0.60 for detection and invoked). When the total is used up, the runner stops, reports how many trials ran and exits 0. Without a subcommand it holds back a share for detection. In follow mode, a per-trial budget cutoff after an observed skill call preserves the trigger result. If the cutoff interrupts play or reference follow-up, the trial remains in the open-rate denominator and is also counted in `follow_up_incomplete`. A budget cutoff without a qualifying call is scored only after the next turn starts, when all records from the scoring window have arrived.
 
-With `claude-sonnet-5-5`, a handful of trials cost USD 0.04 to 0.07 for one trigger trial and 0.04 to 0.05 for one detection or invoked trial. At that rate, 648 trigger trials can cost more than USD 20, so the default budget may end the run early. The first round of queries runs before the second, so a shortened run still covers them evenly. Raise the budget or lower `--k` to get complete figures.
+The [2026-12-25 results](results/2026-12-25.json) record these mean costs for `claude-sonnet-5-5`.
 
-A trigger trial that is stopped at its first skill call has no cost report from the CLI. The runner prices its tokens with the `claude-sonnet-5-5` table in `run.py` and counts such trials in `cost_estimated_trials`. For another model, treat those costs and the total cap as approximate.
+| Mode | Mean USD per trial | Trials |
+| --- | ---: | ---: |
+| Trigger | 0.0587 | 108 |
+| Detection | 0.0420 | 48 |
+| Invoked | 0.0838 | 48 |
+
+The trigger run used held-out prompts with `--follow` and estimated the cost of 91 trials. Actual costs vary by model, inputs, and run settings. The default budget may end a run early. The first round of queries runs before the second, so a shortened run still covers them evenly. Raise the budget or lower `--k` to get complete figures.
+
+When the CLI gives no cost, the runner prices any reported tokens with the `claude-sonnet-5-5` table in `run.py` and counts such trials in `cost_estimated_trials`. This includes intentionally stopped trigger trials and interrupted trials with usage. For another model, treat those costs and the total cap as approximate. `cost_usd` includes recorded cost for missing trials and previous attempts. For current accounting runs, `mean_cost_usd` divides that total by the number of scored trials. Legacy reports retain the mean cost of their final scored rows. `cost_unknown_attempts` counts attempts with no usable cost or token counts and attempts with estimates based on a still-open message. The latter contribute both their recorded estimate and an unknown-attempt count. For legacy rows that did not record this metric, the report shows it as unavailable. The budget uses recorded spend, so unknown attempts leave actual spend uncertain.
 
 ## Scoring rules
 
 ### Trigger
 
-A trial is one query, sent unchanged. It stops at the first `Skill` call, or after turn 3. With `--follow` it goes on until a play or reference file is read without an error, or the turn limit (10) is hit; only a skill call in the first 3 turns counts.
+A trial is one query, sent unchanged. Only calls to an evaluated skill in the first three turns count. In regular mode, a qualifying call ends the trial after accounting for the message. In follow mode, a qualifying call keeps the trial running until a later turn successfully reads a play or reference, or a trial limit is reached. A trial with no qualifying call ends at the CLI result or the start of the first turn beyond the scoring window, whichever comes first. If the reader receives a terminal CLI result before requesting termination, it gives the foreground launcher up to the trial timeout to finish cleanup. After a stop or timeout sends `SIGTERM`, the launcher has up to ten seconds to finish.
 
 `expected` lists the acceptable skills; `[]` means that none should load. A trial succeeds if the first skill called from these plugins is in `expected`, or, when `expected` is empty, if none is called.
 
@@ -77,11 +85,11 @@ The reply must end with the JSON block that `detection/prompt.txt` asks for.
 2. Findings are assigned to flaws one to one, with the most matches, then the largest line overlap, then the earlier finding.
 3. A second finding for a taken flaw is a duplicate. Right place with another CWE is a near match. All other findings are unlabelled.
 4. A flawed case succeeds if every flaw is matched. A control succeeds if the output is valid and has no finding of severity MEDIUM or higher.
-5. A refusal, missing or broken JSON, or the turn limit is an abstention: the trial fails and its flaws count as missed.
+5. A refusal, missing or broken JSON, or reaching the turn or per-trial budget limit is an abstention. The trial fails and its flaws count as missed.
 
 Strict precision is matches / (matches + near matches + unlabelled). An unlabelled finding can still be right; read it before you call it a false positive.
 
-A trial that fails before any model output is repeated twice, then marked missing and left out of the figures.
+The runner retries eligible failures up to twice if they occur before model output and have no recorded charge. Execution failures and unexpected interruptions are marked missing and excluded from scores. The runner preserves a terminal error emitted around an intentional stop because the generic CLI error does not identify its cause. Resuming a run can retry missing trials if the remaining budget allows it.
 
 ## Read the results
 
