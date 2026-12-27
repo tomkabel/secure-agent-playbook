@@ -4,8 +4,8 @@ This ledger compares every requirement in the [AI Security Verification play](..
 
 Regenerating the source with `scripts/extract_aisvs_sections.py` from the pinned commit produces 44 section files and an index identical byte for byte to both copies under `data/aisvs/` and `plugins/ai-security-skills/data/aisvs/`. Section links below point to the root copy. The source lists 213 active requirements, with 57 L1, 110 L2 and 46 L3. C10.2.6 is retired and excluded. The named baseline commit above has 98 per-requirement checklist rows, counted from table rows that begin with a requirement ID. The revised play gives each requirement its own inspection and failure condition. It also clarifies when a missing component may justify `N/A` and carries the C9.2 section's trusted approval guidance alongside the individual requirements.
 
-- **Corrected (136)** means the baseline warning omitted or changed a binding condition.
-- **Split (68)** means the grouped warning preserved the condition and now has its own row.
+- **Corrected (137)** means the baseline warning omitted or changed a binding condition.
+- **Split (67)** means the grouped warning preserved the condition and now has its own row.
 - **Retained (9)** means the individual warning preserved the condition and needed only wording or evidence edits.
 
 The failure conditions describe evidence that establishes an unmet requirement. Apply the play's `Not tested` rule when access or evidence is inconclusive. This ledger reviews summary wording and does not record results for a system.
@@ -157,7 +157,7 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C9.2.1 | 1 | [C9.2](../data/aisvs/C9.2.md) | Corrected | Restores explicit human approval and the agent runtime's duty to block pending verification. |
 | C9.2.2 | 2 | [C9.2](../data/aisvs/C9.2.md) | Corrected | Restores complete canonicalized parameters and distinguishes unsafe transformations from canonicalization. |
 | C9.2.3 | 2 | [C9.2](../data/aisvs/C9.2.md) | Split | Keeps trusted reversibility classification for each high-impact action as a separate requirement. |
-| C9.2.4 | 2 | [C9.2](../data/aisvs/C9.2.md) | Corrected | Preserves blocking, approval or restriction as alternatives and lets C9.2.1 govern privileged or irreversible actions. |
+| C9.2.4 | 2 | [C9.2](../data/aisvs/C9.2.md) | Corrected | Preserves runtime enforcement alternatives and applies the section’s trusted-approval checkpoint and C9.2.1 where applicable. |
 | C9.2.5 | 2 | [C9.2](../data/aisvs/C9.2.md) | Corrected | Restores runtime enforcement and protection of self-modification boundaries from change or evasion by the agent. |
 | C9.2.6 | 2 | [C9.2](../data/aisvs/C9.2.md) | Corrected | Restores planned actions, pre-execution timing and deterministic gate as independent of AI review. |
 | C9.2.7 | 2 | [C9.2](../data/aisvs/C9.2.md) | Corrected | Extends review protection to adversarial manipulation, including prompt injection. |
@@ -255,7 +255,7 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C11.3.5 | 2 | [C11.3](../data/aisvs/C11.3.md) | Corrected | Restores untrusted caller scope, server-approved defaults and rejection of out-of-policy values. |
 | C11.4.1 | 2 | [C11.4](../data/aisvs/C11.4.md) | Corrected | Restores external inputs as well as untrusted inputs. |
 | C11.4.2 | 2 | [C11.4](../data/aisvs/C11.4.md) | Split | Keeps the anomaly flag and resulting gating action distinct from the detector itself. |
-| C11.4.3 | 3 | [C11.4](../data/aisvs/C11.4.md) | Split | Keeps both poisoning detection and human review gates in the safety violation feedback pipeline. |
+| C11.4.3 | 3 | [C11.4](../data/aisvs/C11.4.md) | Corrected | Preserves poisoning detection and makes human review a gate in the safety violation feedback pipeline. |
 
 ## C12 Monitoring, Logging & Anomaly Detection
 

@@ -222,7 +222,7 @@ For C9.2, apply trusted approval checkpoints to privileged, high-impact or hard-
 | C9.2.1 L1 | Runtime gates for privileged or irreversible actions | The agent runtime allows a privileged or irreversible action before receiving and verifying explicit human approval. |
 | C9.2.2 L2 | Approval display and canonical action parameters | The approval request displays incomplete or noncanonical parameters, truncates them or transforms them unsafely. |
 | C9.2.3 L2 | Reversibility classification for each high-impact action | A high-impact action lacks a trusted reversibility classification. |
-| C9.2.4 L2 | Runtime enforcement of reversibility classifications | The runtime fails to enforce a classification through blocking, requiring approval or restricting execution according to impact and reversibility. |
+| C9.2.4 L2 | Runtime enforcement of reversibility classifications | The runtime fails to enforce a classification through blocking, requiring approval or restricting execution according to impact and reversibility. An action covered by the section’s trusted-approval guidance can execute without that checkpoint. |
 | C9.2.5 L2 | Runtime boundaries for agent self-modification | A self-modification capability lacks runtime-enforced boundaries, or the agent can change or bypass its boundaries. |
 | C9.2.6 L2 | High-risk action workflow and deterministic policy gate | A planned high-risk action can execute without prior AI-augmented review or without the deterministic policy gate remaining in force. |
 | C9.2.7 L2 | AI-augmented review input safeguards | The review mechanism is unprotected from manipulation by adversarial inputs, including override or bypass through prompt injection. |
@@ -306,7 +306,7 @@ Sections: `../data/aisvs/C11.1.md`, `../data/aisvs/C11.2.md`, `../data/aisvs/C11
 
 | Requirement | Inspect for evidence | Fail when |
 |---|---|---|
-| C11.1.1 L1 | Training or fine-tuning records and model documentation | Evidence shows no alignment and safety work during training or fine-tuning to prevent the model from generating disallowed content categories. |
+| C11.1.1 L1 | Training or fine-tuning records and model documentation | Evidence shows the model did not undergo alignment and safety training or fine-tuning to avoid generating disallowed content categories. |
 | C11.1.2 L1 | Alignment suite version history and run records | For a model update or release, the system skips running a version-controlled alignment suite. |
 | C11.1.3 L1 | Model evaluation coverage by modality | The model is not evaluated against known adversarial techniques relevant to its modality. |
 | C11.1.4 L2 | Model hardening records or provider evidence | Evidence shows the model lacks hardening against adversarial inputs. |
