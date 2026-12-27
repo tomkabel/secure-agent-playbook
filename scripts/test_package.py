@@ -266,6 +266,12 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
 
+    def test_external_table_cell_does_not_hide_a_following_local_reference(self):
+        self.write(PLAY, "# Procedure\n\n| Resource | Dataset |\n|---|---|\n"
+                   "|[Online guide](https://example.invalid/guide)|../data/asvs/V1.1.md|\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/data/asvs/V1.1.md", self.read_zip("skills/demo.zip"))
+
     def test_escaped_backtick_before_code_span_does_not_expose_its_link(self):
         self.write(PLAY, "# Procedure\n\n" + r"\``[example](example.md)`" + "\n")
         self.assertEqual(self.run_package(), (0, ""))
