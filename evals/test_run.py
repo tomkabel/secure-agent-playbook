@@ -830,6 +830,21 @@ class CommandLineTest(unittest.TestCase):
                 self.assertEqual(code, 0)
                 self.assertEqual(report["trigger"]["missing"], 1)
 
+    def test_confirmed_cap_is_not_a_fatal_provider_error(self):
+        terminal = json.dumps({"type": "result", "is_error": True, "subtype": "error_max_budget_usd",
+                               "errors": ["Per-trial usage limit reached"], "total_cost_usd": .35})
+        code, report, _, _ = self.run_fake([terminal], "trigger", "--limit", "1")
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["missing"], 1)
+
+    def test_malformed_protocol_line_marks_estimated_spend_incomplete(self):
+        for line, expected in (('{"type":', 1), ("launcher status", 0)):
+            with self.subTest(line=line):
+                code, report, _, _ = self.run_fake([assistant("a"), line], "detection", "--limit", "1")
+                self.assertEqual(code, 0)
+                self.assertEqual(report["detection"]["cost_usd"], .0021)
+                self.assertEqual(report["detection"]["cost_unknown_attempts"], expected)
+
     def test_a_nonzero_launcher_exit_is_not_an_intentional_trigger_stop(self):
         lines = [assistant(f"m{i}") for i in range(run.TRIGGER_WINDOW + 1)]
         code, report, _, _ = self.run_fake(lines, "trigger", "--limit", "1", exit_code=3)
@@ -896,6 +911,24 @@ class CommandLineTest(unittest.TestCase):
             code, report, _, _ = self.run_fake([call], "trigger", "--limit", "1", hang=True)
         self.assertEqual(code, 0)
         self.assertEqual(report["trigger"]["trials"], 1)
+
+    def test_queued_result_is_on_time_when_the_watchdog_observes_launcher_exit(self):
+        settings = run.settings
+        feed = run.Transcript.feed
+
+        def delay_first_record(stream, line):
+            if json.loads(line).get("type") == "assistant":
+                time.sleep(.7)
+            return feed(stream, line)
+
+        with (mock.patch.object(run, "settings", side_effect=lambda kind, args:
+                                {**settings(kind, args), "timeout": .45}),
+              mock.patch.object(run.Transcript, "feed", delay_first_record)):
+            code, report, _, _ = self.run_fake([assistant("a"), final(answer(), cost=.35)],
+                                               "detection", "--limit", "1", separate_result=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["detection"]["trials"], 1)
+        self.assertEqual(report["detection"]["cost_usd"], .35)
 
     def test_late_terminal_result_is_only_billed_when_the_timer_did_not_run(self):
         settings = run.settings

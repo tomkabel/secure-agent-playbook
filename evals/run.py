@@ -174,6 +174,7 @@ class Transcript:
         self.result = None
         self.timed_out = False
         self.truncated_record = False
+        self.malformed_protocol = False
         self.open = None  # id of the message whose final token count has not arrived
 
     def note_unfinished_stream(self):
@@ -402,7 +403,8 @@ class Transcript:
     def usage_incomplete(self):
         terminal = usage_counters((self.result or {}).get("usage"))
         required = {"input_tokens", "output_tokens"}
-        if (self.truncated_record or self.open is not None or self.unidentified_open or self.incomplete_usage_ids
+        if (self.truncated_record or self.malformed_protocol or self.open is not None
+                or self.unidentified_open or self.incomplete_usage_ids
                 or self.incomplete_unidentified_usage or self.incomplete_anonymous_usage):
             return True
         if required <= terminal.keys():
@@ -574,13 +576,16 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
             timeout_at = time.monotonic() + cfg["timeout"]
             termination_lock = threading.Lock()
             termination_reason = stop_requested = result_received = None
+            exited_at_timeout = False
 
-            def terminate(reason):
-                nonlocal termination_reason
+            def terminate(reason, *, deadline_probe=False):
+                nonlocal termination_reason, exited_at_timeout
                 with termination_lock:
                     if termination_reason is None:
                         try:
                             if exited():
+                                if deadline_probe:
+                                    exited_at_timeout = True
                                 return
                         except RunnerError:
                             # The reader reports this if the process was reaped externally.
@@ -595,8 +600,10 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                 line = raw.decode("utf-8", errors="replace")
                 log.write(line + newline)
                 valid = stream.feed(line)
-                if not newline and not valid and line.strip() and stream.result is None:
-                    stream.truncated_record = True
+                if not valid and stream.result is None and line.lstrip().startswith("{"):
+                    stream.malformed_protocol = True
+                    if not newline:
+                        stream.truncated_record = True
                 if stream.result is not None and result_received is None:
                     result_received = received_at
                     if time.monotonic() >= timeout_at:
@@ -608,10 +615,10 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                         or not stream.should_stop(cfg["follow"], plugins)):
                     return
                 with termination_lock:
-                    if received_at < timeout_at:
+                    if received_at < timeout_at or exited_at_timeout:
                         stop_requested = received_at
 
-            timer = threading.Timer(cfg["timeout"], terminate, args=("timeout",))
+            timer = threading.Timer(cfg["timeout"], terminate, args=("timeout",), kwargs={"deadline_probe": True})
             timer.start()
             deadline = timeout_at + SHUTDOWN_GRACE
             try:
@@ -682,7 +689,7 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                             consume(pending, "", received_at)
                             request_trigger_stop(received_at)
                         else:
-                            stream.truncated_record = stream.result is None
+                            stream.truncated_record = stream.result is None and pending.lstrip().startswith(b"{")
                             log.write(pending.decode("utf-8", errors="replace"))
                     stopped = stopped or (stop_requested is not None and stream.result is None)
             finally:
@@ -705,7 +712,7 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                         kill(signal.SIGKILL)
                         status = process.wait()
         stderr = error_path.read_text(encoding="utf-8", errors="replace")
-        stream.timed_out = stop_requested is None and (
+        stream.timed_out = stop_requested is None and not exited_at_timeout and (
             result_received >= timeout_at if result_received is not None else termination_reason == "timeout")
         if stream.result is None and (status or stream.truncated_record):
             stopped = stopped and termination_reason in ("trigger", "timeout")
@@ -765,9 +772,9 @@ def run_trial(trial, cfg, args, plugins, auth, out):
         if missing or failed:
             terminal_error = result.get("result") if failed and not decided else None
             error = " ".join(str(part).strip() for part in [error, terminal_error, *errors, stderr] if part).strip()
-        fatal = missing and any(s in error.lower() for s in FATAL)
         terminal_output = usage_counters(result.get("usage")).get("output_tokens", 0)
         capped = missing and stop in LIMIT_STOPS and not stream.timed_out
+        fatal = missing and not capped and any(s in error.lower() for s in FATAL)
         if (not missing or capped or fatal or stream.usage or terminal_output
                 or stream.unknown_turn is not None or cost or number == 3):
             break
