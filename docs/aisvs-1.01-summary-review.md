@@ -75,7 +75,7 @@ Each row records what the revised play makes explicit compared with the baseline
 | C4.2.4 | 3 | [C4.2](../data/aisvs/C4.2.md) | Restores isolation between workloads as well as partitioning and job-to-job sanitization. |
 | C4.2.5 | 3 | [C4.2](../data/aisvs/C4.2.md) | Retains both independent interconnect restrictions. |
 | C4.3.1 | 1 | [C4.3](../data/aisvs/C4.3.md) | Restores strong authentication to central infrastructure beyond weak or shared credential examples. |
-| C4.3.2 | 2 | [C4.3](../data/aisvs/C4.3.md) | Retains cryptographic signing at packaging and on-device signature or checksum validation. An authenticated source for the expected checksum is useful guidance and is outside the numbered requirement. |
+| C4.3.2 | 2 | [C4.3](../data/aisvs/C4.3.md) | Checks cryptographic signing at packaging and on-device validation against a trusted signing identity or an authenticated expected checksum. |
 | C4.3.3 | 3 | [C4.3](../data/aisvs/C4.3.md) | Applies all three required runtime isolation boundaries to in-scope edge and distributed deployments, including runtimes that are not on a device. |
 | C4.3.4 | 3 | [C4.3](../data/aisvs/C4.3.md) | Restores sensitive parameters and the local storage scope. |
 | C4.3.5 | 3 | [C4.3](../data/aisvs/C4.3.md) | Restores coverage of packaged models and protection against direct extraction from the package or filesystem. |
@@ -264,7 +264,7 @@ Each row records what the revised play makes explicit compared with the baseline
 | C12.2.1 | 1 | [C12.2](../data/aisvs/C12.2.md) | Restores detection and alerting for known jailbreak patterns, prompt injection attempts and adversarial inputs. |
 | C12.2.2 | 2 | [C12.2](../data/aisvs/C12.2.md) | Requires behavioral anomaly detection without adding an alerting mandate. |
 | C12.2.3 | 2 | [C12.2](../data/aisvs/C12.2.md) | Restores custom detection for the named coordinated threats and prompt extraction without adding alerting. |
-| C12.2.4 | 2 | [C12.2](../data/aisvs/C12.2.md) | Specifies which query metadata extraction-alert events must carry for investigation. The rules for generating alerts are covered by their own requirements. |
+| C12.2.4 | 2 | [C12.2](../data/aisvs/C12.2.md) | Checks that extraction-alert events carry metadata about the offending queries sufficient for investigation. |
 | C12.2.5 | 2 | [C12.2](../data/aisvs/C12.2.md) | Restores feature endpoint granularity and the team-or-workspace alternative. |
 | C12.2.6 | 3 | [C12.2](../data/aisvs/C12.2.md) | Requires both covert-channel indicators and communication signatures for malware and command-and-control detection. |
 | C12.3.1 | 1 | [C12.3](../data/aisvs/C12.3.md) | Restores statistically validated methods for monitoring potentially performance-affecting input distribution changes. |
