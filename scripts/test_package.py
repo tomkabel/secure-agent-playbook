@@ -240,6 +240,11 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/data/asvs/README.md", self.read_zip("skills/demo.zip"))
 
+    def test_heading_nested_in_ordered_list_preserves_data_reference(self):
+        self.write(PLAY, "# Procedure\n1. Setup\n    # Heading `\n    `../data/asvs/`\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/data/asvs/V1.1.md", self.read_zip("skills/demo.zip"))
+
     def test_multiline_code_span_stages_hidden_path(self):
         self.write(PLAY, "# Procedure\n`\n../data/asvs/README.md\n`\n")
         self.assertEqual(self.run_package(), (0, ""))

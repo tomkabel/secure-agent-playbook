@@ -30,6 +30,9 @@ END = r"[^\s\"'`)\],;|]*"
 SPAN_PATH = re.compile(
     rf"(?<![^\s(\"'=])(?:\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}|(?:\.\.?/)*{FOLDERS}/{END}|\./{END}\.md(?!{END[:-1]}))"
 )
+LINE_SPAN_PATH = re.compile(
+    rf"(?<![^\s(\"'=])(?:\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}|(?:\.\./)*{FOLDERS}/{END})"
+)
 PROSE_PATH = re.compile(rf"(?<![\w/.\-}}])(?:\.\.?/)*{FOLDERS}/[\w./<>*#-]*\.md\b")
 VAR_PATH = re.compile(rf"\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}")
 PLACEHOLDER = re.compile(r"[<>*{]|##|XXX|\.\.\.")
@@ -93,7 +96,9 @@ def find_refs(text, *, doc=None, plugin=None):
         depth = quote[0].count(">") if quote else 0
         item = LIST_ITEM.match(line)
         content = line[quote.end():] if quote else line
-        standalone = fenced or BLOCK_LINE.match(content) or TABLE_ROW.match(content) or (quote and not content.strip())
+        structural_content = content.lstrip() if in_list else content
+        standalone = (fenced or BLOCK_LINE.match(structural_content) or TABLE_ROW.match(content)
+                      or (quote and not content.strip()))
         if not quote and paragraph_open and line.strip() and not standalone and not item:
             depth = quote_depth  # a lazy continuation of the quoted paragraph
         if depth != quote_depth:
@@ -181,6 +186,14 @@ def find_refs(text, *, doc=None, plugin=None):
         if not fenced:
             for column, target in code_paths.get(index, ()):
                 add(column, target)
+            # Preserve the inline-path coverage of the line-oriented parser.
+            raw_line = "".join(raw[start : start + len(line)])
+            for span in LINE_SPAN.finditer(raw_line):
+                for match in LINE_SPAN_PATH.finditer(span[2]):
+                    add(span.start(2) + match.start(), match[0])
+            line_scan = LINE_SPAN.sub(lambda span: " " * len(span[0]), raw_line)
+            for match in PROSE_PATH.finditer(line_scan):
+                add(match.start(), match[0])
             for match in PROSE_PATH.finditer(masked_line):
                 add(match.start(), match[0])
         for match in VAR_PATH.finditer(line):
