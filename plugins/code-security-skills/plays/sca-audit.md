@@ -144,7 +144,9 @@ if (
   registry_origin=$(env -i "$node_dir/node" -e 'process.stdout.write(new (require("url").URL)(process.argv[1]).origin)' "$registry" 2>/dev/null) ||
     incomplete 'invalid HTTPS registry origin'
   [ "${egress_origin:-}" = "$registry_origin" ] || incomplete 'egress policy unverified'
+  registry_is_private=false
   if [[ $registry_origin != https://registry.npmjs.org || ( -n $registry_path && $registry_path != / ) ]]; then
+    registry_is_private=true
     [ "${private_registry_approved:-}" = "$registry" ] || incomplete 'private registry approval missing'
   fi
   [ "${trusted:-}" = true ] || incomplete 'project trust unverified'
@@ -221,9 +223,10 @@ if (
 const fs = require('fs')
 const URL = require('url').URL
 const path = require('path').posix
-const lock = JSON.parse(fs.readFileSync('package-lock.json', 'utf8'))
+const readJSON = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
+const lock = readJSON('package-lock.json')
 const registry = new URL(process.argv[2])
-const root = JSON.parse(fs.readFileSync('package.json', 'utf8'))
+const root = readJSON('package.json')
 const packages = new Map(Object.entries(lock.packages || {}))
 const manifests = new Map(packages)
 manifests.set('', root)
@@ -315,9 +318,7 @@ NODE
   fi
   ca_args=()
   if [ -n "${npm_ca_file:-}" ]; then
-    case $registry_origin in
-      https://registry.npmjs.org) incomplete 'custom CA requires an approved private registry' ;;
-    esac
+    [ "$registry_is_private" = true ] || incomplete 'custom CA requires an approved private registry'
     [[ $npm_ca_file = /* && -f $npm_ca_file && ! -L $npm_ca_file ]] ||
       incomplete 'approved CA bundle must be an absolute regular file'
     cp -- "$npm_ca_file" "$stage/registry-ca.pem" || incomplete 'cannot stage approved CA bundle'
