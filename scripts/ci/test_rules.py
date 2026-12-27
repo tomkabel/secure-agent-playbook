@@ -83,18 +83,24 @@ class RuleTest(unittest.TestCase):
     def test_advisory_keeps_html_queries_and_citations_and_skips_nested_fences(self):
         self.write(PLAY, '<details>\nhttps://owasp.org/guide?view=full&lang=en\n'
                    '<blockquote cite="https://owasp.org/citation">Quote</blockquote>\n'
+                   '<img srcset="https://owasp.org/small.png 1x, data:image/png;base64,AAAA 2x, '
+                   'https://owasp.org/large.png 3x">\n'
                    '```text\nhttps://owasp.org/example-path\n\n```\n</details>\n')
         urls, _, _ = links.cited(self.root)
         self.assertIn("https://owasp.org/guide?view=full&lang=en", urls)
         self.assertIn("https://owasp.org/citation", urls)
+        self.assertIn("https://owasp.org/small.png", urls)
+        self.assertIn("https://owasp.org/large.png", urls)
         self.assertNotIn("https://owasp.org/example-path", urls)
 
     def test_advisory_urls_skip_preformatted_html_example_text(self):
         self.write(PLAY, '<details>\n<a href="https://owasp.org/guide">Guide</a>\n'
-                   '<pre>```text\nhttps://owasp.org/literal\n```</pre>\n</details>\n')
+                   '<pre>```text\nhttps://owasp.org/literal\n```</pre>\n'
+                   '<pre>Read <a href="https://owasp.org/preformatted-guide">the guide</a></pre>\n</details>\n')
         urls, _, _ = links.cited(self.root)
         self.assertIn("https://owasp.org/guide", urls)
         self.assertNotIn("https://owasp.org/literal", urls)
+        self.assertIn("https://owasp.org/preformatted-guide", urls)
 
     def test_r1_allowed_tools(self):
         self.replace(SKILL, "license:", "allowed-tools: Read, Grep\nlicense:")

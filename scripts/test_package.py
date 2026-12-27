@@ -626,10 +626,12 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
 
     def test_standalone_front_matter_accepts_flow_values(self):
-        text = ('---\nname: demo\nallowed-tools: [Read, Grep]\nmetadata: {category: examples}\ndescription: |\n'
-                '  <div>\n---\n# Demo\n')
+        text = ('---\nname: demo\nallowed-tools: [Read, Grep]\nmetadata: {\n'
+                '  category: [examples, "other }"],\n  id: test\n}\n'
+                'description: |\n  <div>\n  <a href="manual.pdf">Example</a>\n---\n# Demo\n')
         with mock.patch.object(package.refs, "yaml", None):
             self.assertEqual(package.refs.anchors(text), {"demo"})
+            self.assertEqual(package.refs.find_refs(text), [])
 
     def test_front_matter_html_cannot_hide_the_first_body_link(self):
         self.write(SKILL, '---\nname: demo\ndescription: |\n  <div id="phantom">\n---\n'

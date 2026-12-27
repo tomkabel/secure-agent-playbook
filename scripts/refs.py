@@ -46,8 +46,8 @@ HTML_BLOCK = re.compile(
 )
 HTML_INLINE = r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>"""
 HTML_DESTINATIONS = {"a": ("href",), "audio": ("src",), "blockquote": ("cite",), "del": ("cite",),
-                     "iframe": ("src",), "img": ("src",), "ins": ("cite",), "q": ("cite",),
-                     "source": ("src",), "track": ("src",), "video": ("src", "poster")}
+                     "iframe": ("src",), "img": ("src", "srcset"), "ins": ("cite",), "q": ("cite",),
+                     "source": ("src", "srcset"), "track": ("src",), "video": ("src", "poster")}
 ATTRIBUTE_ENTITY = re.compile(r"&(#(?:[xX][0-9a-fA-F]+|[0-9]+);?|[A-Za-z][A-Za-z0-9]*;?)")
 HTML_ATTR = re.compile(r"""\s+([^\s="'<>/`]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?""")
 REFERENCE_TITLE = r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\))"""
@@ -114,6 +114,16 @@ def decode_attribute(target):
         return html5.get(entity, match[0])
 
     return ATTRIBUTE_ENTITY.sub(replace, target)
+
+
+def responsive_image_urls(value):
+    while value := value.lstrip(" ,\t\r\n"):
+        parts = value.split(None, 1)
+        token = parts[0]
+        yield token.rstrip(",")
+        value = parts[1] if len(parts) == 2 else ""
+        if not token.endswith(","):
+            _, _, value = value.partition(",")
 
 
 class HTMLLinks(HTMLParser):
@@ -184,13 +194,19 @@ class HTMLLinks(HTMLParser):
                     continue
                 line, column = self.position_in(text, attr.start(group))
                 pieces = raw.split("\n")
-                target = pieces[0] + "".join(
-                    piece[self.quote_prefixes.get(line + offset, 0):] for offset, piece in enumerate(pieces[1:], 1))
-                target = decode_attribute(target).replace("\r", "").replace("\n", "").replace("\t", "").strip()
+                target = "\n".join([pieces[0], *(
+                    piece[self.quote_prefixes.get(line + offset, 0):] for offset, piece in enumerate(pieces[1:], 1))])
+                target = decode_attribute(target)
+                if name == "srcset":
+                    if line in self.block_lines:
+                        self.urls.extend((line, url) for url in responsive_image_urls(target)
+                                         if URI_SCHEME.match(url))
+                    continue
+                target = target.replace("\r", "").replace("\n", "").replace("\t", "").strip()
                 if not target or target.startswith("//"):
                     continue
                 if URI_SCHEME.match(target):
-                    if not self.literal_tags and line in self.block_lines:
+                    if line in self.block_lines:
                         self.urls.append((line, target))
                     continue
                 self.links.append(Ref(line, column, target, "link", raw, html_tag=tag))
@@ -242,7 +258,7 @@ def consume_list_markers(content, prefix, stack, marker):
     return end
 
 
-def lines_outside_fences(text, *, heading_context=None, recognize_html=True):
+def lines_outside_fences(text, *, heading_context=None, recognize_html_containers=True):
     """Yield (line number, line, block type), with None for ordinary Markdown."""
     fence, raw_end = None, None
     html_block = False
@@ -329,7 +345,7 @@ def lines_outside_fences(text, *, heading_context=None, recognize_html=True):
             yield number, line, "literal"
             continue
         indented_code = False
-        if recognize_html and not fence and not raw_end and relative_indent < 4:
+        if not fence and not raw_end and relative_indent < 4:
             html = block_content.lstrip(" \t")
             raw_start = HTML_RAW.match(html)
             if raw_start:
@@ -337,7 +353,7 @@ def lines_outside_fences(text, *, heading_context=None, recognize_html=True):
                 closing = r"</" + raw_start[1] + r"\s*>" if raw_start[1] else "-->"
                 raw_end = re.compile(closing, re.I)
             else:
-                html_block = bool(HTML_BLOCK.match(html))
+                html_block = recognize_html_containers and bool(HTML_BLOCK.match(html))
                 if html_block:
                     raw_end = re.compile(r"^[ \t]*$")
             if raw_end:
@@ -684,6 +700,46 @@ def slug(heading):
     return re.sub(r"[^\w\- ]", "", text).replace(" ", "-")
 
 
+YAML_FLOW = re.compile(r"""'(?:''|[^'])*'|"(?:\\.|[^"\\])*"|(?:^[ \t]*|[ \t]+)#[^\n]*|[][{}]""", re.M)
+
+
+def flow_end(lines, index, value):
+    source = "\n".join([value, *lines[index + 1:]])
+    expected = []
+    for token in YAML_FLOW.finditer(source):
+        char = token[0]
+        if char in ("[", "{"):
+            expected.append("]" if char == "[" else "}")
+        elif char in ("]", "}"):
+            if not expected or char != expected.pop():
+                return None
+            if not expected:
+                tail = source[token.end():].split("\n", 1)[0].strip()
+                if not tail or tail.startswith("#"):
+                    return index + source.count("\n", 0, token.end())
+                return None
+    return None
+
+
+def simple_yaml_mapping(lines):
+    mapping = False
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        if line.strip() and not line.startswith((" ", "\t", "#", "- ")):
+            key = re.fullmatch(r"[\w-]+[ \t]*:[ \t]*(.*)", line)
+            if not key:
+                return False
+            mapping = True
+            if key[1].startswith(("[", "{")):
+                end = flow_end(lines, index, key[1])
+                if end is None:
+                    return False
+                index = end
+        index += 1
+    return mapping
+
+
 @lru_cache(maxsize=512)
 def yaml_mapping(body, parser):
     try:
@@ -701,19 +757,8 @@ def front_matter(lines):
         body = lines[1:number - 1]
         if yaml is not None:
             return number if yaml_mapping("\n".join(body), yaml) else 0
-        # The standalone packager can recognize the bundled metadata without PyYAML.
-        keys = [line for line in body if line and not line.startswith((" ", "\t", "#", "- "))]
-        if not keys:
-            return 0
-        for line in keys:
-            key = re.fullmatch(r"[\w-]+[ \t]*:[ \t]*(.*)", line)
-            if not key:
-                return 0
-            value = key[1]
-            if value.startswith(("[", "{")) and not re.fullmatch(r"(?:\[.*\]|\{.*\})(?:[ \t]+#.*)?", value.rstrip()):
-                return 0
-        return number
-        return 0
+        # Standalone packaging recognizes the metadata structures used in bundled files.
+        return number if simple_yaml_mapping(body) else 0
     return 0
 
 
