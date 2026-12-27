@@ -136,7 +136,7 @@ def local_destination(target):
     return target and not target.startswith("//") and not URI_SCHEME.match(target)
 
 
-def markdown_ref(line, column, spelling, *, image=False, trim=False):
+def markdown_ref(line, column, spelling, *, image=False):
     def decode(match):
         escape, entity = match.groups()
         if escape is not None:
@@ -146,8 +146,6 @@ def markdown_ref(line, column, spelling, *, image=False, trim=False):
         return html5.get(entity + ";", match[0])
 
     target = MARKDOWN_TARGET_TOKEN.sub(decode, spelling)
-    if trim and target == spelling and local_destination(target):
-        target = spelling = spelling.rstrip(".:")
     return Ref(line, column, target, "link", source_target=spelling if spelling != target else None, image=image)
 
 
@@ -926,7 +924,7 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
         image = image_link(text, label_start)
         line_index = bisect_right(offsets, match.start(1)) - 1
         start = match.start(1) - offsets[line_index]
-        ref = markdown_ref(line_index + 1, start, match[1], image=image, trim=True)
+        ref = markdown_ref(line_index + 1, start, match[1], image=image)
         if local_destination(ref.target):
             links.setdefault(line_index, {})[start] = ref
             display = text[label_start + 1 : match.start()].strip().strip("`").strip()
@@ -974,7 +972,7 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
         masked_line = "".join(masked[start : start + len(line)])
         line_scan = LINE_SPAN.sub(lambda span: " " * len(span[0]), masked_line)
         for _, match in markdown_links(line_scan, 0, len(line_scan)):
-            ref = markdown_ref(number, match.start(1), match[1], trim=True)
+            ref = markdown_ref(number, match.start(1), match[1])
             if local_destination(ref.target):
                 links.setdefault(index, {}).setdefault(ref.start, ref)
             start = offsets[index] + match.start()

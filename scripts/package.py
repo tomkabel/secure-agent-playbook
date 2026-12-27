@@ -121,7 +121,8 @@ def collect(plugin, skill, *, masvs_selectors=()):
         stage(path)
 
     index = 0
-    selectors = masvs_selectors
+    selectors = set(masvs_selectors)
+    selection_applies = False
     scanned_unselected_mastg = False
     while True:
         batch_end = len(queue)
@@ -129,7 +130,7 @@ def collect(plugin, skill, *, masvs_selectors=()):
             doc = queue[index]
             index += 1
             bundled_data = doc.is_relative_to(plugin / "data")
-            unselected = not selectors and doc.is_relative_to(plugin / "data" / "mastg")
+            unselected = not selection_applies and doc.is_relative_to(plugin / "data" / "mastg")
             scanned_unselected_mastg |= unselected
             provisional = unselected or doc in provisional_docs
             try:
@@ -181,13 +182,12 @@ def collect(plugin, skill, *, masvs_selectors=()):
             expanded[name] = bool(found)
             for path in found:
                 stage(path, discover=False, provisional=provisional)
-        if not selectors:
-            selectors = tuple(path for name, path in staged.items()
-                              if name.startswith("data/masvs/") and path.suffix == ".md")
-            if selectors and scanned_unselected_mastg:
-                # Keep the selection inputs separate from the second reachability walk.
-                return collect(plugin, skill, masvs_selectors=selectors)
-        selected = prune_mastg(staged, direct, selectors)
+        selectors.update(path for name, path in staged.items()
+                         if name.startswith("data/masvs/") and path.suffix == ".md")
+        selected, selection_applies = prune_mastg(staged, direct, selectors)
+        if selection_applies and scanned_unselected_mastg and selectors != set(masvs_selectors):
+            # Keep the selection inputs separate from the second reachability walk.
+            return collect(plugin, skill, masvs_selectors=selectors)
         for path in selected.values():
             enqueue(path)
         if index == len(queue):
@@ -206,12 +206,10 @@ def prune_mastg(staged, keep, selectors):
     the full set would exceed the 200-file limit. Revisit this if a skill loads
     MASTG files in another way.
     """
-    masvs = set(selectors)
-    masvs.update(p for n, p in staged.items() if n.startswith("data/masvs/") and p.suffix == ".md")
-    if not masvs:
-        return staged
+    if not selectors:
+        return staged, False
     listed = set()
-    for path in sorted(masvs):
+    for path in sorted(selectors):
         try:
             text = path.read_text("utf-8")
         except (OSError, UnicodeError):
@@ -222,9 +220,9 @@ def prune_mastg(staged, keep, selectors):
                       if name.startswith("data/mastg/") and MASTG_TEST_ID.fullmatch(path.stem)
                       and (path.stem in listed or path in keep)}
     if not retained_tests:
-        return staged  # An inapplicable selector cannot empty a requested catalogue.
-    return {name: path for name, path in staged.items()
-            if not name.startswith("data/mastg/") or name in retained_tests or path in keep}
+        return staged, False  # An inapplicable selector cannot empty a requested catalogue.
+    return ({name: path for name, path in staged.items()
+             if not name.startswith("data/mastg/") or name in retained_tests or path in keep}, True)
 
 
 def upstream_url(source, text, target, *, embedded):
@@ -244,7 +242,8 @@ def upstream_url(source, text, target, *, embedded):
 
 
 def is_unbundled_mastg_image(ref):
-    return (ref.image or ref.html_tag in ("img", "source")) and ref.target.startswith(MASTG_UNBUNDLED_IMAGES)
+    # The vendored snapshot intentionally leaves these HTML screenshots external to the archive.
+    return ref.html_tag == "img" and ref.target.startswith(MASTG_UNBUNDLED_IMAGES)
 
 
 def rewrite(name, source, plugin, skill, staged, redirects, rebased):

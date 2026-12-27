@@ -139,6 +139,19 @@ class PackageTest(unittest.TestCase):
         self.assertIn("demo/data/mastg/README.md", files)
         self.assertIn("[Catalogue](data/mastg/)", files["demo/SKILL.md"])
 
+    def test_a_late_applicable_masvs_selector_discards_provisional_companions(self):
+        self.write(SKILL, "[Catalogue](../../data/mastg/) [Initial](../../data/masvs/MASVS-A.md)\n")
+        self.write(f"{PLUGIN}/data/masvs/MASVS-A.md", "MASTG-TEST-9999\n")
+        self.write(f"{PLUGIN}/data/masvs/README.md", "MASTG-TEST-0001\n")
+        self.write(f"{PLUGIN}/data/mastg/MASTG-TEST-0001.md", "[Later selector](../masvs/README.md)\n")
+        self.write(f"{PLUGIN}/data/mastg/MASTG-TEST-0002.md", "[Companion](../../references/companion.md)\n")
+        self.write(f"{PLUGIN}/references/companion.md", "[Broken](missing.md)\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/data/mastg/MASTG-TEST-0001.md", files)
+        self.assertNotIn("demo/data/mastg/MASTG-TEST-0002.md", files)
+        self.assertNotIn("demo/references/companion.md", files)
+
     def test_unreadable_masvs_selector_does_not_break_a_pruned_branch(self):
         self.write(SKILL, "`${CLAUDE_PLUGIN_ROOT}/data/mastg/`\n")
         self.write(f"{PLUGIN}/data/mastg/MASTG-TEST-0002.md", "[Control](../masvs/MASVS-A.md)\n")
@@ -226,6 +239,14 @@ class PackageTest(unittest.TestCase):
                       files["demo/data/mastg/MASTG-TEST-0001.md"])
         self.assertIn('srcset="https://raw.githubusercontent.com/OWASP/mastg/v1/tests/assets/example.webp 2x"',
                       files["demo/data/mastg/MASTG-TEST-0001.md"])
+
+    def test_mastg_markdown_chapter_images_keep_upstream_resolution(self):
+        source = f"{PLUGIN}/data/mastg/MASTG-TEST-0001.md"
+        self.write(source, FILES[source] + "\n![Diagram](Images/Chapters/illustration.png)\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        content = self.read_zip("skills/demo.zip")["demo/data/mastg/MASTG-TEST-0001.md"]
+        self.assertIn("![Diagram](https://raw.githubusercontent.com/OWASP/mastg/v1/tests/android/x/Images/Chapters/illustration.png)",
+                      content)
 
     def test_mastg_markdown_images_use_raw_content_for_inline_and_defined_sources(self):
         asset = '![One][diagram] and ![Two](../../assets/second.png).\n\n[diagram]: ../../assets/first.png\n'
@@ -1390,6 +1411,18 @@ class PackageTest(unittest.TestCase):
         self.assertIn("[guide]: references/reading%20notes.md?view=full#reading-notes", files["demo/SKILL.md"])
         self.assertIn("[also](references/reading%20notes.md?mode=full#reading-notes)", files["demo/SKILL.md"])
         self.assertEqual(load_zip.skill_errors(self.root / "dist/skills/demo.zip", "demo"), [])
+
+    def test_markdown_link_destinations_keep_trailing_punctuation_and_dot_directories(self):
+        self.write(SKILL, "[Guide](../../references/guide.md.) [Skill directory](.) "
+                   "[Root](../../plays/demo.md)\n")
+        self.write(PLAY, "# Procedure\n\n[Package root](..)\n")
+        self.write(f"{PLUGIN}/references/guide.md.", "Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("[Guide](references/guide.md.)", files["demo/SKILL.md"])
+        self.assertIn("[Skill directory](.)", files["demo/SKILL.md"])
+        self.assertIn("[Package root](..)", files["demo/plays/demo.md"])
+        self.assertIn("demo/references/guide.md.", files)
 
     def test_markdown_network_path_destinations_are_external(self):
         self.write(SKILL, "Read [guide][guide] and [another](//owasp.org/another).\n\n"
