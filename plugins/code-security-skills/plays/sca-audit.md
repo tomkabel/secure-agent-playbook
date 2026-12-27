@@ -45,7 +45,7 @@ A manifest that allows a version range and has no committed lockfile is a findin
 | Tool | Sent or fetched |
 |------|-----------------|
 | osv-scanner | Package names and versions to OSV.dev; for manifests, also to deps.dev. Nothing with `--offline` |
-| npm audit | Package names and versions, and on clients with Quick Audit support potentially the full lockfile tree and runtime metadata, to the approved registry. Advisory processing can also fetch package metadata. |
+| npm audit | Package names and versions, and runtime metadata in the default user-agent header (npm, Node, platform and architecture), and the full lockfile tree and additional runtime metadata on clients using Quick Audit, to the approved registry. Advisory processing can also fetch package metadata. |
 | pip-audit | Package names and versions to PyPI (`-s osv`: to OSV) |
 | govulncheck | Module lookups against vuln.go.dev, which show which modules you use; Go may also download modules |
 | trivy | Downloads its database and matches locally; `--offline-scan` stops dependency lookups and `--skip-db-update` reuses a cached database |
@@ -108,11 +108,11 @@ Compare the inventory with **every input file**, including referenced requiremen
 
 **npm audit** (Node.js):
 
-Use `https://registry.npmjs.org/` by default. For a private registry, obtain explicit approval for its exact HTTPS base URL and record it in `private_registry_approved`. Obtain separate approval to send confidential dependency names and versions to the selected registry, including the full dependency tree and runtime metadata if the installed client can fall back to Quick Audit. Apply both gates before starting npm.
+Use `https://registry.npmjs.org/` by default. For a private registry, obtain explicit approval for its exact HTTPS base URL and record it in `private_registry_approved`. Obtain separate approval to send confidential dependency names and versions to the selected registry, including runtime details in the user-agent header and the full dependency tree and additional metadata if the installed client can use Quick Audit. Apply both gates before starting npm.
 
 Run under an operator-controlled network policy that allows outbound registry traffic only to the approved HTTPS origin (scheme, host and port). If the approved private registry has a base path, the policy must also limit requests to that path and its descendants. Verify the policy covers npm and any subprocesses, proxies and every redirect hop. If the policy is missing or unverified, list npm audit under **Not Checked**. A registry flag sets the initial destination. The network policy enforces the boundary.
 
-Use Bash for the setup and the npm audit block below. Leave the OSV report in `osv_report`. Create a separate private destination for npm with `out=$(mktemp)`. Set `project` to the absolute project directory, `npm_bin` to an absolute path in a trusted npm installation (including its built-in npmrc), and `trusted` and `confidential` to the verified `true` or `false` values. Set `npm_node_dir` to the absolute trusted directory containing the matching `node` executable if it is outside `/usr/bin`. The recipe puts that directory first on its clean PATH. If a shrinkwrap exists, confirm which lockfile the build consumes and set `npm_lockfile` to that filename, even when only the shrinkwrap is present. If the build consumes neither file, record npm audit under Not Checked. npm 11 and earlier give shrinkwrap precedence. npm 12 uses package-lock.json. The recipe copies a selected shrinkwrap to the equivalent package-lock.json format in staging. Treat `confidential` as true if any data the selected npm client may transmit is confidential, including data sent only on fallback. If confidentiality is unknown, leave it unset and skip npm. Set `metadata_approved=true` only after obtaining approval for all such data for this check and registry. Set `registry` and `private_registry_approved` for the approved private registry. Set `egress_origin` to the authorized origin without a trailing slash only after verifying the network policy above, including any approved base-path restriction. The script checks the recorded origin. The operator-controlled policy enforces both origin and path on actual requests.
+Use Bash for the setup and the npm audit block below. Leave the OSV report in `osv_report`. Create a separate private destination for npm with `out=$(mktemp)`. Set `project` to the absolute project directory, `npm_bin` to an absolute path in a trusted npm installation (including its built-in npmrc), and `trusted` and `confidential` to the verified `true` or `false` values. Set `npm_node_dir` to the absolute trusted directory containing the matching `node` executable if it is outside `/usr/bin`. The recipe puts that directory first on its clean PATH. If a shrinkwrap exists, confirm which lockfile the build consumes and set `npm_lockfile` to that filename, even when only the shrinkwrap is present. If the build consumes neither file, record npm audit under Not Checked. npm 11 and earlier give shrinkwrap precedence. npm 12 uses package-lock.json. The recipe copies a selected shrinkwrap to the equivalent package-lock.json format in staging. Treat `confidential` as true if any data the selected npm client may transmit is confidential, including data sent only on fallback. If confidentiality is unknown, leave it unset and skip npm. Set `metadata_approved=true` only after obtaining approval for all such data for this check and registry. Set `registry` and `private_registry_approved` for the approved private registry. Set `egress_origin` to the normalized authorized origin (lowercase hostname and no default port or trailing slash) only after verifying the network policy above, including any approved base-path restriction. The script checks the recorded origin. The operator-controlled policy enforces both origin and path on actual requests.
 
 For a private registry that requires bearer authentication, use an owner-approved read-only token scoped to the approved registry. The owner should run the recipe privately and set `npm_token_file` to an absolute path to an owner-only regular file containing just the token. Keep the token and configuration out of agent inputs and reports. Unset that variable for unauthenticated audits. If the approved private registry uses an internal CA, set `npm_ca_file` to an absolute path to an operator-approved PEM bundle. Leave TLS verification enabled.
 
@@ -130,14 +130,19 @@ For a private registry that requires bearer authentication, use an owner-approve
     incomplete 'npm and OSV must use separate report files'
   fi
   : > "$out" || incomplete 'cannot clear report'
+  [[ ${npm_bin:-} = /* && -x $npm_bin ]] || incomplete 'trusted npm required'
+  node_dir=${npm_node_dir:-/usr/bin}
+  [[ $node_dir = /* && $node_dir != *:* && -x $node_dir/node ]] || incomplete 'trusted Node runtime required'
   registry=${registry:-https://registry.npmjs.org/}
-  if [[ ! $registry =~ ^(https://[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]+)?)(/[a-zA-Z0-9._~/-]*)?$ ]]; then
+  if [[ ! $registry =~ ^(https://([a-zA-Z0-9][a-zA-Z0-9.-]*|\[[0-9A-Fa-f:.]+\])(:[0-9]+)?)(/[a-zA-Z0-9._~/-]*)?$ ]]; then
     incomplete 'unsupported registry URL'
   fi
-  [ "${egress_origin:-}" = "${BASH_REMATCH[1]}" ] || incomplete 'egress policy unverified'
   registry_path=${registry#"${BASH_REMATCH[1]}"}
   [[ ! $registry_path =~ (^|/)\.\.?(/|$) && $registry_path != *//* ]] || incomplete 'registry path is not canonical'
-  if [ "$registry" != https://registry.npmjs.org/ ] && [ "$registry" != https://registry.npmjs.org ]; then
+  registry_origin=$(env -i "$node_dir/node" -e 'process.stdout.write(new URL(process.argv[1]).origin)' "$registry" 2>/dev/null) ||
+    incomplete 'invalid HTTPS registry origin'
+  [ "${egress_origin:-}" = "$registry_origin" ] || incomplete 'egress policy unverified'
+  if [[ $registry_origin != https://registry.npmjs.org || ( -n $registry_path && $registry_path != / ) ]]; then
     [ "${private_registry_approved:-}" = "$registry" ] || incomplete 'private registry approval missing'
   fi
   [ "${trusted:-}" = true ] || incomplete 'project trust unverified'
@@ -146,9 +151,6 @@ For a private registry that requires bearer authentication, use an owner-approve
     true) [ "${metadata_approved:-}" = true ] || incomplete 'metadata approval missing' ;;
     *) incomplete 'metadata confidentiality unverified' ;;
   esac
-  [[ ${npm_bin:-} = /* && -x $npm_bin ]] || incomplete 'trusted npm required'
-  node_dir=${npm_node_dir:-/usr/bin}
-  [[ $node_dir = /* && $node_dir != *:* && -x $node_dir/node ]] || incomplete 'trusted Node runtime required'
   [[ ${project:-} = /* ]] || incomplete 'absolute project path required'
   project=$(cd -P -- "$project" && pwd -P) || incomplete 'project inaccessible'
   scratch_root=$(cd -P /tmp && pwd -P) || incomplete 'scratch location inaccessible'
@@ -198,8 +200,8 @@ For a private registry that requires bearer authentication, use an owner-approve
   touch user.npmrc global.npmrc || incomplete 'cannot create clean config files'
   if [ -n "${npm_token_file:-}" ]; then
     set +x
-    case $registry in
-      https://registry.npmjs.org|https://registry.npmjs.org/) incomplete 'token requires an approved private registry' ;;
+    case $registry_origin in
+      https://registry.npmjs.org) incomplete 'token requires an approved private registry' ;;
     esac
     [[ $npm_token_file = /* && -f $npm_token_file && -O $npm_token_file && ! -L $npm_token_file ]] ||
       incomplete 'private registry token file must be owner-controlled'
@@ -209,15 +211,13 @@ For a private registry that requires bearer authentication, use an owner-approve
       incomplete 'private registry token file must be owner-only'
     token=$(cat -- "$npm_token_file") || incomplete 'cannot read private registry token'
     [[ $token =~ ^[A-Za-z0-9._~+/-]+=*$ ]] || incomplete 'unsupported private registry token format'
-    auth_host=$(env -i "$node_dir/node" -e 'process.stdout.write(new URL(process.argv[1]).host)' "$registry") ||
-      incomplete 'cannot normalize private registry host'
-    printf '//%s%s/:_authToken=%s\n' "$auth_host" "${registry_path%/}" "$token" > user.npmrc ||
+    printf '//%s%s/:_authToken=%s\n' "${registry_origin#https://}" "${registry_path%/}" "$token" > user.npmrc ||
       incomplete 'cannot stage private registry token'
     unset token
   fi
   if [ -n "${npm_ca_file:-}" ]; then
-    case $registry in
-      https://registry.npmjs.org|https://registry.npmjs.org/) incomplete 'custom CA requires an approved private registry' ;;
+    case $registry_origin in
+      https://registry.npmjs.org) incomplete 'custom CA requires an approved private registry' ;;
     esac
     [[ $npm_ca_file = /* && -f $npm_ca_file && ! -L $npm_ca_file ]] ||
       incomplete 'approved CA bundle must be an absolute regular file'
@@ -235,7 +235,7 @@ For a private registry that requires bearer authentication, use an owner-approve
     cp -- audit.stderr "$diagnostics" || incomplete 'cannot save private diagnostics'
     printf 'Private npm diagnostics: %q\n' "$diagnostics" >&2
   fi
-  if ! jq -es --argjson status "$status" 'length == 1 and (.[0] |
+  if jq -es --argjson status "$status" 'length == 1 and (.[0] |
       .auditReportVersion == 2 and (has("error") | not) and
       (.vulnerabilities | type == "object" and all(.[];
         (.name | type == "string" and length > 0) and
@@ -245,6 +245,18 @@ For a private registry that requires bearer authentication, use an owner-approve
         (.fixAvailable | type == "boolean" or type == "object"))) and
       (.vulnerabilities | length) == .metadata.vulnerabilities.total and
       $status == (if .metadata.vulnerabilities.total == 0 then 0 else 1 end))' audit.json >/dev/null 2>&1; then
+    report_format=modern
+  elif jq -es --argjson status "$status" 'length == 1 and (.[0] |
+      .auditReportVersion == null and (has("error") | not) and
+      (.advisories | type == "object" and all(.[];
+        (.module_name | type == "string" and length > 0) and
+        (.url | type == "string") and (.vulnerable_versions | type == "string") and
+        (.patched_versions | type == "string") and (.findings | type == "array" and
+          all(.[]; (.version | type == "string") and (.paths | type == "array" and all(.[]; type == "string")))))) and
+      (.metadata.vulnerabilities | type == "object" and length > 0 and all(.[]; type == "number" and . >= 0)) and
+      ($status == (if (.advisories | length) == 0 then 0 else 1 end)))' audit.json >/dev/null 2>&1; then
+    report_format=legacy
+  else
     error_code=$(jq -r '.error.code // empty | strings' audit.json 2>/dev/null) || error_code=
     case $error_code in
       E401|E403|ENEEDAUTH) reason='registry denied audit access' ;;
@@ -257,15 +269,21 @@ For a private registry that requires bearer authentication, use an owner-approve
     incomplete "$reason (exit $status)"
   fi
   cp -- audit.json "$out" || incomplete 'cannot save report'
-  jq -r '.vulnerabilities[] | [.name, (.nodes|join(",")), ([.via[]|objects|.url + " " + .range]|join("; ")), (.fixAvailable|tostring)] | @tsv' "$out"
+  if [ "$report_format" = modern ]; then
+    jq -r '.vulnerabilities[] | [.name, (.nodes|join(",")), ([.via[]|objects|.url + " " + .range]|join("; ")), (.fixAvailable|tostring)] | @tsv' "$out"
+  else
+    jq -r '.advisories[] | . as $advisory | .findings[] |
+      [$advisory.module_name, .version, (.paths|join(",")),
+       $advisory.url, $advisory.vulnerable_versions, $advisory.patched_versions] | @tsv' "$out"
+  fi
 )
 ```
 
-Staging excludes the original project, user and global npmrc files and the inherited environment. Only the optional approved token and CA settings are written to the isolated user configuration. The registry must support the client’s audit and metadata endpoints. The recipe removes its staging directory on exit. When npm emits stderr, the recipe saves it to a private file beside the report and prints its location. Review that file privately for skipped packages or incomplete coverage, record only a sanitized reason, and remove it when finished. Record each `not_checked` entry under **Not Checked** and reconcile the selected lockfile with the audit. If validation succeeds, an empty vulnerabilities object in the saved report means npm found no vulnerabilities for the dependency versions it checked. A nonempty object retains findings even when npm exits 1. A missing or invalid report, a transport error or an unsupported layout leaves coverage incomplete.
+Staging excludes the original project, user and global npmrc files and the inherited environment. Only the optional approved token and CA settings are written to the isolated user configuration. The registry must support the client’s audit and metadata endpoints. The recipe removes its staging directory on exit. When npm emits stderr, the recipe saves it to a private file beside the report and prints its location. Review that file privately for skipped packages or incomplete coverage, record only a sanitized reason, and remove it when finished. Record each `not_checked` entry under **Not Checked** and reconcile the selected lockfile with the audit. If validation succeeds, an empty modern vulnerabilities object or legacy advisories object in the saved report means npm found no vulnerabilities for the dependency versions it checked. A nonempty object retains findings even when npm exits 1. A missing or invalid report, a transport error or an unsupported layout leaves coverage incomplete.
 
 If a local dependency or workspace prevents staging, keep npm audit under **Not Checked** for that lockfile. Audit the registry packages separately using the exact names and resolved versions from the build’s effective lockfile. Use cached npm advisories or the per-package OSV lookup below after the applicable disclosure approval. Record that evidence per package, and list local, unmapped or unversioned entries as **Not Checked** until independent evidence establishes their coverage.
 
-The advisory ID is the end of `.via[].url`. `.fixAvailable` describes npm's proposed upgrade. Its object form names a direct dependency and version. Use the affected range in `.via[].range` or osv-scanner to identify the fixed release. Read the installed version from `.packages["<node>"].version` in the selected lockfile, or follow the dependency path in `.dependencies` in a version 1 lockfile.
+For npm 6 reports, read each advisory’s URL and affected and patched versions from `.advisories`. Reconcile scoped names, Git dependencies and omitted inputs separately because old npm clients can scrub them. For modern reports, the advisory ID is the end of `.via[].url`. `.fixAvailable` describes npm's proposed upgrade. Its object form names a direct dependency and version. Use the affected range in `.via[].range` or osv-scanner to identify the fixed release. Read the installed version from `.packages["<node>"].version` in the selected lockfile, or follow the dependency path in `.dependencies` in a version 1 lockfile.
 
 **pip-audit** (Python, fully pinned file; these flags stop pip from resolving or building anything):
 
