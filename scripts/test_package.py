@@ -275,6 +275,13 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
 
+    def test_table_without_outer_pipes_preserves_dataset_between_literal_backticks(self):
+        self.write(PLAY, "# Procedure\n\nResource | Evidence | Notes\n"
+                   "--- | --- | ---\nLiteral ` | no link | example\n"
+                   "Dataset | ../data/asvs/V1.1.md | literal `\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/data/asvs/V1.1.md", self.read_zip("skills/demo.zip"))
+
     def test_external_table_cell_does_not_hide_a_following_local_reference(self):
         self.write(PLAY, "# Procedure\n\n| Resource | Dataset |\n|---|---|\n"
                    "|[Online guide](https://example.invalid/guide)|../data/asvs/V1.1.md|\n")
@@ -287,8 +294,8 @@ class PackageTest(unittest.TestCase):
 
     def test_link_label_with_a_fragment_does_not_add_a_second_path(self):
         self.write(PLAY, "# Procedure\n\n"
-                   "[See `./other.md#section`](./other.md#section)\n")
-        self.write(f"{PLUGIN}/plays/other.md", "# Section\n")
+                   "[See `./data/other.md#section`](./data/other.md#section)\n")
+        self.write(f"{PLUGIN}/plays/data/other.md", "# Section\n")
         self.assertEqual(self.run_package(), (0, ""))
 
     def test_heading_nested_in_ordered_list_preserves_data_reference(self):

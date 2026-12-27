@@ -17,8 +17,8 @@ from urllib.parse import unquote
 ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}/"
 BLOCK_LINE = re.compile(r"^[ \t]{0,3}(?:#{1,6}(?:[ \t]|$)|(?:=+|-+|\*(?:[ \t]*\*){2,}|_(?:[ \t]*_){2,}|-(?:[ \t]*-){2,})[ \t]*$)")
 LIST_ITEM = re.compile(r"^(?:[ \t]*>[ \t]*)*[ \t]*(?:[-+*]|([0-9]{1,9})[.)])[ \t]+")
-TABLE_ROW = re.compile(r"^[ \t]*\|.*\|[ \t]*$")
-TABLE_DELIMITER = re.compile(r"^[ \t]*\|[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|[ \t]*$")
+TABLE_PIPE = re.compile(r"(?<!\\)(?:\\\\)*\|")
+TABLE_DELIMITER = re.compile(r"^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$")
 PLAIN_LIST_ITEM = re.compile(r"^[ \t]*(?:[-+*]|[0-9]{1,9}[.)])[ \t]+")
 QUOTE_START = re.compile(r"^[ \t]{0,3}>[ \t]?(?:[ \t]{0,3}>[ \t]?)*")
 FENCE = re.compile(r"^\s*(`{3,}(?!`)|~{3,}(?!~))(.*)$")
@@ -123,7 +123,7 @@ def find_refs(text, *, doc=None, plugin=None):
         item = LIST_ITEM.match(line)
         content = line[quote.end():] if quote else line
         structural_content = content.lstrip() if in_list else content
-        table_row = not fenced and TABLE_ROW.match(content)
+        table_row = not fenced and TABLE_PIPE.search(content)
         if not table_row or depth != quote_depth:
             in_table = False
         if table_row and not in_table and index + 1 < len(lines):
@@ -131,7 +131,8 @@ def find_refs(text, *, doc=None, plugin=None):
             next_quote = QUOTE_START.match(following)
             next_depth = next_quote[0].count(">") if next_quote else 0
             next_content = following[next_quote.end():] if next_quote else following
-            in_table = not next_fenced and next_depth == depth and TABLE_DELIMITER.fullmatch(next_content)
+            in_table = (not next_fenced and next_depth == depth and TABLE_PIPE.search(next_content)
+                        and TABLE_DELIMITER.fullmatch(next_content))
         standalone = (fenced or BLOCK_LINE.match(structural_content) or in_table
                       or (quote and not content.strip()))
         if not quote and paragraph_open and line.strip() and not standalone and not item:
@@ -141,6 +142,8 @@ def find_refs(text, *, doc=None, plugin=None):
             paragraph_open, in_list, quote_depth = False, False, depth
         if standalone:
             boundaries.update((cursor, cursor + len(line) + 1))
+            if in_table:
+                boundaries.update(cursor + pipe.end() for pipe in TABLE_PIPE.finditer(line))
             paragraph_open, in_list = False, False
         elif not line.strip():
             paragraph_open = False
@@ -197,7 +200,8 @@ def find_refs(text, *, doc=None, plugin=None):
     for span in spans:
         code = "".join(raw[span.start(2) : span.end(2)])
         standalone = STANDALONE_RELATIVE_PATH.fullmatch(code)
-        matches = ((standalone.start(1), standalone[1]),) if standalone else (
+        matches = ((standalone.start(1), standalone[1].split(".md#", 1)[0] + ".md"
+                    if ".md#" in standalone[1] else standalone[1]),) if standalone else (
             (match.start(), match[0]) for match in SPAN_PATH.finditer(code))
         for column, target in matches:
             position = span.start(2) + column
