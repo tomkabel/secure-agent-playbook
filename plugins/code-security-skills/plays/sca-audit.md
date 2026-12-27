@@ -66,15 +66,15 @@ Offline with no cached database for an ecosystem, osv-scanner 2.8.0 prints an er
 
 **Untrusted repository:** scan those inputs, manifests with `--no-resolve`, with osv-scanner only, from outside the repository. Skip npm audit even in staging. Ecosystem tools run in the project can read its configuration, build or download packages. Add `--config="$empty" --no-resolve` to the OSV command below, with `empty` pointing to a fresh empty file outside the repository.
 
-**Commands.** Use osv-scanner first; add an ecosystem tool where it adds evidence. Set `out=$(mktemp)` and keep reports out of the repository.
+**Commands.** Use osv-scanner first; add an ecosystem tool where it adds evidence. Set `osv_report=$(mktemp)` and keep reports out of the repository.
 
 **osv-scanner** (multi-ecosystem; repeat `--lockfile` for several files):
 
 ```bash
 (
-  : > "$out" || exit 1
+  : > "$osv_report" || exit 1
   status=0
-  osv-scanner scan source --lockfile="<lockfile>" --all-packages --format=json --output-file="$out" || status=$?
+  osv-scanner scan source --lockfile="<lockfile>" --all-packages --format=json --output-file="$osv_report" || status=$?
   case "$status" in
     0|1) ;;
     *) printf 'OSV scan incomplete (exit %s); reconcile inputs under Not Checked.\n' "$status" >&2; exit 1 ;;
@@ -82,7 +82,7 @@ Offline with no cached database for an ecosystem, osv-scanner 2.8.0 prints an er
   if ! jq -es 'length == 1 and (.[0].results | type == "array" and length > 0 and
       all(.[]; (.source.path | type == "string") and (.packages | type == "array" and
         all(.[]; (.package.name | type == "string" and length > 0)))) and
-      any(.[]; .packages | length > 0))' "$out" >/dev/null; then
+      any(.[]; .packages | length > 0))' "$osv_report" >/dev/null; then
     printf 'OSV scan incomplete (missing or invalid package inventory).\n' >&2
     exit 1
   fi
@@ -91,14 +91,14 @@ Offline with no cached database for an ecosystem, osv-scanner 2.8.0 prints an er
   jq -r '.results[] | .source.path as $source | .packages[] | .package
     | [$source, .ecosystem, .name, (.version // ""),
        (if (.version // "") == "" then "Not Checked (no version)" else "version reported" end)]
-    | @tsv' "$out" || exit 1
+    | @tsv' "$osv_report" || exit 1
 
   printf 'Advisory groups\n'
   jq -r '.results[].packages[] | .package as $p | . as $e | .groups[]? as $g
     | [$p.name, $p.version, ($g.ids|join(",")), ($g.aliases|join(",")), ($g.max_severity | if . == "" then "unrated" else . end),
        ([$e.vulnerabilities[] | select(.id as $i | $g.ids | index($i)) | .affected[]
          | select(.package.name==$p.name) | .ranges[]? | select(.type!="GIT") | .events[].fixed // empty] | unique | join(","))]
-    | @tsv' "$out"
+    | @tsv' "$osv_report"
 )
 ```
 
@@ -112,7 +112,7 @@ Use `https://registry.npmjs.org/` by default. For a private registry, obtain exp
 
 Run under an operator-controlled network policy that allows outbound registry traffic only to the approved HTTPS origin (scheme, host and port). If the approved private registry has a base path, the policy must also limit requests to that path and its descendants. Verify the policy covers npm and any subprocesses, proxies and every redirect hop. If the policy is missing or unverified, list npm audit under **Not Checked**. A registry flag sets the initial destination. The network policy enforces the boundary.
 
-Use Bash for the setup and the npm audit block below. Save the OSV report path before running npm audit. Set `out=$(mktemp)` again to create a separate private report file for npm. Set `project` to the absolute project directory, `npm_bin` to an absolute path in a trusted npm installation (including its built-in npmrc), and `trusted` and `confidential` to the verified `true` or `false` values. Set `npm_node_dir` to the absolute trusted directory containing the matching `node` executable if it is outside `/usr/bin`. The recipe puts that directory first on its clean PATH. If a shrinkwrap exists, confirm which lockfile the build consumes and set `npm_lockfile` to that filename, even when only the shrinkwrap is present. If the build consumes neither file, record npm audit under Not Checked. npm 11 and earlier give shrinkwrap precedence. npm 12 uses package-lock.json. The recipe copies a selected shrinkwrap to the equivalent package-lock.json format in staging. Treat `confidential` as true if any data the selected npm client may transmit is confidential, including data sent only on fallback. If confidentiality is unknown, leave it unset and skip npm. Set `metadata_approved=true` only after obtaining approval for all such data for this check and registry. Set `registry` and `private_registry_approved` for the approved private registry. Set `egress_origin` to the authorized origin without a trailing slash only after verifying the network policy above, including any approved base-path restriction. The script checks the recorded origin. The operator-controlled policy enforces both origin and path on actual requests.
+Use Bash for the setup and the npm audit block below. Leave the OSV report in `osv_report`. Create a separate private destination for npm with `out=$(mktemp)`. Set `project` to the absolute project directory, `npm_bin` to an absolute path in a trusted npm installation (including its built-in npmrc), and `trusted` and `confidential` to the verified `true` or `false` values. Set `npm_node_dir` to the absolute trusted directory containing the matching `node` executable if it is outside `/usr/bin`. The recipe puts that directory first on its clean PATH. If a shrinkwrap exists, confirm which lockfile the build consumes and set `npm_lockfile` to that filename, even when only the shrinkwrap is present. If the build consumes neither file, record npm audit under Not Checked. npm 11 and earlier give shrinkwrap precedence. npm 12 uses package-lock.json. The recipe copies a selected shrinkwrap to the equivalent package-lock.json format in staging. Treat `confidential` as true if any data the selected npm client may transmit is confidential, including data sent only on fallback. If confidentiality is unknown, leave it unset and skip npm. Set `metadata_approved=true` only after obtaining approval for all such data for this check and registry. Set `registry` and `private_registry_approved` for the approved private registry. Set `egress_origin` to the authorized origin without a trailing slash only after verifying the network policy above, including any approved base-path restriction. The script checks the recorded origin. The operator-controlled policy enforces both origin and path on actual requests.
 
 For a private registry that requires bearer authentication, use an owner-approved read-only token scoped to the approved registry. The owner should run the recipe privately and set `npm_token_file` to an absolute path to an owner-only regular file containing just the token. Keep the token and configuration out of agent inputs and reports. Unset that variable for unauthenticated audits. If the approved private registry uses an internal CA, set `npm_ca_file` to an absolute path to an operator-approved PEM bundle. Leave TLS verification enabled.
 
@@ -126,6 +126,9 @@ For a private registry that requires bearer authentication, use an owner-approve
   }
   umask 077
   [[ ${out:-} = /* && -f $out && ! -L $out ]] || incomplete 'private temporary report file required'
+  if [ -n "${osv_report:-}" ] && [[ $out -ef $osv_report ]]; then
+    incomplete 'npm and OSV must use separate report files'
+  fi
   : > "$out" || incomplete 'cannot clear report'
   registry=${registry:-https://registry.npmjs.org/}
   if [[ ! $registry =~ ^(https://[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]+)?)(/[a-zA-Z0-9._~/-]*)?$ ]]; then
@@ -206,8 +209,9 @@ For a private registry that requires bearer authentication, use an owner-approve
       incomplete 'private registry token file must be owner-only'
     token=$(cat -- "$npm_token_file") || incomplete 'cannot read private registry token'
     [[ $token =~ ^[A-Za-z0-9._~+/-]+=*$ ]] || incomplete 'unsupported private registry token format'
-    scope=${registry#https:}
-    printf '%s/:_authToken=%s\n' "${scope%/}" "$token" > user.npmrc ||
+    auth_host=$(env -i "$node_dir/node" -e 'process.stdout.write(new URL(process.argv[1]).host)' "$registry") ||
+      incomplete 'cannot normalize private registry host'
+    printf '//%s%s/:_authToken=%s\n' "$auth_host" "${registry_path%/}" "$token" > user.npmrc ||
       incomplete 'cannot stage private registry token'
     unset token
   fi
