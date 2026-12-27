@@ -86,6 +86,14 @@ class TranscriptTest(unittest.TestCase):
         self.assertTrue(stream.should_stop(True, PLUGINS))
         self.assertTrue(stream.should_stop(False, PLUGINS))
 
+    def test_stop_checks_reuse_the_loaded_skill_catalog(self):
+        call = assistant("a", use("skill", "Skill", skill="code-security-skills:sca-audit"))
+        stream = read([call])
+        with mock.patch.object(run, "qualified_skill_names", wraps=run.qualified_skill_names) as catalog:
+            for _ in range(3):
+                self.assertFalse(stream.should_stop(True, PLUGINS))
+        catalog.assert_called_once_with(PLUGINS)
+
     def test_waits_for_later_skill_record_on_the_last_scored_turn(self):
         stream = read([assistant("a"), assistant("b"), assistant("c", {"type": "text", "text": "checking"})])
         self.assertFalse(stream.should_stop(False, PLUGINS))
@@ -826,6 +834,22 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(report["detection"]["missing"], 1)
         self.assertEqual(report["detection"]["cost_usd"], 0)
+
+    def test_result_read_before_deadline_scores_even_when_parsing_finishes_late(self):
+        settings = run.settings
+        feed = run.Transcript.feed
+
+        def slow_feed(stream, line):
+            time.sleep(.5)
+            return feed(stream, line)
+
+        with (mock.patch.object(run, "settings", side_effect=lambda kind, args:
+                                {**settings(kind, args), "timeout": .35}),
+              mock.patch.object(run.Transcript, "feed", slow_feed)):
+            code, report, _, _ = self.run_fake([final(answer(), cost=.35)], "detection", "--limit", "1")
+        self.assertEqual(code, 0)
+        self.assertEqual(report["detection"]["trials"], 1)
+        self.assertEqual(report["detection"]["cost_usd"], .35)
 
     def test_late_terminal_result_is_only_billed_when_the_timer_did_not_run(self):
         settings = run.settings

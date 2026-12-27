@@ -148,7 +148,8 @@ def merge_usage(previous, incoming):
 class Transcript:
     """Incremental reader of `claude -p --output-format stream-json --verbose`."""
 
-    def __init__(self):
+    def __init__(self, skill_catalog=None):
+        self._skill_catalog = skill_catalog
         self.usage = {}  # message id -> usage, in turn order
         self.completed_turns = set()
         self.malformed_turns = set()
@@ -328,6 +329,11 @@ class Transcript:
         return [{"skill": str(t["input"].get("skill", "")), "turn": t["turn"]}
                 for t in self.tools if t["name"] == "Skill"]
 
+    def skill_catalog(self, plugins):
+        if self._skill_catalog is None:
+            self._skill_catalog = (frozenset(skill_names(plugins)), frozenset(qualified_skill_names(plugins)))
+        return self._skill_catalog
+
     def trigger_skill(self, plugins):
         # A typed Skill record can establish its own identity among unrelated
         # malformed blocks. An unreadable Skill record can hide an earlier call.
@@ -340,13 +346,13 @@ class Transcript:
             if self.unknown_turn is not None and call["turn"] >= self.unknown_turn:
                 break
             calls.append(call)
-        return scored_trigger_skill(calls, skill_names(plugins), qualified_skill_names(plugins)) if calls else None
+        return scored_trigger_skill(calls, *self.skill_catalog(plugins)) if calls else None
 
     def opened(self, plugins, after_skill=None):
         """Return successful plugin reads, optionally after the scored skill call."""
         found = []
         after_turn = 0
-        qualified = qualified_skill_names(plugins) if after_skill is not None else ()
+        qualified = self.skill_catalog(plugins)[1] if after_skill is not None else ()
         for tool in self.tools:
             if after_skill is not None:
                 call = {"skill": tool["input"].get("skill", ""), "turn": tool["turn"]}
@@ -522,7 +528,7 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
             "--tools", TOOLS, "--allowedTools", TOOLS, "--model", args.model,
             "--max-turns", str(cfg["max_turns"]), "--max-budget-usd", str(cfg["trial_budget"]),
             "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
-        stream, stopped = Transcript(), False
+        stream, stopped = Transcript(cfg.get("skill_catalog")), False
         error_path = transcript_path.with_suffix(".err")
         with (open(transcript_path, "w", encoding="utf-8") as log,
               open(error_path, "w", encoding="utf-8") as err, contextlib.ExitStack() as resources):
@@ -575,13 +581,13 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                         termination_reason = reason
                         kill()
 
-            def consume(raw, newline, provisional_at=None):
+            def consume(raw, newline, received_at):
                 nonlocal result_received
                 line = raw.decode("utf-8", errors="replace")
                 log.write(line + newline)
                 stream.feed(line)
                 if stream.result is not None and result_received is None:
-                    result_received = provisional_at if provisional_at is not None else time.monotonic()
+                    result_received = received_at
                     if time.monotonic() >= timeout_at:
                         terminate("timeout")
 
@@ -632,6 +638,7 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                                 break
                             continue
                         chunk = process.stdout.read1(65536)
+                        chunk_at = time.monotonic()
                         if not chunk:
                             stream_closed = True
                             break
@@ -639,7 +646,7 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                         pending.extend(lines[0])
                         if len(lines) > 1:
                             for raw in [pending, *lines[1:-1]]:
-                                consume(raw, "\n", pending_result_at)
+                                consume(raw, "\n", chunk_at)
                                 pending_result_at = None
                                 request_trigger_stop()
                             pending = bytearray(lines[-1])
@@ -653,12 +660,12 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                                 pass
                         if record.get("type") == "result":
                             if pending_result_at is None:
-                                pending_result_at = time.monotonic()
+                                pending_result_at = chunk_at
                         else:
                             pending_result_at = None
                     if pending:
                         if stream_closed:
-                            consume(pending, "", pending_result_at)
+                            consume(pending, "", pending_result_at if pending_result_at is not None else chunk_at)
                         else:
                             stream.truncated_record = True
                             log.write(pending.decode("utf-8", errors="replace"))
@@ -783,6 +790,7 @@ def run_kind(kind, args, plugins, auth, out, budget):
               "data": f"v{ACCOUNTING_VERSION}:{tree_hash(PROMPTS.parent if kind == 'trigger' else DETECTION)}"}
     if kind == "trigger":
         config["qualified_skills"] = qualified_skill_names(plugins)
+        cfg["skill_catalog"] = (frozenset(config["skills"]), frozenset(config["qualified_skills"]))
     config_path = out / f"{kind}.config.json"
     if config_path.exists():
         old = json.loads(config_path.read_text(encoding="utf-8"))
