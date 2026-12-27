@@ -156,6 +156,11 @@ class RuleTest(unittest.TestCase):
         urls, _, _ = links.cited(self.root)
         self.assertEqual(urls["https://owasp.org/flow-metadata"], f"{PLAY}:2")
 
+    def test_advisory_scans_each_flow_item_without_markdown_state_from_neighbors(self):
+        self.write(PLAY, "---\nlinks: ['a tick `',\n  'https://owasp.org/between',\n  '` another']\n---\n")
+        urls, _, _ = links.cited(self.root)
+        self.assertEqual(urls["https://owasp.org/between"], f"{PLAY}:3")
+
     def test_advisory_collects_urls_in_yaml_sequences_and_multiline_values(self):
         self.write(PLAY, '---\nlinks: [https://owasp.org/first,https://owasp.org/second]\n'
                    'mapping: {primary: https://owasp.org/mapping}\nsources:\n- https://owasp.org/list\nsource: >\n  https://owasp.org/folded\n'

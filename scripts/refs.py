@@ -836,24 +836,24 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
         return refs
     by_position = {(ref.line, ref.start): ref for ref in refs}
     for _, first_line, values in metadata_values(text.split("\n")):
-        value, decoded, positions = metadata_markdown(values)
-        value_lines = value.split("\n")
-        offsets = [0, *(match.end() for match in re.finditer("\n", value))]
-        decoded_offsets = [0, *(match.end() for match in re.finditer("\n", decoded))]
-        for ref in find_refs(decoded, doc=doc, plugin=plugin, archive_has_path=archive_has_path, inside_metadata=True):
-            start = decoded_offsets[ref.line - 1] + ref.start
-            end = start + len(ref.source_target or ref.raw_target or ref.target)
-            quote = None
-            if positions:
-                start, end, quote = positions[start][0], positions[end - 1][1], positions[start][2]
-            index = bisect_right(offsets, start) - 1
-            last = bisect_right(offsets, end) - 1
-            column = start - offsets[index] + len(values[index]) - len(value_lines[index])
-            end_column = end - offsets[last] + len(values[last]) - len(value_lines[last])
-            original = (values[index][column:end_column] if index == last else
-                        "\n".join([values[index][column:], *values[index + 1:last], values[last][:end_column]]))
-            by_position[first_line + index, column] = ref._replace(
-                line=first_line + index, start=column, source_target=original, yaml_quote=quote)
+        for value, decoded, positions in metadata_documents(values):
+            value_lines = value.split("\n")
+            offsets = [0, *(match.end() for match in re.finditer("\n", value))]
+            decoded_offsets = [0, *(match.end() for match in re.finditer("\n", decoded))]
+            for ref in find_refs(decoded, doc=doc, plugin=plugin, archive_has_path=archive_has_path, inside_metadata=True):
+                start = decoded_offsets[ref.line - 1] + ref.start
+                end = start + len(ref.source_target or ref.raw_target or ref.target)
+                quote = None
+                if positions:
+                    start, end, quote = positions[start][0], positions[end - 1][1], positions[start][2]
+                index = bisect_right(offsets, start) - 1
+                last = bisect_right(offsets, end) - 1
+                column = start - offsets[index] + len(values[index]) - len(value_lines[index])
+                end_column = end - offsets[last] + len(values[last]) - len(value_lines[last])
+                original = (values[index][column:end_column] if index == last else
+                            "\n".join([values[index][column:], *values[index + 1:last], values[last][:end_column]]))
+                by_position[first_line + index, column] = ref._replace(
+                    line=first_line + index, start=column, source_target=original, yaml_quote=quote)
     return [by_position[position] for position in sorted(by_position)]
 
 
@@ -1108,7 +1108,7 @@ def yaml_block_values(body, first_line):
         index = last + 1
 
 
-def metadata_markdown(values):
+def metadata_documents(values):
     first = values[0].lstrip()
     block_scalar = bool(re.fullmatch(r"[|>][+\-0-9]*(?:[ \t]+#.*)?", first))
     body = textwrap.dedent("\n".join(values[1:]))
@@ -1116,13 +1116,41 @@ def metadata_markdown(values):
         value = "\n" + body
         if first.startswith(">"):
             decoded, positions = fold_metadata(value)
-            return value, decoded, positions
-        return value, value, []
+            yield value, decoded, positions
+        else:
+            yield value, value, []
+        return
     value = first + "\n" + body
     value = YAML_FLOW.sub(lambda token: " " * len(token[0]) if token[0].lstrip().startswith("#")
                          else token[0], value)
-    decoded, positions = decode_metadata(value)
-    return value, decoded, positions
+    if not value.startswith(("[", "{")):
+        decoded, positions = decode_metadata(value)
+        yield value, decoded, positions
+        return
+    for start, end in flow_scalar_spans(value):
+        decoded, positions = decode_metadata(value[start:end])
+        if positions:
+            positions = [(start + first, start + last, quote) for first, last, quote in positions]
+        else:
+            positions = [(index, index + 1, None) for index in range(start, end)]
+        yield value, decoded, positions
+
+
+YAML_FLOW_SEPARATORS = re.compile(YAML_QUOTED.pattern + r"""|[][{},]|:(?=[\s\[\]{},'"]|$)""")
+
+
+def flow_scalar_spans(value):
+    start = 0
+    for token in YAML_FLOW_SEPARATORS.finditer(value):
+        if token[0].startswith(('"', "'")):
+            continue
+        if token[0] != ":":
+            scalar = value[start:token.start()]
+            stripped = scalar.strip()
+            if stripped:
+                first = start + len(scalar) - len(scalar.lstrip())
+                yield first, first + len(stripped)
+        start = token.end()
 
 
 def fold_metadata(value):
@@ -1157,14 +1185,8 @@ YAML_SINGLE_ESCAPE = re.compile("''|" + YAML_QUOTED_BREAK)
 
 
 def decode_metadata(value):
-    if value.startswith(('"', "'")):
-        match = YAML_QUOTED.match(value)
-        scalars = [match] if match else []
-    elif value.startswith(("[", "{")):
-        scalars = [token for token in YAML_FLOW.finditer(value) if token[0].startswith(('"', "'"))]
-    else:
-        scalars = []
-    if not scalars:
+    scalar = YAML_QUOTED.match(value)
+    if scalar is None:
         return value, []
     parts, positions = [], []
     cursor = 0
@@ -1173,35 +1195,29 @@ def decode_metadata(value):
         parts.append(value[start:end])
         positions.extend((index, index + 1, quote) for index in range(start, end))
 
-    for scalar in scalars:
-        start, end = scalar.span()
-        quote = value[start]
-        copy(cursor, start)
-        parts.append(" ")
-        positions.append((start, start + 1, None))
-        cursor = start + 1
-        escapes = YAML_DOUBLE_ESCAPE if quote == '"' else YAML_SINGLE_ESCAPE
-        for escape in escapes.finditer(value, cursor, end - 1):
-            copy(cursor, escape.start(), quote)
-            code = escape[0][1:]
-            if not escape[0].startswith(("\\", "'")):
-                decoded = "\n" * (escape[0].count("\n") - 1) or " "
-            elif quote == "'":
-                decoded = "'"
-            elif code.startswith("\n"):
-                decoded = ""
-            elif len(code) > 1:
-                number = int(code[1:], 16)
-                decoded = chr(number) if number <= 0x10FFFF else escape[0]
-            else:
-                decoded = YAML_ESCAPES.get(code, escape[0])
-            parts.append(decoded)
-            positions.extend((escape.start(), escape.end(), quote) for _ in decoded)
-            cursor = escape.end()
-        copy(cursor, end - 1, quote)
-        parts.append(" ")
-        positions.append((end - 1, end, None))
-        cursor = end
+    start, end = scalar.span()
+    quote = value[start]
+    cursor = start + 1
+    escapes = YAML_DOUBLE_ESCAPE if quote == '"' else YAML_SINGLE_ESCAPE
+    for escape in escapes.finditer(value, cursor, end - 1):
+        copy(cursor, escape.start(), quote)
+        code = escape[0][1:]
+        if not escape[0].startswith(("\\", "'")):
+            decoded = "\n" * (escape[0].count("\n") - 1) or " "
+        elif quote == "'":
+            decoded = "'"
+        elif code.startswith("\n"):
+            decoded = ""
+        elif len(code) > 1:
+            number = int(code[1:], 16)
+            decoded = chr(number) if number <= 0x10FFFF else escape[0]
+        else:
+            decoded = YAML_ESCAPES.get(code, escape[0])
+        parts.append(decoded)
+        positions.extend((escape.start(), escape.end(), quote) for _ in decoded)
+        cursor = escape.end()
+    copy(cursor, end - 1, quote)
+    cursor = end
     copy(cursor, len(value))
     decoded = "".join(parts)
     if "\r\n" in decoded:

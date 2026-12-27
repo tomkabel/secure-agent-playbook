@@ -784,6 +784,14 @@ class PackageTest(unittest.TestCase):
                     self.assertIn("demo/references/metadata-guide.md", files)
                     self.assertIn(r'href=\"references/metadata-guide.md#guide\"', files["demo/SKILL.md"])
 
+    def test_quoted_metadata_preserves_a_three_space_markdown_indent(self):
+        self.write(SKILL, '---\nname: demo\ndescription: "   [Guide](../../references/quoted.md)"\n---\n')
+        self.write(f"{PLUGIN}/references/quoted.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/references/quoted.md", files)
+        self.assertIn('description: "   [Guide](references/quoted.md)"', files["demo/SKILL.md"])
+
     def test_metadata_folding_rewrites_a_dependency_with_spaces(self):
         self.write(f"{PLUGIN}/references/reading notes.md", "# Guide\n")
         headers = (

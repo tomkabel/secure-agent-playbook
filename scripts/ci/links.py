@@ -77,15 +77,12 @@ def document_urls(text):
     for offset, target in url_positions(text):
         targets.setdefault(bisect_right(offsets, offset), []).append(target)
     for _, start, values in refs.metadata_values(text.split("\n")):
-        value, decoded, positions = refs.metadata_markdown(values)
-        if value.startswith(("[", "{")):
-            decoded = "".join(" " if char in "[]{}," and (not positions or positions[index][2] is None)
-                              else char for index, char in enumerate(decoded))
-        raw_lines = [0, *(match.end() for match in re.finditer("\n", value))]
-        for offset, target in url_positions(decoded):
-            raw = positions[offset][0] if positions else offset
-            number = start + bisect_right(raw_lines, raw) - 1
-            targets.setdefault(number, []).append(target)
+        for value, decoded, positions in refs.metadata_documents(values):
+            raw_lines = [0, *(match.end() for match in re.finditer("\n", value))]
+            for offset, target in url_positions(decoded):
+                raw = positions[offset][0] if positions else offset
+                number = start + bisect_right(raw_lines, raw) - 1
+                targets.setdefault(number, []).append(target)
     return targets
 
 
