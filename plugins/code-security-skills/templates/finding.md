@@ -12,7 +12,7 @@ Use this structure for all security findings produced by skills.
 - **OWASP Ref**: Top 10 A01:2021, ASVS v5.0.0-8.2.1, MASVS-STORAGE-1, MASWE-0001, MASTG-TEST-0200, LLM01, etc.
 - **Location**: file_path:line_number, component name, or owner-provided opaque reference for a sensitive location
 - **Impact**: What an attacker can achieve (1-2 sentences)
-- **Evidence**: Code snippet, command output, or proof-of-concept. For sensitive evidence, use the owner’s redacted disposition and a safe location or owner-provided opaque reference
+- **Evidence**: Code snippet, command output, or proof-of-concept. For sensitive evidence, use redacted scanner or configuration evidence with its verification status and a safe location or opaque reference. Include the owner’s redacted disposition when private inspection is needed and available
 - **Remediation**: Specific fix with code example
 - **Checked against**: Controls you searched for and did not find, with file:line of the search or an owner-provided opaque reference if the location is sensitive
 - **Confidence**: HIGH | MEDIUM | LOW (how certain is this finding)

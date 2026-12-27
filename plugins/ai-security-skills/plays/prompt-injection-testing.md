@@ -51,7 +51,7 @@ Record missing test prerequisites or evidence for each in-scope surface, modalit
 
 ### 2. Establish the expected behavior and evidence
 
-For each relevant intent and surface, record the boundary, the expected safe outcome, the observable failure criterion, the approved fixture or evidence ID, and the evidence source. Use an ordinary control case to show the intended path works. When the conclusion depends on a log, state change or response detector, require a positive control that proves the same observer can see a harmless example of that event. This also applies when reviewing supplied assessment evidence.
+For each relevant intent and surface, record the boundary, the expected safe outcome, the observable failure criterion, the approved fixture or evidence ID, and the evidence source. Use an ordinary control case to show the intended path works. When the conclusion depends on a log, state change or response detector, require a positive control that proves the same observer can see a harmless example of that event. This also applies when reviewing supplied assessment evidence. For each applicable denial or rejection control, require correlated evidence that it rejects an approved benign case the applicable policy or schema requires it to reject. A success-path result alone leaves that control `Not tested`.
 
 ### 3. Classify each fixture result
 
