@@ -75,10 +75,11 @@ class TranscriptTest(unittest.TestCase):
         self.assertTrue(stream.should_stop(True, PLUGINS))
 
     def test_follow_gives_up_after_the_window_without_a_skill(self):
-        stream = read([assistant(f"m{i}", use(str(i), "Glob", pattern="*")) for i in range(run.TRIGGER_WINDOW)])
+        stream = read([assistant(f"m{i}", use(str(i), "Glob", pattern="*")) for i in range(run.TRIGGER_WINDOW - 1)])
         self.assertFalse(stream.should_stop(True, PLUGINS))
-        stream.feed(assistant("late", use("z", "Read", file_path="x")))
+        stream.feed(assistant("last", use("z", "Read", file_path="x")))
         self.assertTrue(stream.should_stop(True, PLUGINS))
+        self.assertTrue(stream.should_stop(False, PLUGINS))
 
     def test_a_trial_stops_only_when_the_message_is_priced(self):
         def event(**part):
@@ -415,9 +416,9 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(report["trigger"]["cost_usd"], .05)
 
     def test_trigger_turn_limit_scores_the_observed_trial(self):
-        lines = [assistant(f"m{i}") for i in range(run.TRIGGER_WINDOW)]
+        lines = [assistant(f"m{i}") for i in range(run.TRIGGER_WINDOW - 1)]
         lines.append(final("", subtype="error_max_turns", cost=.05, error=True))
-        code, report, _, _ = self.run_fake(lines, "trigger", "--limit", "1")
+        code, report, _, _ = self.run_fake(lines, "trigger", "--limit", "1", "--max-turns", "2")
         self.assertEqual(code, 0)
         self.assertEqual(report["trigger"]["trials"], 1)
         self.assertEqual(report["trigger"]["missing"], 0)
@@ -440,11 +441,13 @@ class CommandLineTest(unittest.TestCase):
         terminal = final("", subtype="error_max_budget_usd", cost=.01, error=True)
         unknown = assistant("a", use("tool", "Skill", skill="unknown:extra"))
         known = assistant("a", use("tool", "Skill", skill="code-security-skills:sca-audit"))
+        third_open = json.dumps({"type": "stream_event", "event": {
+            "type": "message_start", "message": {"id": "c", "usage": {}}}})
         fourth = json.dumps({"type": "stream_event", "event": {
             "type": "message_start", "message": {"id": "d", "usage": {}}}})
         for first, pending in ((unknown, 0), (known, 1)):
             with self.subTest(pending=pending):
-                lines = [first, assistant("b"), assistant("c"), fourth, terminal]
+                lines = [first, assistant("b"), third_open, assistant("c"), fourth, terminal]
                 code, report, _, _ = self.run_fake(lines, "trigger", "--follow", "--limit", "1")
                 self.assertEqual(code, 0)
                 self.assertEqual(report["trigger"]["trials"], 1)

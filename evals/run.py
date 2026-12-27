@@ -202,6 +202,9 @@ class Transcript:
                         found.append(f"{plugin.name}/{rel}")
         return found
 
+    def trigger_window_complete(self):
+        return all(turn in self.completed_turns for turn in range(1, TRIGGER_WINDOW + 1))
+
     def should_stop(self, follow, plugins):
         """Whether a trigger trial has shown everything it is scored on."""
         if self.open:
@@ -210,7 +213,7 @@ class Transcript:
         call = scored_trigger_skill(calls, skill_names(plugins)) if calls else None
         if call is not None:
             return not follow or bool(self.opened(plugins, after_skill=call))
-        return follow and len(self.usage) > TRIGGER_WINDOW
+        return self.trigger_window_complete()
 
     def cost(self):
         """(USD or None, estimated). Prefer the CLI's cost, then price its usage."""
@@ -390,7 +393,7 @@ def run_trial(trial, cfg, args, plugins, auth, out):
             if stop == "error_max_turns":
                 decided = bool(stream.completed_turns)
             elif call is None:
-                decided = all(turn in stream.completed_turns for turn in range(1, TRIGGER_WINDOW + 1))
+                decided = stream.trigger_window_complete()
             else:
                 follow_up_incomplete = follow and not opened
         missing = (not result and not stopped) or (failed and not decided)
