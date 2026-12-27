@@ -49,7 +49,15 @@ This is not a sandbox. To add one, pass `--launcher "<command>"`: the runner put
 
 `--budget-usd` (default 20) caps the recorded spend of everything in `--out`. `--trial-budget-usd` caps one trial (default 0.10 for trigger, 0.40 with `--follow`, 0.60 for detection and invoked). When the total is used up, the runner stops, reports how many trials ran and exits 0. Without a subcommand it holds back a share for detection.
 
-With `claude-sonnet-5-5`, a handful of trials cost USD 0.04 to 0.07 for one trigger trial and 0.04 to 0.05 for one detection or invoked trial. At that rate, 648 trigger trials can cost more than USD 20, so the default budget may end the run early. The first round of queries runs before the second, so a shortened run still covers them evenly. Raise the budget or lower `--k` to get complete figures.
+The [2026-12-25 results](results/2026-12-25.json) record these mean costs for `claude-sonnet-5-5`.
+
+| Mode | Mean USD per trial | Trials |
+| --- | ---: | ---: |
+| Trigger | 0.0587 | 108 |
+| Detection | 0.0420 | 48 |
+| Invoked | 0.0838 | 48 |
+
+The trigger run used held-out prompts with `--follow` and estimated the cost of 91 trials. Actual costs vary by model, inputs, and run settings. The default budget may end a run early. The first round of queries runs before the second, so a shortened run still covers them evenly. Raise the budget or lower `--k` to get complete figures.
 
 When the CLI gives no cost, the runner prices any reported tokens with the `claude-sonnet-5-5` table in `run.py` and counts such trials in `cost_estimated_trials`. This includes intentionally stopped trigger trials and interrupted trials with usage. For another model, treat those costs and the total cap as approximate. `cost_usd` includes recorded cost for missing trials and previous attempts. `cost_unknown_attempts` counts attempts for which neither cost nor usable token counts were available. The budget uses recorded spend, so those attempts leave actual spend uncertain.
 
