@@ -1158,6 +1158,23 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/plays/references/guide.md", self.read_zip("skills/demo.zip"))
 
+    def test_zip_requires_an_independent_inline_label_target_without_a_fragment(self):
+        self.write(PLAY, "# Procedure\n\n[`references/dual.md`](references/dual.md)\n")
+        self.write(f"{PLUGIN}/references/dual.md", "# Root guide\n")
+        self.write(f"{PLUGIN}/plays/references/dual.md", "# Local guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        archive_path = self.root / "dist/skills/demo.zip"
+        self.assertEqual(load_zip.skill_errors(archive_path, "demo"), [])
+        modified = self.root / "modified.zip"
+        with zipfile.ZipFile(archive_path) as original, zipfile.ZipFile(modified, "w") as archive:
+            archive.comment = original.comment
+            for item in original.infolist():
+                if item.filename != "demo/references/dual.md":
+                    archive.writestr(item, original.read(item))
+        errors = load_zip.skill_errors(modified, "demo")
+        self.assertEqual(len(errors), 1)
+        self.assertIn("references/dual.md", errors[0])
+
     def test_zip_checks_an_independent_inline_path_in_a_matching_markdown_label(self):
         self.write(PLAY, "# Procedure\n\n[`references/guide.md#notes`](references/guide.md#notes)\n")
         self.write(f"{PLUGIN}/references/guide.md", "# Notes\n")
@@ -1228,6 +1245,17 @@ class PackageTest(unittest.TestCase):
         package.redirect_heading_links(entries, {"references/guide.md": {"old": "old-1"}})
         self.assertIn(b"../references/guide.md#old-1", entries["plays/workflow.md"])
         self.assertTrue(package.refs.has_anchor(entries["plays/workflow.md"].decode(), "referencesguidemdold"))
+        package.check_links(entries)
+
+    def test_heading_redirect_can_update_the_same_reference_twice(self):
+        entries = {
+            "references/a.md": b"# Anchor\n\n# Anchor\n",
+            "references/b.md": b"# `../references/a.md#anchor`\n\n# referencesamdanchor\n",
+            "SKILL.md": b"[First](references/b.md#initial)\n[Second](references/b.md#initial)\n",
+        }
+        redirects = {"references/a.md": {"anchor": "anchor-1"}, "references/b.md": {"initial": "referencesamdanchor"}}
+        package.redirect_heading_links(entries, redirects)
+        self.assertEqual(entries["SKILL.md"].count(b"references/b.md#referencesamdanchor-1"), 2)
         package.check_links(entries)
 
     def test_heading_redirect_keeps_implicit_checkout_paths_in_data_examples(self):

@@ -470,10 +470,12 @@ def redirect_heading_links(entries, redirects, rebased=None, *, vendored=None):
     documents = {name: content.decode("utf-8") for name, content in entries.items() if name.endswith(".md")}
     members = entries.keys() | archive_folders(entries)
     vendored = {name for name in entries if name.startswith("data/")} if vendored is None else vendored
-    # Each pass consumes at least one fragment reference. Bound cyclic rewrites.
-    remaining = sum(len(archive_refs(text, ((ref, True) for ref in rebased.get(name, [])), vendored=name in vendored))
-                    for name, text in documents.items())
+    seen = set()
     while redirects:
+        state = sha256(json.dumps([documents, redirects], sort_keys=True).encode("utf-8")).digest()
+        if state in seen:
+            raise PackagingError("heading redirects did not stabilize")
+        seen.add(state)
         pending = {}
         for name, text in documents.items():
             replacements = []
@@ -488,9 +490,6 @@ def redirect_heading_links(entries, redirects, rebased=None, *, vendored=None):
                 if redirect is not None:
                     replacements.append((ref, path + separator + quote(redirect)))
             if replacements:
-                remaining -= len(replacements)
-                if remaining < 0:
-                    raise PackagingError("heading redirects did not stabilize")
                 rewritten = replace_targets(text, replacements, paths)
                 rewritten, changed = preserve_heading_anchors(text, rewritten, paths)
                 if changed:
@@ -531,7 +530,8 @@ def check_links(entries, *, staged=None, plugin=None, recorded=None):
             template = refs.placeholder_start(ref.path_component(target))
             if template is not None and path in members:
                 template = None
-            if ref.kind == "path" and not relative and template is None and not fragment and ref not in retained:
+            if (rooted and template is None and not fragment
+                    and ref not in retained and not ref.repeated_label):
                 continue
             if ref in retained or ref.repeated_label or (rooted and not vendored and name.startswith("data/")):
                 validated_paths.setdefault(name, []).append((ref, relative))
