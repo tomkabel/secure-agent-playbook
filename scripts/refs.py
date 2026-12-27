@@ -128,7 +128,7 @@ def lines_outside_fences(text):
             if raw_end:
                 block_depth = opener_depth
                 outer_indent = list_indent(0)
-                inner_indent = list_indent(depth) if depth else 0
+                inner_indent = list_indent(opener_depth) if opener_depth else 0
         if raw_end:
             paragraph_open = False
             yield number, line, True
@@ -147,7 +147,7 @@ def lines_outside_fences(text):
             paragraph_open = False
             fence, block_depth = match[1], opener_depth
             outer_indent = list_indent(0)
-            inner_indent = list_indent(depth) if depth else 0
+            inner_indent = list_indent(opener_depth) if opener_depth else 0
             yield number, line, True
         else:
             paragraph_open = bool(content.strip()) and not block_line

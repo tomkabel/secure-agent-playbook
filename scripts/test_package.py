@@ -320,11 +320,14 @@ class PackageTest(unittest.TestCase):
         self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
 
     def test_blockquote_after_list_marker_can_open_a_fence(self):
-        self.write(PLAY, "# Procedure\n\n- > ```text\n  > [Literal](example.md)\n"
-                   "  > ```\n  > [Guide](../references/guide.md)\n")
-        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
-        self.assertEqual(self.run_package(), (0, ""))
-        self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+        for prefix in ("", "> "):
+            with self.subTest(prefix=prefix):
+                lines = ("- > ```text", "  > [Literal](example.md)", "  > ```",
+                         "  > [Guide](../references/guide.md)")
+                self.write(PLAY, "# Procedure\n\n" + "".join(prefix + line + "\n" for line in lines))
+                self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+                self.assertEqual(self.run_package(), (0, ""))
+                self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
 
     def test_fence_can_resume_in_a_parent_item_after_a_nested_bullet(self):
         self.write(PLAY, "# Procedure\n\n100. Parent\n     - Nested\n\n"
