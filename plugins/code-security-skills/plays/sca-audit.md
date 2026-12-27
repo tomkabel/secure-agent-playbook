@@ -219,6 +219,7 @@ if (
       incomplete 'cannot stage registry token'
     unset token
   fi
+  ca_args=()
   if [ -n "${npm_ca_file:-}" ]; then
     case $registry_origin in
       https://registry.npmjs.org) incomplete 'custom CA requires an approved private registry' ;;
@@ -226,12 +227,12 @@ if (
     [[ $npm_ca_file = /* && -f $npm_ca_file && ! -L $npm_ca_file ]] ||
       incomplete 'approved CA bundle must be an absolute regular file'
     cp -- "$npm_ca_file" "$stage/registry-ca.pem" || incomplete 'cannot stage approved CA bundle'
-    printf 'cafile=%s\n' "$stage/registry-ca.pem" >> user.npmrc || incomplete 'cannot configure approved CA bundle'
+    ca_args=(--cafile="$stage/registry-ca.pem")
   fi
   status=0
   env -i PATH="$node_dir:/usr/bin:/bin" HOME="$stage" TMPDIR="$stage" \
     "$npm_bin" audit --prefix="$stage" --workspaces=false --package-lock-only --ignore-scripts --json --audit-level=info \
-    --registry="$registry" --strict-ssl=true --userconfig="$stage/user.npmrc" --globalconfig="$stage/global.npmrc" \
+    --registry="$registry" --strict-ssl=true "${ca_args[@]}" --userconfig="$stage/user.npmrc" --globalconfig="$stage/global.npmrc" \
     --cache="$stage/cache" --no-update-notifier --fetch-retries=0 \
     > audit.json 2> audit.stderr || status=$?
   if [ -s audit.stderr ]; then
@@ -291,7 +292,7 @@ else
 fi
 ```
 
-Staging excludes the original project, user and global npmrc files and the inherited environment. Only the optional approved token and CA settings are written to the isolated user configuration. The registry must support the client’s audit and metadata endpoints. The recipe removes its staging directory on exit. When npm emits stderr, the recipe saves it to a private file beside the report and prints its location. Review that file privately for skipped packages or incomplete coverage, record only a sanitized reason, and remove it when finished. Record each `not_checked` entry under **Not Checked** and reconcile the selected lockfile with the audit. If validation succeeds, an empty modern vulnerabilities object or legacy advisories object in the saved report means npm found no vulnerabilities for the dependency versions it checked. A nonempty object retains findings even when npm exits 1. A missing or invalid report, a transport error or an unsupported layout leaves coverage incomplete. A legacy report cannot establish coverage for a newer lockfile. Registry advisories establish coverage only for artifacts the registry covers. Reconcile versions and provenance against the effective lockfile, including mirrors and scoped package registries.
+Staging excludes the original project, user and global npmrc files and the inherited environment. The isolated user configuration contains only the optional approved token. The optional approved CA bundle is passed as a separate argument. The registry must support the client’s audit and metadata endpoints. The recipe removes its staging directory on exit. When npm emits stderr, the recipe saves it to a private file beside the report and prints its location. Review that file privately for skipped packages or incomplete coverage, record only a sanitized reason, and remove it when finished. Record each `not_checked` entry under **Not Checked** and reconcile the selected lockfile with the audit. If validation succeeds, an empty modern vulnerabilities object or legacy advisories object in the saved report means npm found no vulnerabilities for the dependency versions it checked. A nonempty object retains findings even when npm exits 1. A missing or invalid report, a transport error or an unsupported layout leaves coverage incomplete. A legacy report cannot establish coverage for a newer lockfile. Registry advisories establish coverage only for artifacts the registry covers. Reconcile versions and provenance against the effective lockfile, including mirrors and scoped package registries.
 
 If a local dependency or workspace prevents staging, keep npm audit under **Not Checked** for that lockfile. Audit the registry packages separately using the exact names and resolved versions from the build’s effective lockfile. Use cached npm advisories or the per-package OSV lookup below after the applicable disclosure approval. Record that evidence per package, and list local, unmapped or unversioned entries as **Not Checked** until independent evidence establishes their coverage.
 
@@ -303,13 +304,23 @@ For npm 6 reports, read each advisory’s URL and affected and patched versions 
 (
   pip_report=$(mktemp) || { printf 'Cannot create private report.\n' >&2; exit 1; }
   printf 'Private report: %q\n' "$pip_report"
-  pip-audit -r requirements.txt --no-deps --disable-pip --format=json --output="$pip_report"
+  pip_status=0
+  pip-audit -r requirements.txt --no-deps --disable-pip --format=json --output="$pip_report" || pip_status=$?
+  if ! jq -es --argjson status "$pip_status" '
+      length == 1 and (.[0] | (has("error") | not) and
+      (.dependencies | type == "array" and all(.[]; (.name | type == "string") and
+        ((.vulns | type == "array") or (.skip_reason | type == "string")))) and
+      $status == (if any(.dependencies[]; (.vulns // [] | length > 0)) then 1 else 0 end))
+    ' "$pip_report" >/dev/null; then
+    printf 'pip-audit incomplete (exit %s). Record this scope under Not Checked.\n' "$pip_status" >&2
+    exit 1
+  fi
   jq -r '.dependencies[] | .name as $n | .version as $v | .vulns[]? | [$n, $v, .id, (.aliases|join(",")), (.fix_versions|join(","))] | @tsv' "$pip_report"
   jq -r '.dependencies[] | select(.skip_reason) | [.name, .skip_reason] | @tsv' "$pip_report"    # not audited
 )
 ```
 
-List every skipped package under Not Checked: it does not make the run fail. Exit 1: vulnerabilities found, or an error. Without those two flags pip-audit resolves with pip, which can run package build code.
+List every skipped or unrepresented package under Not Checked. The recipe retains findings when exit 1 agrees with a valid report. Without those two flags pip-audit resolves with pip, which can run package build code.
 
 **govulncheck** (Go; reads the source, so it also answers reachability):
 
