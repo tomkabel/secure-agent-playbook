@@ -146,6 +146,23 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertEqual(self.read_zip("skills/demo.zip")["demo/references/index.md"], "`./data/section.md`\n")
 
+    def test_equal_label_and_destination_spellings_can_cite_two_files(self):
+        self.write(PLAY, "# Procedure\n[Compare `references/shared-path.md`](references/shared-path.md)\n")
+        self.write(f"{PLUGIN}/plays/references/shared-path.md", "play-local\n")
+        self.write(f"{PLUGIN}/references/shared-path.md", "plugin-root\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertEqual(files["demo/plays/references/shared-path.md"], "play-local\n")
+        self.assertEqual(files["demo/references/shared-path.md"], "plugin-root\n")
+
+    def test_bracket_in_inline_html_does_not_hide_link(self):
+        self.write(PLAY, '# Procedure\n[<span title="]">Guide</span>](other.md)\n')
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/plays/other.md", self.read_zip("skills/demo.zip"))
+
+    def test_explicit_md_path_does_not_match_a_longer_extension(self):
+        self.assertEqual(package.refs.find_refs("`./notes.md.bak`"), [])
+
     def test_escaped_bracket_does_not_hide_a_path_reference(self):
         self.write(PLAY, "# Procedure\n\n" + r"\[See `../data/asvs/README.md`](https://example.invalid)" + "\n")
         self.assertEqual(self.run_package(), (0, ""))

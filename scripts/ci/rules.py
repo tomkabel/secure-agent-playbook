@@ -139,7 +139,7 @@ def references_resolve(repo):
                 for p in plugin[kind]]
         for path in docs:
             doc, text = repo.root / path, repo.read(path)
-            for ref in refs.find_refs(text):
+            for ref in refs.find_refs(text, doc=doc, plugin=base):
                 target = refs.resolve(doc, base, ref)
                 if path in plays and ref.target.startswith("data/") and (ref.kind == "path" or not target.exists()):
                     relative = Path(os.path.relpath(base / ref.target, doc.parent)).as_posix()

@@ -17,12 +17,14 @@ from urllib.parse import unquote
 ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}/"
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 SPAN = re.compile(r"(`+)(.+?)\1")
-BRACKETS = re.compile(r"\\[^\n]|[\[\]]|\n[ \t]*\n")
+BRACKETS = re.compile(
+    r"""</?[A-Za-z](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>|\\[^\n]|[\[\]]|\n[ \t]*\n"""
+)
 LINK_DESTINATION = re.compile(r"\]\([ \t]*<?([^)<>\s]+)>?(?:[ \t]+\"[^\n\"]*\")?[ \t]*\)")
 FOLDERS = r"(?:plays|templates|data|references)"
 END = r"[^\s\"'`)\],;|]*"
 SPAN_PATH = re.compile(
-    rf"(?<![^\s(\"'=])(?:\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}|(?:\.\.?/)*{FOLDERS}/{END}|\./{END}\.md\b)"
+    rf"(?<![^\s(\"'=])(?:\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}|(?:\.\.?/)*{FOLDERS}/{END}|\./{END}\.md(?!{END[:-1]}))"
 )
 PROSE_PATH = re.compile(rf"(?<![\w/.\-}}])(?:\.\.?/)*{FOLDERS}/[\w./<>*#-]*\.md\b")
 VAR_PATH = re.compile(rf"\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}")
@@ -71,7 +73,7 @@ def markdown_links(text):
             labels.clear()
 
 
-def find_refs(text):
+def find_refs(text, *, doc=None, plugin=None):
     lines = list(lines_outside_fences(text))
     masked, offsets, cursor = [], [], 0
     for _, line, fenced in lines:
@@ -104,12 +106,14 @@ def find_refs(text):
             target = target.rstrip(".:")
             if not target or column in found:
                 return
+            ref = Ref(number, column, target, "path")
             position = start + column
-            if any(first < position < last and (target == destination or (
-                    target.startswith("data/") and destination.lstrip("./") == target))
-                   for first, last, destination in labels):
+            if doc is not None and any(
+                    first < position < last
+                    and resolve(doc, plugin, ref) == resolve(doc, plugin, Ref(number, column, destination, "link"))
+                    for first, last, destination in labels):
                 return
-            found[column] = Ref(number, column, target, "path")
+            found[column] = ref
 
         if not fenced:
             for span in SPAN.finditer(raw_line):
