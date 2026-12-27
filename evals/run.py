@@ -138,6 +138,7 @@ class Transcript:
         self.completed_turns = set()
         self.malformed_turns = set()
         self.unknown_turn = None
+        self.unidentified_usage = {}
         self.tools = []
         self.ok = set()
         self.result = None
@@ -165,16 +166,22 @@ class Transcript:
                 self.open = None
         elif kind == "assistant":
             ident = message.get("id")
+            usage = usage_counters(message.get("usage"))
             if not isinstance(ident, str) or not ident:
                 if self.unknown_turn is None:
                     self.unknown_turn = (list(self.usage).index(self.open) + 1
                                          if self.open else len(self.usage) + 1)
+                if self.open:
+                    self.usage[self.open] = merge_usage(self.usage[self.open], usage)
+                else:
+                    self.unidentified_usage = merge_usage(self.unidentified_usage, usage)
                 return
-            self.usage[ident] = merge_usage(self.usage.get(ident, {}), usage_counters(message.get("usage")))
+            self.usage[ident] = merge_usage(self.usage.get(ident, {}), usage)
+            turn = list(self.usage).index(ident) + 1
             content = message.get("content")
             if not isinstance(content, list):
+                self.malformed_turns.add(turn)
                 return
-            turn = list(self.usage).index(ident) + 1
             self.completed_turns.add(turn)
             if any(not isinstance(block, (str, dict)) for block in content):
                 self.malformed_turns.add(turn)
@@ -203,7 +210,8 @@ class Transcript:
 
     def trigger_skill(self, plugins):
         calls = [call for call in self.skill_calls()
-                 if self.unknown_turn is None or call["turn"] < self.unknown_turn]
+                 if self.trigger_window_complete(call["turn"] - 1)
+                 and (self.unknown_turn is None or call["turn"] < self.unknown_turn)]
         return scored_trigger_skill(calls, skill_names(plugins)) if calls else None
 
     def opened(self, plugins, after_skill=None):
@@ -258,7 +266,7 @@ class Transcript:
         result = self.result or {}
         if valid_count(result.get("total_cost_usd")):
             return result["total_cost_usd"], False
-        streamed = collections.Counter()
+        streamed = collections.Counter(counters(self.unidentified_usage))
         for usage in self.usage.values():
             streamed.update(counters(usage))
         terminal = counters(result.get("usage"))
@@ -525,14 +533,15 @@ def run_trial(trial, cfg, args, plugins, auth, out):
                 decided = stream.trigger_window_closed()
             else:
                 follow_up_incomplete = follow and not opened
-        order_unknown = (trigger and call is None and stream.unknown_turn is not None
-                         and stream.unknown_turn <= min(cfg.get("max_turns", TRIGGER_WINDOW), TRIGGER_WINDOW))
-        missing = order_unknown or (not result and not stopped) or (failed and not decided)
-        error = "unidentified assistant message in trigger window" if order_unknown else ""
+        observed_turns = max(len(stream.usage), stream.unknown_turn or 0)
+        incomplete = trigger and call is None and not stream.trigger_window_complete(observed_turns)
+        missing = incomplete or (not result and not stopped) or (failed and not decided)
+        error = "incomplete assistant evidence in trigger window" if incomplete else ""
         if missing or failed:
             error = " ".join(str(part).strip() for part in [error, result.get("result"), *errors, stderr] if part).strip()
         fatal = missing and any(s in error.lower() for s in FATAL)
-        if not missing or stop in LIMIT_STOPS or fatal or stream.usage or cost or number == 3:
+        if (not missing or stop in LIMIT_STOPS or fatal or stream.usage
+                or stream.unknown_turn is not None or cost or number == 3):
             break
         time.sleep(args.retry_wait)
     return {"key": trial["key"], "unit": trial["unit"], "k": trial["k"], "named": trial.get("named"),

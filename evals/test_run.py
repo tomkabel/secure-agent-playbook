@@ -608,6 +608,26 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(report["trigger"]["missing"], 1)
         self.assertEqual(report["trigger"]["cost_usd"], .35)
 
+    def test_an_unidentified_assistant_record_preserves_usage_and_is_not_retried(self):
+        terminal = json.dumps({"type": "result", "subtype": "error_during_execution", "is_error": True})
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            code, report, _, _ = self.run_fake([assistant(None), terminal], "detection", "--limit", "1", out=out)
+            [row] = run.read_jsonl(out / "detection.jsonl")
+        self.assertEqual(code, 0)
+        self.assertEqual(report["detection"]["cost_usd"], .0021)
+        self.assertEqual(row["attempts"], 1)
+
+    def test_malformed_earlier_turn_prevents_absence_or_first_call_scoring(self):
+        malformed = json.dumps({"type": "assistant", "message": {"id": "a", "content": None}})
+        call = assistant("b", use("skill", "Skill", skill="code-security-skills:sca-audit"))
+        for lines in ([malformed, final("")],
+                      [malformed, call, final("", subtype="error_max_budget_usd", error=True)]):
+            with self.subTest(lines=lines):
+                code, report, _, _ = self.run_fake(lines, "trigger", "--limit", "1")
+                self.assertEqual(code, 0)
+                self.assertEqual(report["trigger"]["missing"], 1)
+
     def test_unidentified_first_turn_does_not_promote_a_fourth_turn_skill(self):
         lines = [assistant(None), assistant("b"), assistant("c"),
                  assistant("d", use("skill", "Skill", skill="code-security-skills:sca-audit")),
