@@ -422,7 +422,7 @@ def lines_outside_fences(text, *, heading_context=None, container_prefixes=None,
         match = FENCE.match(block_content) if relative_indent < 4 else None
         if fence:
             paragraph_open = False
-            yield number, line, "literal"
+            yield number, line, "fence"
             if (match and depth == block_depth and match[1][0] == fence[0]
                     and len(match[1]) >= len(fence) and not match[2].strip()):
                 fence = None
@@ -432,7 +432,7 @@ def lines_outside_fences(text, *, heading_context=None, container_prefixes=None,
             outer_indent = list_indent(0)
             inner_indent = list_indent(opener_depth) if opener_depth else 0
             block_nested_indents = tuple(list_indent(i) for i in range(1, opener_depth))
-            yield number, line, "literal"
+            yield number, line, "fence"
         else:
             paragraph_open = bool(block_content.strip()) and (
                 relative_indent >= 4 or not BLOCK_LINE.match(block_content.lstrip()))
@@ -449,8 +449,8 @@ def mask_html_examples(text, lines):
     if not any(block == "html" for _, _, block in lines):
         return lines
     examples = {number for number, _, block in lines_outside_fences(text, recognize_html_containers=False)
-                if block == "literal"}
-    return [(number, line, "literal" if number in examples else block) for number, line, block in lines]
+                if block == "fence"}
+    return [(number, line, "fence" if number in examples else block) for number, line, block in lines]
 
 
 def markdown_links(text, start, end):

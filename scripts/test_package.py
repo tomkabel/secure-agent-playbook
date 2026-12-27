@@ -755,6 +755,17 @@ class PackageTest(unittest.TestCase):
                 self.assertIn(f'href="data/asvs/V{placeholder}.md"', files["demo/SKILL.md"])
                 self.assertIn("demo/data/asvs/V1.1.md", files)
 
+    def test_indented_html_remains_live_inside_html_containers(self):
+        self.write(f"{PLUGIN}/references/indented.md", "# Guide\n")
+        for intro in ("# Notes", "<!-- Note -->"):
+            with self.subTest(intro=intro):
+                self.write(SKILL, f'<details>\n{intro}\n'
+                           '    <a href="../../references/indented.md">Guide</a>\n</details>\n')
+                self.assertEqual(self.run_package(), (0, ""))
+                files = self.read_zip("skills/demo.zip")
+                self.assertIn("demo/references/indented.md", files)
+                self.assertIn('href="references/indented.md"', files["demo/SKILL.md"])
+
     def test_package_ignores_html_links_in_fenced_example_inside_details(self):
         self.write(SKILL, FILES[SKILL] + '\n<details>\n```html\n'
                    '<a href="manual.pdf">Example</a>\n\n'
