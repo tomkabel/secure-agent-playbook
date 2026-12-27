@@ -147,12 +147,13 @@ def collect(plugin, skill, *, masvs_selectors=()):
                 target = refs.resolve(doc, plugin, ref)
                 if target == doc:
                     continue
+                invalid = not refs.valid_path(target)
                 outside = not target.is_relative_to(plugin) or not refs.inside(target, plugin)
-                if outside or not target.exists():
-                    if bundled_data:
+                if invalid or outside or not target.exists():
+                    if bundled_data and not invalid:
                         continue  # Vendored cross-repository links are handled during rewrite.
-                    problem = "outside" if outside else "not in"
-                    error = PackagingError(f"{doc}:{ref.line}: {ref.target} is {problem} {plugin}")
+                    problem = "has an invalid destination" if invalid else f"is {'outside' if outside else 'not in'} {plugin}"
+                    error = PackagingError(f"{doc}:{ref.line}: {ref.target} {problem}")
                     if not provisional:
                         raise error
                     deferred.append(error)
@@ -216,13 +217,12 @@ def prune_mastg(staged, keep, selectors):
             # Collection reports unreadable selectors only if the archive retains them.
             continue
         listed.update(MASTG_TEST_ID.findall(text))
-    retained_tests = {name for name, path in staged.items()
-                      if name.startswith("data/mastg/") and MASTG_TEST_ID.fullmatch(path.stem)
-                      and (path.stem in listed or path in keep)}
-    if not retained_tests:
+    matched_tests = {name for name, path in staged.items()
+                     if name.startswith("data/mastg/") and path.stem in listed}
+    if not matched_tests:
         return staged, False  # An inapplicable selector cannot empty a requested catalogue.
     return ({name: path for name, path in staged.items()
-             if not name.startswith("data/mastg/") or name in retained_tests or path in keep}, True)
+             if not name.startswith("data/mastg/") or name in matched_tests or path in keep}, True)
 
 
 def upstream_url(source, text, target, *, embedded):
@@ -573,7 +573,11 @@ def check_links(entries, *, staged=None, plugin=None, recorded=None):
         for ref, relative in archive_refs(text, paths, vendored=vendored, archive_has_path=archive_has_path):
             rooted = ref.kind == "path" and not relative
             target, _, fragment = ref.partition_target(lambda path: archive_path(name, path, rooted) in members)
-            path = archive_path(name, ref.file_path(target), rooted)
+            filename = ref.file_path(target)
+            if not refs.valid_path(filename):
+                broken.append(f"{name}:{ref.line}: {ref.target} (invalid destination)")
+                continue
+            path = archive_path(name, filename, rooted)
             template = refs.placeholder_start(ref.path_component(target))
             if template is not None and path in members:
                 template = None
@@ -588,7 +592,8 @@ def check_links(entries, *, staged=None, plugin=None, recorded=None):
                 if ref.literal_html and not ref.target.startswith(refs.ROOT_VAR):
                     continue  # An unresolved relative URL can be part of a preformatted example.
                 if upstream_mastg and is_unbundled_mastg_image(ref):
-                    # Vendored MASTG Markdown references screenshots outside the snapshot.
+                    # These upstream HTML screenshot paths were already absent before packaging.
+                    # The snapshot preserves their source spelling without fetching the images.
                     continue
                 broken.append(f"{name}:{ref.line}: {ref.target}")
             elif (fragment and path in entries

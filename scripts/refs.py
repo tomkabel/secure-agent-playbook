@@ -1113,6 +1113,8 @@ def resolve_path(doc, plugin, ref, target, *, expand_placeholder=True):
     in front of it. A bare anchor resolves to the document itself.
     """
     filename = ref.file_path(target)
+    if not valid_path(filename):
+        return Path(filename)
     if not filename:
         return Path(doc)
     cut = placeholder_start(ref.path_component(target)) if expand_placeholder else None
@@ -1135,8 +1137,14 @@ def resolve_path(doc, plugin, ref, target, *, expand_placeholder=True):
     return Path(os.path.normpath(base / target))
 
 
+def valid_path(path):
+    return "\0" not in os.fspath(path)
+
+
 def inside(path, folder):
     """True when path, with symlinks followed, stays in folder."""
+    if not valid_path(path):
+        return False
     real, root = os.path.realpath(path), os.path.realpath(folder)
     return real == root or real.startswith(root + os.sep)
 

@@ -303,6 +303,10 @@ class RuleTest(unittest.TestCase):
         self.replace(SKILL, "[plays/demo.md](../../plays/demo.md)", "[`plays/demo.md`](plays/demo.md)")
         self.assert_fails("R3", SKILL, "does not cite its play")
 
+    def test_r4_reports_invalid_decoded_paths_at_the_reference(self):
+        self.write(SKILL, "[Invalid](../../references/guide%00.md)\n")
+        self.assert_fails("R4", SKILL, "guide%00.md has an invalid destination")
+
     def test_r4_references(self):
         self.write(f"{CODE}/skills/demo/references/index.md", "[one](../../../data/asvs/V1.1.md)\n")
         self.replace(SKILL, "## Steps\n", "## Steps\n\nSee `references/index.md`.\n"

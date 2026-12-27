@@ -105,6 +105,8 @@ claude plugin validate --strict plugins/ai-security-skills
 
 The conformance workflow also validates each skill with `skills-ref validate` and lints shell scripts and workflows.
 
+The vendored MASTG snapshot omits screenshot assets under `Images/Chapters/`. Skill ZIPs retain their upstream-relative HTML image references.
+
 ## Merge and release setup
 
 Configure the following in GitHub before the first release with this workflow.

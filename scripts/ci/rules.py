@@ -118,7 +118,7 @@ def skills_and_plays_cite_each_other(repo):
             doc = repo.root / path
             found = {refs.resolve(doc, base, r) for r in refs.find_refs(repo.read(path), doc=doc, plugin=base)
                      if not r.repeated_label and not r.image and r.html_tag in (None, "a", "area")}
-            found = {p for p in found if p.is_file() and p.is_relative_to(base / "plays")}
+            found = {p for p in found if p.is_relative_to(base / "plays") and refs.valid_path(p) and p.is_file()}
             cited |= found
             name = doc.parent.name
             own = base / "plays" / f"{name}.md"
@@ -142,6 +142,9 @@ def references_resolve(repo):
             doc, text = repo.root / path, repo.read(path)
             for ref in refs.find_refs(text, doc=doc, plugin=base):
                 target, (_, _, fragment) = refs.resolve_reference(doc, base, ref)
+                if not refs.valid_path(target):
+                    yield path, ref.line, f"{ref.target} has an invalid destination"
+                    continue
                 if path in plays and ref.target.startswith("data/") and (ref.kind == "path" or not target.exists()):
                     root_ref = ref._replace(target=refs.ROOT_VAR + ref.target)
                     root_target = refs.resolve(doc, base, root_ref)

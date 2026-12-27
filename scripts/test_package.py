@@ -130,7 +130,7 @@ class PackageTest(unittest.TestCase):
     def test_a_masvs_cross_reference_cannot_empty_an_explicit_mastg_catalogue(self):
         self.write(SKILL, "[Catalogue](../../data/mastg/) [Index](../../data/mastg/README.md)\n")
         self.write(f"{PLUGIN}/data/mastg/README.md", "# Catalogue index\n")
-        self.write(f"{PLUGIN}/data/mastg/MASTG-TEST-0001.md", "[Control](../masvs/MASVS-A.md)\n")
+        self.write(f"{PLUGIN}/data/mastg/MASTG-TEST-0001.md", "[Control](../masvs/MASVS-A.md) [Sibling](MASTG-TEST-0002.md)\n")
         self.write(f"{PLUGIN}/data/masvs/MASVS-A.md", "MASTG-TEST-9999\n")
         self.assertEqual(self.run_package(), (0, ""))
         files = self.read_zip("skills/demo.zip")
@@ -1449,6 +1449,10 @@ class PackageTest(unittest.TestCase):
         self.assertIn("[guide]: references/reading%20notes.md?view=full#reading-notes", files["demo/SKILL.md"])
         self.assertIn("[also](references/reading%20notes.md?mode=full#reading-notes)", files["demo/SKILL.md"])
         self.assertEqual(load_zip.skill_errors(self.root / "dist/skills/demo.zip", "demo"), [])
+
+    def test_invalid_url_filename_is_reported_as_a_packaging_error(self):
+        self.write(SKILL, "[Invalid](../../references/guide%00.md)\n")
+        self.assert_fails("guide%00.md has an invalid destination")
 
     def test_markdown_link_destinations_keep_trailing_punctuation_and_dot_directories(self):
         self.write(SKILL, "[Guide](../../references/guide.md.) [Skill directory](.) "
