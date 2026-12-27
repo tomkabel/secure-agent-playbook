@@ -70,6 +70,7 @@ class Ref(NamedTuple):
     target: str  # as written, anchor included
     kind: str  # "link" or "path"
     raw_target: Optional[str] = None  # original HTML attribute value
+    repeated_label: bool = False
 
     def file_path(self, target):
         return unquote(target.partition("?")[0]) if self.raw_target is not None else target
@@ -89,11 +90,33 @@ class HTMLLinks(HTMLParser):
     CDATA_CONTENT_ELEMENTS = HTMLParser.CDATA_CONTENT_ELEMENTS + ("textarea", "title")
 
     def __init__(self):
-        super().__init__()
+        super().__init__(convert_charrefs=False)
         self.links = []
         self.ids = set()
+        self.literal_tags = []
+
+    def position_in(self, text, offset):
+        line, column = self.getpos()
+        prefix = text[:offset]
+        if "\n" in prefix:
+            return line + prefix.count("\n"), len(prefix.rsplit("\n", 1)[1])
+        return line, column + offset
+
+    def handle_data(self, data):
+        if self.literal_tags or self.cdata_elem:
+            return
+        data = EXTERNAL_URL.sub(lambda match: " " * len(match[0]), data)
+        for match in PROSE_PATH.finditer(data):
+            line, column = self.position_in(data, match.start())
+            self.links.append(Ref(line, column, match[0], "path"))
+
+    def handle_endtag(self, tag):
+        if self.literal_tags and tag == self.literal_tags[-1]:
+            self.literal_tags.pop()
 
     def handle_starttag(self, tag, attrs):
+        if tag in ("pre", "code"):
+            self.literal_tags.append(tag)
         self.ids.update(value for key, value in attrs if value and (key == "id" or (tag == "a" and key == "name")))
         if tag not in ("a", "img"):
             return
@@ -109,13 +132,7 @@ class HTMLLinks(HTMLParser):
                 target = unescape(raw).strip()
                 if not target or target.startswith("//") or URI_SCHEME.match(target):
                     continue
-                line, column = self.getpos()
-                prefix = text[:attr.start(group)]
-                if "\n" in prefix:
-                    line += prefix.count("\n")
-                    column = len(prefix.rsplit("\n", 1)[1])
-                else:
-                    column += len(prefix)
+                line, column = self.position_in(text, attr.start(group))
                 self.links.append(Ref(line, column, target, "link", raw))
             break
 
@@ -309,7 +326,7 @@ def table_columns(line):
 def inline_regions(lines, text_length):
     masked_lines, offsets, cursor = [], [], 0
     boundaries = {0, text_length}
-    table_lines = set()
+    table_lines, definition_lines = set(), set()
     paragraph_open, in_list, in_table, quote_depth = False, False, False, 0
     for index, (_, line, fenced) in enumerate(lines):
         offsets.append(cursor)
@@ -318,8 +335,12 @@ def inline_regions(lines, text_length):
         item = LIST_ITEM.match(line)
         content = line[quote.end():] if quote else line
         structural_content = content.lstrip() if in_list else content
-        table_row = not fenced and TABLE_PIPE.search(content)
-        if fenced or not content.strip() or depth != quote_depth or BLOCK_LINE.match(structural_content) or item:
+        definition = not paragraph_open and LINK_DEFINITION.fullmatch(content)
+        if definition:
+            definition_lines.add(index + 1)
+        block_start = fenced or BLOCK_LINE.match(structural_content) or item or definition
+        table_row = not block_start and TABLE_PIPE.search(content)
+        if block_start or not content.strip() or depth != quote_depth:
             in_table = False
         if table_row and not in_table and index + 1 < len(lines):
             _, following, next_fenced = lines[index + 1]
@@ -329,7 +350,6 @@ def inline_regions(lines, text_length):
             in_table = (not next_fenced and next_depth == depth and TABLE_PIPE.search(next_content)
                         and TABLE_DELIMITER.fullmatch(next_content)
                         and table_columns(content) == table_columns(next_content))
-        definition = not paragraph_open and LINK_DEFINITION.fullmatch(content)
         item_content = content
         marker = PLAIN_LIST_ITEM.match(item_content) if item else None
         while marker and not BLOCK_LINE.fullmatch(item_content):
@@ -360,7 +380,7 @@ def inline_regions(lines, text_length):
         masked_lines.append(" " * len(line) if fenced else line)
     ordered = sorted(boundaries)
     blocks = list(zip(ordered, ordered[1:]))
-    return offsets, blocks, "\n".join(masked_lines), table_lines
+    return offsets, blocks, "\n".join(masked_lines), table_lines, definition_lines
 
 
 def inline_spans(source, blocks):
@@ -375,10 +395,10 @@ def mask_spans(source, spans):
     return masked
 
 
-def find_refs(text, *, doc=None, plugin=None, dedupe_labels=False):
+def find_refs(text, *, doc=None, plugin=None, archive_has_path=None):
     text = text.replace("\r\n", "\n")
     lines = list(lines_outside_fences(text))
-    offsets, blocks, source, _ = inline_regions(lines, len(text))
+    offsets, blocks, source, _, _ = inline_regions(lines, len(text))
     spans = inline_spans(source, blocks)
     raw = list(text)
     masked = mask_spans(source, spans)
@@ -443,18 +463,22 @@ def find_refs(text, *, doc=None, plugin=None, dedupe_labels=False):
                 return
             ref = Ref(number, column, target, "path")
             position = start + column
-            if (doc is not None or dedupe_labels) and placeholder_start(ref.partition_target()[0]) is None:
+            if (doc is not None or archive_has_path is not None) and placeholder_start(ref.partition_target()[0]) is None:
                 for first, last, destination, display in labels:
                     label_link = Ref(number, column, destination, "link")
                     if not first < position < last or placeholder_start(label_link.partition_target()[0]) is not None:
                         continue
-                    if display == ref.target == destination:
-                        return
+                    repeated = display == ref.target == destination
+                    if repeated:
+                        ref = ref._replace(repeated_label=True)
                     if doc is not None:
                         path, (_, _, fragment) = resolve_reference(doc, plugin, ref)
                         label_path, (_, _, label_fragment) = resolve_reference(doc, plugin, label_link)
-                        if path == label_path and (not fragment or unquote(fragment) == unquote(label_fragment)):
+                        if ((repeated and not path.exists())
+                                or (path == label_path and (not fragment or unquote(fragment) == unquote(label_fragment)))):
                             return
+                    elif repeated and not archive_has_path(ref):
+                        return
             found[column] = ref
 
         if not fenced:
@@ -544,10 +568,25 @@ def slug(heading):
     return re.sub(r"[^\w\- ]", "", text).replace(" ", "-")
 
 
+def front_matter_lines(lines):
+    if not lines or lines[0][1].strip() != "---":
+        return set()
+    has_mapping = False
+    for number, line, _ in lines[1:]:
+        if line.strip() in ("---", "..."):
+            return set(range(1, number + 1)) if has_mapping else set()
+        has_mapping |= bool(re.match(r"^[ \t]*[\w-]+[ \t]*:", line))
+    return set()
+
+
 def anchors(text):
     text = text.replace("\r\n", "\n")
     lines = list(lines_outside_fences(text))
-    _, blocks, source, table_lines = inline_regions(lines, len(text))
+    _, blocks, source, table_lines, definitions = inline_regions(lines, len(text))
+    front_matter = front_matter_lines(lines)
+    if front_matter or definitions:
+        source = "\n".join(" " * len(line) if number in front_matter or number in definitions else line
+                           for number, line in enumerate(source.split("\n"), 1))
     source = "".join(mask_spans(source, inline_spans(source, blocks)))
     destinations = (match for start, end in blocks for _, match in markdown_links(source, start, end))
     source = "".join(mask_spans(source, destinations))
@@ -555,7 +594,7 @@ def anchors(text):
     paragraph = []
     for number, line, fenced in lines:
         heading = None
-        if not fenced and number not in table_lines:
+        if not fenced and number not in table_lines and number not in front_matter and number not in definitions:
             atx = re.match(r"^[ ]{0,3}#{1,6}\s+(.*?)\s*#*\s*$", line)
             if atx:
                 heading = atx[1]

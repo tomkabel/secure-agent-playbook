@@ -178,6 +178,15 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(files["demo/plays/references/shared-path.md"], "play-local\n")
         self.assertEqual(files["demo/references/shared-path.md"], "plugin-root\n")
 
+    def test_exact_path_label_can_reference_another_existing_file(self):
+        self.write(PLAY, "# Procedure\n\n[`references/dual.md`](references/dual.md)\n")
+        self.write(f"{PLUGIN}/plays/references/dual.md", "play-local\n")
+        self.write(f"{PLUGIN}/references/dual.md", "plugin-root\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/plays/references/dual.md", files)
+        self.assertIn("demo/references/dual.md", files)
+
     def test_bracket_in_inline_html_does_not_hide_link(self):
         self.write(PLAY, '# Procedure\n[<span title="]">Guide</span>](other.md)\n')
         self.assertEqual(self.run_package(), (0, ""))
@@ -547,6 +556,15 @@ class PackageTest(unittest.TestCase):
         self.write(f"{PLUGIN}/references/guide.md", 'Literal HTML: \\<a id="notes">Notes</a>\n')
         self.assert_fails("guide.md#notes (no heading)")
 
+    def test_visible_html_path_is_staged_but_code_example_is_ignored(self):
+        self.write(SKILL, FILES[SKILL] + '\n<div>See ../../references/visible.md for details. '
+                   '<code>../../references/missing.md</code></div>\n')
+        self.write(f"{PLUGIN}/references/visible.md", "# Details\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/references/visible.md", files)
+        self.assertIn("See references/visible.md for details.", files["demo/SKILL.md"])
+
     def test_html_url_path_is_decoded_for_lookup_and_encoded_in_the_archive(self):
         self.write(SKILL, FILES[SKILL] + '\n<details>\n'
                    '<a href="../../references/reading%20notes.md?view=1#notes">Notes</a>\n</details>\n')
@@ -589,9 +607,16 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
 
+    def test_pipe_in_atx_heading_does_not_start_a_table(self):
+        self.assertTrue(package.refs.has_anchor("# Notes | Details\n--- | ---\n", "notes--details"))
+
     def test_table_followed_by_thematic_break_produces_no_setext_anchor(self):
         table = "| Field | Value |\n| --- | --- |\n| A | B |\n---\n"
         self.assertEqual(package.refs.anchors(table), set())
+
+    def test_front_matter_and_reference_definition_titles_produce_no_anchors(self):
+        text = '---\ntitle: Guide\n---\n\n[ref]: https://owasp.org "<a id=notes>"\n'
+        self.assertEqual(package.refs.anchors(text), set())
 
     def test_html_text_in_a_link_title_is_not_an_anchor(self):
         for title in ('"<a id=notes>"', "'<a id=notes>'", "(<a id=notes>)"):

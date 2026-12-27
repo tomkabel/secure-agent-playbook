@@ -228,7 +228,12 @@ def check_links(entries):
     for name, content in sorted(entries.items()):
         if not name.endswith(".md"):
             continue
-        for ref in refs.find_refs(content.decode("utf-8"), dedupe_labels=True):
+        def archive_has_path(ref):
+            rooted = not ref.target.startswith(("../", "./", refs.ROOT_VAR))
+            target, _, _ = ref.partition_target(lambda path: archive_path(name, path, rooted) in entries)
+            return archive_path(name, target, rooted) in entries
+
+        for ref in refs.find_refs(content.decode("utf-8"), archive_has_path=archive_has_path):
             relative = ref.target.startswith(("../", "./")) or ref.target.startswith(refs.ROOT_VAR)
             rooted = ref.kind == "path" and not relative
             target, _, fragment = ref.partition_target(lambda path: archive_path(name, path, rooted) in entries)
