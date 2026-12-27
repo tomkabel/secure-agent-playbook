@@ -79,7 +79,7 @@ def data_path_is_implicit(ref):
     return ref.kind == "path" and not document_relative(ref)
 
 
-def collect(plugin, skill):
+def collect(plugin, skill, *, masvs_selectors=()):
     """Return {path in zip: source file} for everything the skill reaches."""
     staged, datasets, expanded = {}, {}, {}
     direct = set()
@@ -100,10 +100,13 @@ def collect(plugin, skill):
     stage(skill / "SKILL.md")
     for path in shipped_files(skill):
         stage(path)
+    for path in masvs_selectors:
+        stage(path)
 
     index = 0
     while True:
-        while index < len(queue):
+        batch_end = len(queue)
+        while index < batch_end:
             doc = queue[index]
             index += 1
             bundled_data = doc.is_relative_to(plugin / "data")
@@ -142,10 +145,15 @@ def collect(plugin, skill):
             expanded[name] = bool(found)
             for path in found:
                 stage(path, discover=False)
+        selected = prune_mastg(staged, direct)
+        if not masvs_selectors and any(staged[name] in enqueued for name in staged.keys() - selected.keys()):
+            # Start again with the selector known so pruned tests cannot supply dependencies.
+            selectors = tuple(path for name, path in staged.items()
+                              if name.startswith("data/masvs/") and path.suffix == ".md")
+            return collect(plugin, skill, masvs_selectors=selectors)
         for name, required in datasets.items():
             if required and not expanded[name]:
                 raise PackagingError(f"{skill.name}: data/{name} holds no files")
-        selected = prune_mastg(staged, direct)
         for path in selected.values():
             enqueue(path)
         if index == len(queue):

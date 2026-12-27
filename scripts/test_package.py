@@ -81,6 +81,20 @@ class PackageTest(unittest.TestCase):
                       files["demo/data/mastg/MASTG-TEST-0001.md"])
         self.assertEqual(files["demo/LICENSE.md"], "license\n\nnotices\n")
 
+    def test_pruning_mastg_drops_dependencies_of_unlisted_tests(self):
+        self.write(SKILL, "`${CLAUDE_PLUGIN_ROOT}/data/mastg/`\n")
+        self.write(f"{PLUGIN}/data/mastg/MASTG-TEST-0001.md", "[Control](../masvs/MASVS-A.md)\n")
+        self.write(f"{PLUGIN}/data/mastg/MASTG-TEST-0002.md", "[Companion](../../references/companion.md)\n")
+        self.write(f"{PLUGIN}/references/companion.md", "# Companion\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/data/mastg/MASTG-TEST-0001.md", files)
+        self.assertIn("demo/data/masvs/MASVS-A.md", files)
+        self.assertNotIn("demo/data/mastg/MASTG-TEST-0002.md", files)
+        self.assertNotIn("demo/references/companion.md", files)
+        self.write(f"{PLUGIN}/references/companion.md", "[Unused](missing.md)\n")
+        self.assertEqual(self.run_package(), (0, ""))
+
     def test_data_manifest_reference_includes_the_dataset_chapters(self):
         self.write(SKILL, "[Manifest](../../data/guide/index.json)\n")
         self.write(f"{PLUGIN}/data/guide/index.json", '{"chapter": "chapter.md"}\n')
@@ -834,14 +848,22 @@ class PackageTest(unittest.TestCase):
         self.assertIn("demo/references/picture.png", files)
         self.assertIn('href="references/inline.md#notes"', files["demo/SKILL.md"])
 
-    def test_visible_html_path_is_staged_but_code_example_is_ignored(self):
+    def test_visible_html_path_is_staged_but_preformatted_example_is_ignored(self):
         self.write(SKILL, FILES[SKILL] + '\n<div>See ../../references/visible.md for details. '
-                   '<code>../../references/missing.md</code></div>\n')
+                   '<pre><code>../../references/missing.md</code></pre></div>\n')
         self.write(f"{PLUGIN}/references/visible.md", "# Details\n")
         self.assertEqual(self.run_package(), (0, ""))
         files = self.read_zip("skills/demo.zip")
         self.assertIn("demo/references/visible.md", files)
         self.assertIn("See references/visible.md for details.", files["demo/SKILL.md"])
+
+    def test_html_inline_code_can_cite_a_bundled_path(self):
+        self.write(SKILL, '<p>See <code>../../references/inline-code.md</code> for details.</p>\n')
+        self.write(f"{PLUGIN}/references/inline-code.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/references/inline-code.md", files)
+        self.assertIn("<code>references/inline-code.md</code>", files["demo/SKILL.md"])
 
     def test_legacy_html_entity_prefix_in_attribute_is_kept_literal(self):
         self.write(SKILL, FILES[SKILL] + '\n<a href="../../references/R&notebook.md">Guide</a>\n')

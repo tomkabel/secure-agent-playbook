@@ -192,7 +192,8 @@ class HTMLLinks(HTMLParser):
         return line, column + offset
 
     def handle_data(self, data):
-        if not self.literal_tags and not self.cdata_elem:
+        if not self.cdata_elem and "pre" not in self.literal_tags and (
+                not self.literal_tags or not self.inline_urls):
             if self.text_origin is None:
                 self.text_origin = self.getpos()
             self.text_parts.append(data)
@@ -221,6 +222,12 @@ class HTMLLinks(HTMLParser):
             line, column = self.position_in(data, start, origin)
             if line in self.block_lines:
                 self.links.append(Ref(line, column, target.rstrip(".:"), "path"))
+
+        if "code" in self.literal_tags:
+            code = EXTERNAL_URL.sub(lambda match: " " * len(match[0]), data)
+            for match in SPAN_PATH.finditer(code):
+                add_path(match.start(), match[0])
+            return
 
         spans = list(SPAN.finditer(data))
         for span in spans:

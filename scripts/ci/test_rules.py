@@ -186,11 +186,13 @@ class RuleTest(unittest.TestCase):
     def test_advisory_urls_skip_preformatted_html_example_text(self):
         self.write(PLAY, '<details>\n<a href="https://owasp.org/guide">Guide</a>\n'
                    '<pre>```text\nhttps://owasp.org/literal\n```</pre>\n'
+                   '<p><code>https://owasp.org/inline-literal</code></p>\n'
                    '<pre>Read <a href="https://owasp.org/preformatted-guide">the guide</a></pre>\n</details>\n')
         urls, _, _ = links.cited(self.root)
         self.assertIn("https://owasp.org/guide", urls)
         self.assertNotIn("https://owasp.org/literal", urls)
         self.assertIn("https://owasp.org/preformatted-guide", urls)
+        self.assertNotIn("https://owasp.org/inline-literal", urls)
 
     def test_r1_allowed_tools(self):
         self.replace(SKILL, "license:", "allowed-tools: Read, Grep\nlicense:")
