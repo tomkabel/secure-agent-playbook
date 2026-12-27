@@ -125,7 +125,15 @@ def collect(plugin, skill, *, masvs_selectors=()):
             unselected = not selectors and doc.is_relative_to(plugin / "data" / "mastg")
             scanned_unselected_mastg |= unselected
             provisional = unselected or doc in provisional_docs
-            for ref in refs.find_refs(doc.read_text(encoding="utf-8"), doc=doc, plugin=plugin):
+            try:
+                text = doc.read_text(encoding="utf-8")
+            except (OSError, UnicodeError) as cause:
+                error = PackagingError(f"{doc}: {cause}")
+                if not provisional:
+                    raise error from cause
+                deferred.append(error)
+                continue
+            for ref in refs.find_refs(text, doc=doc, plugin=plugin):
                 if ref.target.startswith("#") or (bundled_data and data_path_is_implicit(ref)):
                     continue
                 target = refs.resolve(doc, plugin, ref)
@@ -371,13 +379,13 @@ def archive_path(name, target, rooted):
 def archive_refs(name, text, paths, **kwargs):
     # Rebased inline paths can look exactly like paths in the user's checkout.
     found = {(ref.line, ref.start): (ref, document_relative(ref)) for ref in refs.find_refs(text, **kwargs)}
-    found.update({(ref.line, ref.start): (ref, True) for ref in paths})
+    found.update({(ref.line, ref.start): (ref, relative) for ref, relative in paths})
     return [(ref, relative) for ref, relative in (found[key] for key in sorted(found))
             if relative or ref.kind != "path" or not name.startswith("data/")]
 
 
 def inline_path_comment(content, paths):
-    records = [(ref.line, ref.start, ref.target, ref.source_target) for ref in paths]
+    records = [(ref.line, ref.start, ref.target, ref.source_target, relative) for ref, relative in paths]
     payload = [sha256(content).hexdigest(), records]
     comment = INLINE_COMMENT + json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     if len(comment) > 65535:
@@ -397,16 +405,16 @@ def read_inline_paths(name, content, comment):
             raise PackagingError(f"{name}: stale rebased inline paths in ZIP metadata")
         if not isinstance(records, list):
             raise ValueError
-        for line, column, target, spelling in records:
+        for line, column, target, spelling, relative in records:
             if (type(line) is not int or not 1 <= line <= len(offsets)
-                    or type(column) is not int or column < 0
+                    or type(column) is not int or column < 0 or type(relative) is not bool
                     or not isinstance(target, str) or not target
                     or (spelling is not None and (not isinstance(spelling, str) or not spelling))):
                 raise ValueError
             offset = offsets[line - 1] + column
             if (line < len(offsets) and offset >= offsets[line]) or not text.startswith(spelling or target, offset):
                 raise ValueError
-            paths.append(refs.Ref(line, column, target, "path"))
+            paths.append((refs.Ref(line, column, target, "path", source_target=spelling), relative))
     except (ValueError, TypeError, RecursionError) as error:
         raise PackagingError(f"{name}: invalid rebased inline paths in ZIP metadata") from error
     return paths
@@ -418,13 +426,14 @@ def redirect_heading_links(entries, redirects, rebased=None):
         return
     documents = {name: content.decode("utf-8") for name, content in entries.items() if name.endswith(".md")}
     # Each pass consumes at least one fragment reference. Bound cyclic rewrites.
-    remaining = sum(len(archive_refs(name, text, rebased.get(name, []))) for name, text in documents.items())
+    remaining = sum(len(archive_refs(name, text, ((ref, True) for ref in rebased.get(name, []))))
+                    for name, text in documents.items())
     while redirects:
         pending = {}
         for name, text in documents.items():
             replacements = []
             paths = rebased.get(name, [])
-            for ref, relative in reversed(archive_refs(name, text, paths)):
+            for ref, relative in reversed(archive_refs(name, text, ((ref, True) for ref in paths))):
                 rooted = ref.kind == "path" and not relative
                 path, separator, fragment = ref.partition_target(lambda literal: archive_path(name, literal, rooted) in entries)
                 if not fragment:
@@ -446,7 +455,7 @@ def redirect_heading_links(entries, redirects, rebased=None):
         redirects = pending
 
 
-def check_links(entries, *, staged=None, plugin=None, rebased=None):
+def check_links(entries, *, staged=None, plugin=None, recorded=None):
     """Every relative link in the staged tree must reach a staged file."""
     folders = {""}
     for name in entries:
@@ -455,6 +464,7 @@ def check_links(entries, *, staged=None, plugin=None, rebased=None):
             folders.add(parent)
             parent = posixpath.dirname(parent)
     broken = []
+    validated_paths = {}
     for name, content in sorted(entries.items()):
         if not name.endswith(".md"):
             continue
@@ -469,8 +479,11 @@ def check_links(entries, *, staged=None, plugin=None, rebased=None):
 
         text = content.decode("utf-8")
         upstream_mastg = name.startswith("data/mastg/") and MASTG_SOURCE.search(text)
-        paths = rebased.get(name, []) if rebased is not None else []
+        paths = recorded.get(name, []) if recorded is not None else []
+        retained = {ref for ref, _ in paths}
         for ref, relative in archive_refs(name, text, paths, archive_has_path=archive_has_path):
+            if ref in retained or ref.repeated_label:
+                validated_paths.setdefault(name, []).append((ref, relative))
             rooted = ref.kind == "path" and not relative
             target, _, fragment = ref.partition_target(lambda path: archive_path(name, path, rooted) in entries)
             path = archive_path(name, ref.file_path(target), rooted)
@@ -492,6 +505,7 @@ def check_links(entries, *, staged=None, plugin=None, rebased=None):
                 broken.append(f"{name}:{ref.line}: {ref.target} (no heading)")
     if broken:
         raise PackagingError("links that do not resolve in the zip:\n  " + "\n  ".join(broken))
+    return validated_paths
 
 
 def license_text(root):
@@ -507,12 +521,13 @@ def build_skill(root, plugin, skill, out):
     if "LICENSE.md" in entries:
         raise PackagingError(f"{skill}: LICENSE.md is reserved for the repository license")
     entries["LICENSE.md"] = license_text(root)
-    check_links(entries, staged=staged, plugin=plugin, rebased=rebased)
+    recorded = {name: [(ref, True) for ref in paths] for name, paths in rebased.items()}
+    recorded = check_links(entries, staged=staged, plugin=plugin, recorded=recorded)
     if len(entries) > LIMIT:
         raise PackagingError(
             f"{skill.name} stages {len(entries)} files, over the {LIMIT}-file upload limit"
         )
-    comments = {f"{skill.name}/{name}": inline_path_comment(entries[name], paths) for name, paths in rebased.items()}
+    comments = {f"{skill.name}/{name}": inline_path_comment(entries[name], paths) for name, paths in recorded.items()}
     write_zip(out / f"{skill.name}.zip", {f"{skill.name}/{n}": c for n, c in entries.items()}, comments=comments)
     return len(entries)
 

@@ -282,7 +282,8 @@ class HTMLLinks(HTMLParser):
         if not target or target.startswith("//"):
             return
         if URI_SCHEME.match(target):
-            if (line in self.block_lines or self.inline_urls) and target.lower().startswith(("http://", "https://")):
+            if not self.literal_tags and (line in self.block_lines or self.inline_urls) and (
+                    target.lower().startswith(("http://", "https://"))):
                 self.urls.append((line, column, target))
         elif bundle:
             self.links.append(Ref(line, column, target, "link", raw, html_tag=tag))

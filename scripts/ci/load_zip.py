@@ -109,9 +109,9 @@ def skill_errors(zip_path, name):
     if len(entries) > package.LIMIT:
         errors.append(f"{zip_path.name}: {len(entries)} files, limit {package.LIMIT}")
     try:
-        rebased = {n.removeprefix(prefix): package.read_inline_paths(n, entries[n], comment)
-                   for n, comment in comments.items() if n.startswith(prefix)}
-        package.check_links(inner, rebased=rebased)
+        recorded = {n.removeprefix(prefix): package.read_inline_paths(n, entries[n], comment)
+                    for n, comment in comments.items() if n.startswith(prefix)}
+        package.check_links(inner, recorded=recorded)
     except package.PackagingError as error:
         errors.append(f"{zip_path.name}: {error}")
     return errors

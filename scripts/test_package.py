@@ -117,6 +117,16 @@ class PackageTest(unittest.TestCase):
         self.assertNotIn("demo/data/mastg/MASTG-TEST-0002.md", entries)
         self.assertNotIn("demo/data/mastg/MASTG-TEST-0003.md", entries)
 
+    def test_pruned_mastg_test_does_not_require_utf8(self):
+        self.write(SKILL, "`${CLAUDE_PLUGIN_ROOT}/data/mastg/` [Play](../../plays/demo.md)\n")
+        self.write(PLAY, "# Procedure\n\n[Control](../data/masvs/MASVS-A.md)\n")
+        bad_test = f"{PLUGIN}/data/mastg/MASTG-TEST-0002.md"
+        (self.root / bad_test).write_bytes(b"\xff")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertNotIn("demo/data/mastg/MASTG-TEST-0002.md", self.read_zip("skills/demo.zip"))
+        self.write(SKILL, "[Test](../../data/mastg/MASTG-TEST-0002.md)\n")
+        self.assert_fails("invalid start byte")
+
     def test_provisional_mastg_test_cannot_block_build_through_another_skill(self):
         self.write(SKILL, "`${CLAUDE_PLUGIN_ROOT}/data/mastg/`\n")
         self.write(f"{PLUGIN}/data/mastg/MASTG-TEST-0001.md", "[Control](../masvs/MASVS-A.md)\n")
@@ -1054,6 +1064,24 @@ class PackageTest(unittest.TestCase):
         self.write(f"{PLUGIN}/skills/demo/references/guide.md", "# Skill-local guide\n")
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/plays/references/guide.md", self.read_zip("skills/demo.zip"))
+
+    def test_zip_checks_an_independent_inline_path_in_a_matching_markdown_label(self):
+        self.write(PLAY, "# Procedure\n\n[`references/guide.md#notes`](references/guide.md#notes)\n")
+        self.write(f"{PLUGIN}/references/guide.md", "# Notes\n")
+        self.write(f"{PLUGIN}/plays/references/guide.md", "# Notes\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        archive_path = self.root / "dist/skills/demo.zip"
+        self.assertEqual(load_zip.skill_errors(archive_path, "demo"), [])
+        modified = self.root / "modified.zip"
+        with zipfile.ZipFile(archive_path) as original, zipfile.ZipFile(modified, "w") as archive:
+            for item in original.infolist():
+                content = original.read(item)
+                if item.filename == "demo/references/guide.md":
+                    content = b"# Different heading\n"
+                archive.writestr(item, content)
+        errors = load_zip.skill_errors(modified, "demo")
+        self.assertEqual(len(errors), 1)
+        self.assertIn("references/guide.md#notes (no heading)", errors[0])
 
     def test_inline_path_can_name_a_markdown_file_containing_a_hash(self):
         self.write(PLAY, "# Procedure\n\n`../references/C#-guide.md`\n")
