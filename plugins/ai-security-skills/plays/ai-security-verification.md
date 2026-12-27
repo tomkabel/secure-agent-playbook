@@ -104,7 +104,7 @@ Sections: `../data/aisvs/C3.1.md`, `../data/aisvs/C3.2.md`, `../data/aisvs/C3.3.
 | C3.1.2 L2 | Authorized signers and model artifact signatures | A weight, configuration, tokenizer, base model, fine-tune, adapter, safety or policy model, or other model artifact lacks an authorized cryptographic signature. |
 | C3.1.3 L2 | Deployment admission policy and model loader | Model signatures go unverified at deployment admission or on load. |
 | C3.2.1 L1 | Pre-deployment CI and model test results | Before deployment the model lacks automated testing for input validation, safety evaluation or output sanitization. |
-| C3.2.2 L2 | Compressed artifact and safety and alignment results | After post-training quantization, a release gate permits deployment or the compressed artifact is deployed without re-evaluation using the same safety and alignment test suite. |
+| C3.2.2 L2 | Compressed artifact and safety and alignment results | After post-training quantization, the compressed artifact is approved for deployment or deployed before it is re-evaluated with the same safety and alignment test suite. |
 | C3.2.3 L3 | Provider model, version and routing records and evaluation results | Use continues after a provider model, version or routing change without a security re-evaluation. |
 | C3.3.1 L2 | Production deployment configuration | A production deployment lacks a rollout mechanism with automated rollback triggers. |
 | C3.3.2 L2 | Rollback configuration and restoration records | Rollback leaves any part of the model state unrestored. |
@@ -132,7 +132,7 @@ Sections: `../data/aisvs/C4.1.md`, `../data/aisvs/C4.2.md`, `../data/aisvs/C4.3.
 | C4.2.4 L3 | Accelerator memory partitioning and job cleanup | Accelerator memory lacks partition-based isolation between workloads or is left unsanitized between jobs. |
 | C4.2.5 L3 | Accelerator topology and endpoint authentication policy | The interconnect permits unapproved topologies or unauthenticated endpoints. |
 | C4.3.1 L1 | Edge device authentication to central infrastructure | Central infrastructure accepts a connection from an edge AI device without verifying the device through a strong authentication mechanism. |
-| C4.3.2 L2 | Edge and mobile packaging signatures and runtime validation | A model deployed to edge or mobile devices is unsigned at packaging, or the on-device runtime proceeds to loading or inference without validating its signature or checksum. |
+| C4.3.2 L2 | Edge and mobile packaging signatures and runtime validation | A model deployed to edge or mobile devices is unsigned at packaging, or the on-device runtime proceeds to loading or inference without validating its signature or checking its checksum against an authenticated expected value. |
 | C4.3.3 L3 | Inference runtime policy | The on-device inference runtime fails to enforce process, memory or file access isolation. |
 | C4.3.4 L3 | Local weights and sensitive parameters, hardware-backed key use | Locally stored model weights or sensitive parameters lack encryption using a hardware-backed key store or secure enclave. |
 | C4.3.5 L3 | Mobile, IoT and embedded packages and runtime decryption | A packaged model is unencrypted at rest, is decrypted outside a trusted runtime or secure enclave, or can be directly extracted from the app package or filesystem. |
@@ -341,7 +341,7 @@ Sections: `../data/aisvs/C12.1.md`, `../data/aisvs/C12.2.md`, `../data/aisvs/C12
 | C12.2.3 L2 | Custom rules for coordinated jailbreaks, prompt injection and system prompt extraction | Custom rules do not detect the named AI-specific threat patterns. |
 | C12.2.4 L2 | Extraction alert samples | An extraction alert omits offending query metadata. |
 | C12.2.5 L2 | Token usage attribution schema and records | Attribution is missing at any required level: user, session, feature endpoint, or team or workspace. |
-| C12.2.6 L3 | LLM API traffic monitoring rules and records | Monitoring LLM API traffic for malware and command-and-control activity omits either covert-channel indicators or communication signatures. |
+| C12.2.6 L3 | LLM API traffic monitoring rules and records | LLM API traffic is unmonitored, or its monitoring omits covert-channel indicators or communication signatures needed to identify malware and command-and-control activity. |
 | C12.3.1 L1 | Input drift monitor scope and method validation | Input distribution changes that may affect model performance are unmonitored, or the method lacks statistical validation or is mismatched to the input type. |
 | C12.3.2 L2 | Hallucination monitor categories and flags | The monitors fail to identify and flag factually incorrect, inconsistent or fabricated model outputs. |
 | C12.3.3 L2 | Hallucination rate time-series metrics | Hallucination rates are not tracked as continuous time-series metrics that support trend and sustained degradation analysis. |

@@ -79,7 +79,7 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C4.2.4 | 3 | [C4.2](../data/aisvs/C4.2.md) | Corrected | Restores isolation between workloads as well as partitioning and job-to-job sanitization. |
 | C4.2.5 | 3 | [C4.2](../data/aisvs/C4.2.md) | Split | Retains both independent interconnect restrictions. |
 | C4.3.1 | 1 | [C4.3](../data/aisvs/C4.3.md) | Corrected | Restores strong authentication to central infrastructure beyond weak or shared credential examples. |
-| C4.3.2 | 2 | [C4.3](../data/aisvs/C4.3.md) | Corrected | Retains cryptographic signing at packaging and either permitted on-device verification route. |
+| C4.3.2 | 2 | [C4.3](../data/aisvs/C4.3.md) | Corrected | Retains cryptographic signing at packaging and on-device verification using a signature or an authenticated expected checksum. |
 | C4.3.3 | 3 | [C4.3](../data/aisvs/C4.3.md) | Split | Keeps the three required on-device inference isolation boundaries. |
 | C4.3.4 | 3 | [C4.3](../data/aisvs/C4.3.md) | Corrected | Restores sensitive parameters and the local storage scope. |
 | C4.3.5 | 3 | [C4.3](../data/aisvs/C4.3.md) | Corrected | Restores coverage of packaged models and protection against direct extraction from the package or filesystem. |
