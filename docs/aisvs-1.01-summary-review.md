@@ -74,7 +74,7 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C4.1.3 | 3 | [C4.1](../data/aisvs/C4.1.md) | Corrected | Restores the tamper-free execution environment assurance provided by pre-load attestation. |
 | C4.1.4 | 3 | [C4.1](../data/aisvs/C4.1.md) | Corrected | Restores the confidential-inference subject and the required isolation mechanism. |
 | C4.2.1 | 2 | [C4.2](../data/aisvs/C4.2.md) | Split | Keeps all three GPU firmware checks and boot-time attestation. |
-| C4.2.2 | 3 | [C4.2](../data/aisvs/C4.2.md) | Corrected | Restores all three hardware-backed TEE properties. |
+| C4.2.2 | 3 | [C4.2](../data/aisvs/C4.2.md) | Corrected | Applies within a TEE and restores the checks for hardware-enforced isolation, memory encryption and integrity protection. |
 | C4.2.3 | 3 | [C4.2](../data/aisvs/C4.2.md) | Split | Keeps per-workload hardware attestation distinct from firmware attestation. |
 | C4.2.4 | 3 | [C4.2](../data/aisvs/C4.2.md) | Corrected | Restores isolation between workloads as well as partitioning and job-to-job sanitization. |
 | C4.2.5 | 3 | [C4.2](../data/aisvs/C4.2.md) | Split | Retains both independent interconnect restrictions. |
@@ -92,7 +92,7 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C5.1.2 | 3 | [C5.1](../data/aisvs/C5.1.md) | Corrected | Restores signed tokens and the federated or multi-system deployment scope. |
 | C5.2.1 | 2 | [C5.2](../data/aisvs/C5.2.md) | Corrected | Restores explicit allow-lists in addition to default deny on every AI resource. |
 | C5.2.2 | 2 | [C5.2](../data/aisvs/C5.2.md) | Corrected | Covers end-user authorization at each retrieval and assembly stage even where a different control already exists. |
-| C5.2.3 | 2 | [C5.2](../data/aisvs/C5.2.md) | Corrected | Requires retrieval of sensitive data and prevents permanent storage in the model. |
+| C5.2.3 | 2 | [C5.2](../data/aisvs/C5.2.md) | Corrected | Specifies that sensitive data retrieval uses a retrieval pipeline to prevent permanent storage in the model. |
 | C5.2.4 | 2 | [C5.2](../data/aisvs/C5.2.md) | Corrected | Restores the explicit post-inference filtering mechanism. |
 | C5.2.5 | 2 | [C5.2](../data/aisvs/C5.2.md) | Split | Keeps policy decision point isolation separate from AI resource controls. |
 | C5.2.6 | 3 | [C5.2](../data/aisvs/C5.2.md) | Retained | Preserves all three binding requirements and leaves recommended Zero Standing Privilege advisory. |
@@ -242,7 +242,7 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C11.1.3 | 1 | [C11.1](../data/aisvs/C11.1.md) | Split | Keeps evaluation of known adversarial techniques relevant to the model modality distinct from regular alignment runs. |
 | C11.1.4 | 2 | [C11.1](../data/aisvs/C11.1.md) | Corrected | Distinguishes model hardening from alignment training, without making a specific artifact the control. |
 | C11.1.5 | 3 | [C11.1](../data/aisvs/C11.1.md) | Corrected | Restores automated harmful-content rate measurement and threshold-based regression flags. |
-| C11.1.6 | 2 | [C11.1](../data/aisvs/C11.1.md) | Corrected | Restores identical scoring as well as task matching for reported baselines. |
+| C11.1.6 | 2 | [C11.1](../data/aisvs/C11.1.md) | Corrected | Requires reporting comparable results for the same tasks and scoring with no attack applied. |
 | C11.2.1 | 1 | [C11.2](../data/aisvs/C11.2.md) | Split | Keeps direct disclosure of model-inferred sensitive attributes distinct from rate limiting. |
 | C11.2.2 | 1 | [C11.2](../data/aisvs/C11.2.md) | Split | Keeps both rate limits tied to the extraction threat model. |
 | C11.2.3 | 2 | [C11.2](../data/aisvs/C11.2.md) | Corrected | Restores output calibration as the required means of reducing overconfidence. |
@@ -265,12 +265,12 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C12.1.2 | 2 | [C12.1](../data/aisvs/C12.1.md) | Corrected | Restores safety and policy decision coverage and the three purposes used to judge detail. |
 | C12.1.3 | 2 | [C12.1](../data/aisvs/C12.1.md) | Corrected | Restores inference specificity and both input and output token counts. |
 | C12.1.4 | 2 | [C12.1](../data/aisvs/C12.1.md) | Split | Keeps the RAG retrieval events and all three required log fields. |
-| C12.2.1 | 1 | [C12.2](../data/aisvs/C12.2.md) | Corrected | Restores detection and alerting for jailbreak patterns, injection attempts and adversarial inputs. |
+| C12.2.1 | 1 | [C12.2](../data/aisvs/C12.2.md) | Corrected | Restores detection and alerting for known jailbreak patterns, prompt injection attempts and adversarial inputs. |
 | C12.2.2 | 2 | [C12.2](../data/aisvs/C12.2.md) | Corrected | Requires behavioral anomaly detection without adding an alerting mandate. |
 | C12.2.3 | 2 | [C12.2](../data/aisvs/C12.2.md) | Corrected | Restores custom detection for the named coordinated threats and prompt extraction without adding alerting. |
 | C12.2.4 | 2 | [C12.2](../data/aisvs/C12.2.md) | Split | Keeps query metadata tied to the extraction-alert events used in investigations. |
 | C12.2.5 | 2 | [C12.2](../data/aisvs/C12.2.md) | Corrected | Restores feature endpoint granularity and the team-or-workspace alternative. |
-| C12.2.6 | 3 | [C12.2](../data/aisvs/C12.2.md) | Corrected | Restores covert-channel indicators and communication signatures for both malware and command-and-control detection. |
+| C12.2.6 | 3 | [C12.2](../data/aisvs/C12.2.md) | Corrected | Requires both covert-channel indicators and communication signatures for malware and command-and-control detection. |
 | C12.3.1 | 1 | [C12.3](../data/aisvs/C12.3.md) | Corrected | Restores statistically validated methods for monitoring potentially performance-affecting input distribution changes. |
 | C12.3.2 | 2 | [C12.3](../data/aisvs/C12.3.md) | Corrected | Restores identification and flagging across the named factual failure categories. |
 | C12.3.3 | 2 | [C12.3](../data/aisvs/C12.3.md) | Corrected | Restores continuous tracking of rates for trends and sustained degradation. |

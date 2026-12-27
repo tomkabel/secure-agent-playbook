@@ -127,7 +127,7 @@ Sections: `../data/aisvs/C4.1.md`, `../data/aisvs/C4.2.md`, `../data/aisvs/C4.3.
 | C4.1.3 L3 | Workload attestation policy and model loader | Model loading proceeds without prior workload attestation proving the execution environment is untampered. |
 | C4.1.4 L3 | Confidential inference execution settings | A confidential inference service leaves weights unprotected at runtime or fails to isolate the execution environment. |
 | C4.2.1 L2 | GPU firmware versions, signatures and boot records | Accelerator firmware is unpinned or unsigned, or goes unattested at boot. |
-| C4.2.2 L3 | TEE settings and workload evidence | Workload execution lacks a TEE providing hardware-enforced isolation, memory encryption and integrity protection. |
+| C4.2.2 L3 | TEE settings and workload evidence | Execution within a TEE lacks hardware-enforced isolation, memory encryption or integrity protection. If there is no TEE, apply the `N/A` rule for this requirement. |
 | C4.2.3 L3 | Hardware attestation configuration and workload records | An accelerator starts a workload without prior hardware-based integrity attestation. |
 | C4.2.4 L3 | Accelerator memory partitioning and job cleanup | Accelerator memory lacks partition-based isolation between workloads or is left unsanitized between jobs. |
 | C4.2.5 L3 | Accelerator topology and endpoint authentication policy | The interconnect permits unapproved topologies or unauthenticated endpoints. |
@@ -144,10 +144,10 @@ Sections: `../data/aisvs/C5.1.md`, `../data/aisvs/C5.2.md`, `../data/aisvs/C5.3.
 | Requirement | Inspect for evidence | Fail when |
 |---|---|---|
 | C5.1.1 L3 | Identity-provider policy for deployment, weight export, training data access and production configuration changes | A high-risk AI operation lacks a step-up authentication requirement. |
-| C5.1.2 L3 | Agent token and authentication policy for federated or multi-system deployments | An agent authenticates without a short-lived, minimally scoped, cryptographically signed token. |
+| C5.1.2 L3 | Agent token and authentication policy for federated or multi-system deployments | In a federated or multi-system deployment, an agent authenticates without a short-lived, minimally scoped, cryptographically signed token. |
 | C5.2.1 L2 | Policies for datasets, endpoints, vector collections, embedding indices and compute | An AI resource lacks explicit access allow-lists or default-deny enforcement. |
 | C5.2.2 L2 | Identity and authorization checks throughout retrieval and assembly | Any stage fails to enforce the end user's authorization context. |
-| C5.2.3 L2 | Sensitive data inventory and retrieval paths | Sensitive data is provided outside retrieval pipelines or is stored permanently in a model. |
+| C5.2.3 L2 | Sensitive data inventory and retrieval paths | Sensitive data is retrieved outside a retrieval pipeline or stored permanently in a model. |
 | C5.2.4 L2 | Response filtering and requester access policy | Post-inference filtering is absent or fails to prevent disclosure of data the requester is unauthorized to receive. |
 | C5.2.5 L2 | Agent and authorization service deployment | The policy decision point is not isolated from the agent's execution environment. |
 | C5.2.6 L3 | Privileged access to weights, training pipelines and production AI configuration | Access lacks just-in-time grant, a defined maximum session duration or automatic expiry. |
@@ -177,7 +177,7 @@ Sections: `../data/aisvs/C7.1.md`, `../data/aisvs/C7.2.md`, `../data/aisvs/C7.3.
 |---|---|---|
 | C7.1.1 L1 | Output schema, validation and rejection handling | Any model output skips validation against the defined schema or is accepted despite a mismatch. |
 | C7.1.2 L1 | Output length and termination controls | Model-generated output lacks a length limit or a termination control. |
-| C7.1.3 L2 | Decision handling for AI-directed actions | An action proceeds despite a model refusal, reported failure or response the application cannot correctly interpret. |
+| C7.1.3 L2 | Decision handling for AI-directed actions | The application uses an AI response to decide whether to take an action and proceeds despite a model refusal, reported failure or response it cannot correctly interpret. |
 | C7.2.1 L2 | Answer confidence estimation | The system does not estimate the reliability of generated answers. |
 | C7.2.2 L2 | Score threshold and automatic response handling | Below a defined confidence threshold, the application neither automatically blocks the answer nor switches to a fallback message, or no threshold exists. |
 | C7.2.3 L3 | High-risk response policy and checks | A response classified as high-risk by policy receives no additional verification. |
@@ -206,7 +206,7 @@ Sections: `../data/aisvs/C8.1.md`, `../data/aisvs/C8.2.md`, `../data/aisvs/C8.3.
 | C8.2.5 L3 | Memory write-time checks and conflict alerts | New memory content is not checked for contradictions with stored content, or conflicts do not trigger alerts. |
 | C8.3.1 L2 | Vector expiry and retrieval filtering | Retrieval includes an expired vector. |
 | C8.3.2 L2 | Memory reset capability | Memory cannot be reset. |
-| C8.3.3 L3 | Quarantine storage and retrieval filtering | Quarantined content is deleted or appears in any retrieval results. |
+| C8.3.3 L3 | Quarantine storage and retrieval filtering | Quarantined content is not retained or appears in any retrieval result. |
 
 ### C9 Orchestration & Agentic Security
 
@@ -286,7 +286,7 @@ Sections: `../data/aisvs/C10.1.md`, `../data/aisvs/C10.2.md`, `../data/aisvs/C10
 | C10.4.6 L2 | Tool-response signatures, nonces, timestamps and replay detection support | Server tool responses are unsigned, or the signatures fail to cover a unique nonce and timestamp that enable client replay detection. |
 | C10.4.7 L2 | Client installation flow for a local server | Local server installation lacks an explicit user consent dialogue or a cancellation option. |
 | C10.4.8 L3 | Client tool definition snapshots and re-approval gate | The client lacks a tool-definition snapshot, or a modified tool can be invoked without re-approval after its definition changes. |
-| C10.4.9 L2 | Proxy authorization for each requesting client under a shared upstream OAuth client identity | A requesting MCP client can inherit authorization established for a different MCP client. |
+| C10.4.9 L2 | Proxy authorization for each requesting client under a shared upstream OAuth client identity | A proxy using a shared upstream OAuth client identity allows a requesting MCP client to inherit authorization established for a different MCP client. |
 | C10.4.10 L2 | Client endpoint binding and re-approval workflow | Consent or authorization for an approved server is not bound to its approved endpoint, or the client interacts after the endpoint changes without first obtaining user re-approval. |
 | C10.4.11 L1 | Client checks of mirrored-header annotations | The client retains a tool definition containing an invalid mirrored-header annotation or rejects the whole tool list because of the affected tool. |
 | C10.4.12 L2 | Server decoding and comparison of mirrored request headers | The server fails to decode an encoded mirrored header for comparison or accepts a request whose mirrored header differs from the corresponding body value after decoding. |
@@ -311,7 +311,7 @@ Sections: `../data/aisvs/C11.1.md`, `../data/aisvs/C11.2.md`, `../data/aisvs/C11
 | C11.1.3 L1 | Model evaluation coverage by modality | The model is not evaluated against known adversarial techniques relevant to its modality. |
 | C11.1.4 L2 | Model hardening records or provider evidence | Evidence shows the model lacks hardening against adversarial inputs. |
 | C11.1.5 L3 | Automated harmful-content evaluator and threshold | There is no automated evaluator that measures harmful-content rate and flags regressions beyond a defined threshold. |
-| C11.1.6 L2 | Adversarial evaluation and baseline report | The report fails to present adversarial results alongside results for the same tasks with the same scoring and without adversarial input. |
+| C11.1.6 L2 | Adversarial evaluation and baseline report | The report fails to present adversarial results alongside results for the same tasks, scored the same way, with no attack applied. |
 | C11.2.1 L1 | Inference response fields and filtering | An output directly returns a sensitive attribute inferred by the model. |
 | C11.2.2 L1 | Inference endpoint rate limits and extraction threat model | The endpoint lacks a per-principal or global rate limit sized to the extraction threat model. |
 | C11.2.3 L2 | Model output calibration and evaluation | Model outputs are not calibrated to reduce overconfident predictions. |
@@ -336,12 +336,12 @@ Sections: `../data/aisvs/C12.1.md`, `../data/aisvs/C12.2.md`, `../data/aisvs/C12
 | C12.1.2 L2 | Safety-filter and policy decision log samples | Safety filtering or policy decisions are unlogged, or entries lack sufficient detail for moderation audit, debugging or forensic analysis. |
 | C12.1.3 L2 | Inference log schema and redacted entries | An inference event lacks a structured, interoperable log entry containing model identifier, input and output token usage, provider name and operation type. |
 | C12.1.4 L2 | Redacted RAG retrieval log entries | A retrieval event is unlogged or its entry omits the query, retrieved documents or knowledge source. |
-| C12.2.1 L1 | Detection and alert coverage for known jailbreak patterns, injection attempts and adversarial inputs | Jailbreak patterns, prompt injection attempts or adversarial inputs go undetected or do not trigger alerts. |
+| C12.2.1 L1 | Detection and alert coverage for known jailbreak patterns, injection attempts and adversarial inputs | Known jailbreak patterns, prompt injection attempts or adversarial inputs go undetected or do not trigger alerts. |
 | C12.2.2 L2 | Conversation behavior anomaly detector | Behavioral anomaly detection fails to identify unusual conversations, excessive retries or probing behaviors. |
 | C12.2.3 L2 | Custom rules for coordinated jailbreaks, prompt injection and system prompt extraction | Custom rules do not detect the named AI-specific threat patterns. |
 | C12.2.4 L2 | Extraction alert samples | An extraction alert omits offending query metadata. |
 | C12.2.5 L2 | Token usage attribution schema and records | Attribution is missing at any required level: user, session, feature endpoint, or team or workspace. |
-| C12.2.6 L3 | LLM API traffic monitoring rules and records | LLM API traffic lacks monitoring for covert-channel indicators and communication signatures of malware and command-and-control activity. |
+| C12.2.6 L3 | LLM API traffic monitoring rules and records | Monitoring LLM API traffic for malware and command-and-control activity omits either covert-channel indicators or communication signatures. |
 | C12.3.1 L1 | Input drift monitor scope and method validation | Input distribution changes that may affect model performance are unmonitored, or the method lacks statistical validation or is mismatched to the input type. |
 | C12.3.2 L2 | Hallucination monitor categories and flags | The monitors fail to identify and flag factually incorrect, inconsistent or fabricated model outputs. |
 | C12.3.3 L2 | Hallucination rate time-series metrics | Hallucination rates are not tracked as continuous time-series metrics that support trend and sustained degradation analysis. |
