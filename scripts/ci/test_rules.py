@@ -135,6 +135,16 @@ class RuleTest(unittest.TestCase):
         self.write(PLAY, "[`data/asvs/V1.1.md`](../data/asvs/V1.1.md)\n")
         self.assert_passes("R4")
 
+    def test_r4_accepts_a_multiline_link_label(self):
+        self.write(PLAY, "[`data/asvs/V1.1.md`\ncontinued](../data/asvs/V1.1.md)\n")
+        self.assert_passes("R4")
+
+    def test_r4_accepts_nested_play_local_data_links(self):
+        nested = f"{CODE}/plays/mobile"
+        self.write(f"{nested}/checks.md", "[section](data/section.md)\n")
+        self.write(f"{nested}/data/section.md", "content\n")
+        self.assert_passes("R4")
+
     def test_r4_suggests_data_paths_relative_to_nested_plays(self):
         nested = f"{CODE}/plays/mobile/checks.md"
         self.write(nested, "`data/asvs/V1.1.md`\n")

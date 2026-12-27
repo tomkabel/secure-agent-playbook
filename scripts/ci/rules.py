@@ -140,11 +140,11 @@ def references_resolve(repo):
         for path in docs:
             doc, text = repo.root / path, repo.read(path)
             for ref in refs.find_refs(text):
-                if path in plays and ref.target.startswith("data/"):
+                target = refs.resolve(doc, base, ref)
+                if path in plays and ref.target.startswith("data/") and (ref.kind == "path" or not target.exists()):
                     relative = Path(os.path.relpath(base / ref.target, doc.parent)).as_posix()
                     yield path, ref.line, f"{ref.target} must be relative to the play ({relative})"
                     continue
-                target = refs.resolve(doc, base, ref)
                 if not target.is_relative_to(base) or not refs.inside(target, base):
                     yield path, ref.line, f"{ref.target} is outside the plugin"
                 elif not target.exists():

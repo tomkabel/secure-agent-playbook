@@ -129,6 +129,13 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/data/asvs/README.md", self.read_zip("skills/demo.zip"))
 
+    def test_template_rebasing_preserves_a_document_relative_directory(self):
+        self.write(f"{PLUGIN}/skills/demo/references/index.md", "`../references/data/section-XXX.md`\n")
+        self.write(f"{PLUGIN}/skills/demo/references/data/section-one.md", "section\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertEqual(files["demo/references/index.md"], "`./data/section-XXX.md`\n")
+
     def test_root_link_keeps_its_anchor_when_packaged(self):
         self.write(f"{PLUGIN}/data/asvs/V1.1.md", "# Section\n")
         self.write(f"{PLUGIN}/references/linked.md",

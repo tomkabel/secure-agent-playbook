@@ -9,6 +9,7 @@ ${CLAUDE_PLUGIN_ROOT}/.
 """
 import os
 import re
+from bisect import bisect_right
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import unquote
@@ -16,13 +17,16 @@ from urllib.parse import unquote
 ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}/"
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 SPAN = re.compile(r"(`+)(.+?)\1")
-LINK = re.compile(r"(?:(?<!\\)(?:\\\\)*\[(?:\\.|[^\\\[\]]|\[[^\[\]]*\])*)?\]\(\s*<?([^)<>\s]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+LINK = re.compile(
+    r"(?<!\\)(?:\\\\)*\[(?:\\[^\n]|[^\\\[\]\n]|\[[^\[\]\n]*\]|\n(?![ \t]*\n))*"
+    r"\]\([ \t]*<?([^)<>\s]+)>?(?:[ \t]+\"[^\n\"]*\")?[ \t]*\)"
+)
 FOLDERS = r"(?:plays|templates|data|references)"
 END = r"[^\s\"'`)\],;|]*"
 SPAN_PATH = re.compile(
-    rf"(?<![^\s(\"'=])(?:\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}|(?:\.\./)*{FOLDERS}/{END})"
+    rf"(?<![^\s(\"'=])(?:\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}|(?:\.\.?/)*{FOLDERS}/{END}|\./{END}\.md\b)"
 )
-PROSE_PATH = re.compile(rf"(?<![\w/.\-}}])(?:\.\./)*{FOLDERS}/[\w./<>*#-]*\.md\b")
+PROSE_PATH = re.compile(rf"(?<![\w/.\-}}])(?:\.\.?/)*{FOLDERS}/[\w./<>*#-]*\.md\b")
 VAR_PATH = re.compile(rf"\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}")
 PLACEHOLDER = re.compile(r"[<>*{]|##|XXX|\.\.\.")
 
@@ -51,39 +55,49 @@ def lines_outside_fences(text):
 
 
 def find_refs(text):
-    refs = []
-    for number, line, fenced in lines_outside_fences(text):
-        found = {}
+    lines = list(lines_outside_fences(text))
+    masked, offsets, cursor = [], [], 0
+    for _, line, fenced in lines:
+        offsets.append(cursor)
+        cursor += len(line) + 1
+        masked.append(" " * len(line) if fenced else SPAN.sub(lambda match: " " * len(match[0]), line))
+    source = "\n".join(masked)
+    raw = list(text)
+    masked = list(source)
+    links = {}
+    for match in LINK.finditer(source):
+        target = match[1].rstrip(".:")
+        if target and not re.match(r"[a-z][a-z0-9+.-]*:", target, re.I):
+            line_index = bisect_right(offsets, match.start(1)) - 1
+            start = match.start(1) - offsets[line_index]
+            links.setdefault(line_index, {})[start] = Ref(line_index + 1, start, target, "link")
+        # Preserve newlines and columns so spans can be scanned per line.
+        blank = ["\n" if char == "\n" else " " for char in match[0]]
+        raw[match.start() : match.end()] = blank
+        masked[match.start() : match.end()] = blank
 
-        def add(start, target, kind):
+    refs = []
+    for index, (number, line, fenced) in enumerate(lines):
+        found = links.get(index, {})
+        start = offsets[index]
+        raw_line = "".join(raw[start : start + len(line)])
+        masked_line = "".join(masked[start : start + len(line)])
+
+        def add(column, target):
             target = target.rstrip(".:")
             if target:
-                found.setdefault(start, Ref(number, start, target, kind))
+                found.setdefault(column, Ref(number, column, target, "path"))
 
-        raw = list(line)
         if not fenced:
-            masked = list(line)
-            for span in SPAN.finditer(line):
-                masked[span.start() : span.end()] = " " * len(span[0])
-            # Match links on the span-masked line to ignore code examples and
-            # handle code spans in labels. A closing delimiter can continue a label
-            # from a previous line. Only the destination is a reference.
-            for match in LINK.finditer("".join(masked)):
-                target = match[1]
-                if not re.match(r"[a-z][a-z0-9+.-]*:", target, re.I):
-                    add(match.start(1), target, "link")
-                raw[match.start() : match.end()] = " " * len(match[0])
-                masked[match.start() : match.end()] = " " * len(match[0])
-            for span in SPAN.finditer("".join(raw)):
+            for span in SPAN.finditer(raw_line):
                 for match in SPAN_PATH.finditer(span[2]):
-                    add(span.start(2) + match.start(), match[0], "path")
-            for match in PROSE_PATH.finditer("".join(masked)):
-                add(match.start(), match[0], "path")
-        for match in VAR_PATH.finditer("".join(raw)):
-            add(match.start(), match[0], "path")
+                    add(span.start(2) + match.start(), match[0])
+            for match in PROSE_PATH.finditer(masked_line):
+                add(match.start(), match[0])
+        for match in VAR_PATH.finditer(raw_line):
+            add(match.start(), match[0])
         refs.extend(found[key] for key in sorted(found))
     return refs
-
 
 def plugin_of(path):
     """The plugins/<name> folder that holds path."""
@@ -113,7 +127,7 @@ def resolve(doc, plugin, ref):
         target = target[:cut]
     if target.startswith(ROOT_VAR):
         base, target = Path(plugin), target[len(ROOT_VAR) :]
-    elif ref.kind == "link" or target.startswith("../"):
+    elif ref.kind == "link" or target.startswith(("../", "./")):
         base = Path(doc).parent
     else:
         base = Path(plugin)

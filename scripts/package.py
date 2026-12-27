@@ -158,7 +158,7 @@ def rewrite(name, source, plugin, skill, staged):
     here = posixpath.dirname(name) or "."
     by_source = {path: zipped for zipped, path in staged.items()}
     for ref in reversed(refs.find_refs(text)):
-        relative = ref.target.startswith("../") or ref.target.startswith(refs.ROOT_VAR)
+        relative = ref.target.startswith(("../", "./")) or ref.target.startswith(refs.ROOT_VAR)
         if (ref.kind == "path" and not relative) or ref.target.startswith("#"):
             continue
         target = refs.resolve(source, plugin, ref)
@@ -171,7 +171,10 @@ def rewrite(name, source, plugin, skill, staged):
                 root = skill if target.is_relative_to(skill) else plugin
                 directory = target.relative_to(root).as_posix()
                 new = posixpath.join(posixpath.relpath(directory, here), path[cut:])
-                new = new.removeprefix("./")
+                if ref.kind == "path" and here != "." and not new.startswith(("../", "./")):
+                    new = "./" + new
+                elif here == ".":
+                    new = new.removeprefix("./")
             elif target in by_source:
                 zipped = by_source[target]
             elif target.is_dir() and not target.is_relative_to(skill):
@@ -203,7 +206,7 @@ def check_links(entries):
         if not name.endswith(".md"):
             continue
         for ref in refs.find_refs(content.decode("utf-8")):
-            relative = ref.target.startswith("../") or ref.target.startswith(refs.ROOT_VAR)
+            relative = ref.target.startswith(("../", "./")) or ref.target.startswith(refs.ROOT_VAR)
             target, _, fragment = ref.target.partition("#") if ref.kind == "link" else (ref.target, "", "")
             template = refs.placeholder_start(target)
             if ref.kind == "path" and not relative and template is None:
