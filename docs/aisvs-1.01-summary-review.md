@@ -186,7 +186,7 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C9.5.6 | 3 | [C9.5](../data/aisvs/C9.5.md) | Corrected | Restores reevaluation of current backend policy on each privileged action in a long-running session. |
 | C9.5.7 | 2 | [C9.5](../data/aisvs/C9.5.md) | Split | Keeps the delegator's current authority as the delegation ceiling. |
 | C9.6.1 | 1 | [C9.6](../data/aisvs/C9.6.md) | Corrected | Restores immediate manual halt of both inference and outputs. |
-| C9.6.2 | 2 | [C9.6](../data/aisvs/C9.6.md) | Corrected | Fails when the action can still execute after the defined time expires without the required human approval. |
+| C9.6.2 | 2 | [C9.6](../data/aisvs/C9.6.md) | Corrected | Fails when the action can still execute after the defined time expires without human approval granted within that time window. Late approval leaves the original gate unsatisfied. |
 | C9.6.3 | 3 | [C9.6](../data/aisvs/C9.6.md) | Corrected | Requires an out-of-band channel as well as runtime isolation. |
 
 ## C10 Model Context Protocol (MCP) Security

@@ -27,7 +27,7 @@ AISVS covers only what is specific to AI. It assumes the application is also ver
 | If the system has no | Usually `N/A` | Check before excluding |
 |---|---|---|
 | Applicable training or fine-tuning | Only requirements for an absent training or fine-tuning activity | Check both the organization and in-scope providers. A hosted model can have training data even if the organization never trains it. Check feedback loops, embedding model tuning and adapters. C1.3.3 applies to any model used in security-relevant decisions |
-| Self-operated model or accelerators | Nothing for this reason alone | Apply the provider rule to C4.1 and C4.2. Check applicability per requirement, including whether the deployment uses the accelerator, interconnect, TEE or confidential inference capability that the requirement names. C3.2.3, C6.2 and C11 stay in scope |
+| Self-operated model or accelerators | Nothing for this reason alone | Apply the provider rule to C4.1 and C4.2. Check applicability per requirement, including whether the deployment uses the accelerator, interconnect, TEE or confidential inference capability that the requirement names. C3.2.3, C6.2 and C11 stay in scope. Assess C4.1 section guidance for sensitive workloads even when a capability-specific numbered check is inapplicable. |
 | Edge and distributed AI components | C4.3 requirements whose governed device, runtime or packaged artifact is absent | Check edge devices that authenticate to central infrastructure, runtimes at edge gateways, and mobile or desktop apps that ship a model. |
 | Vector store, RAG or agent memory | The C8 requirements for the absent component, plus C7.4.1 to C7.4.3 when there is no RAG | Check vector-backed semantic caches and conversation memory. C7.4.4 applies to generated media independently of RAG |
 | Agents or tool calls | C9 controls that require the absent agent or tool, and C12.4.1 and C12.4.2 if there are no autonomous or security-critical proactive actions | C9.1.2, C9.5.3, C9.6.1 and C12.4.3 can apply to a plain model call |
@@ -212,7 +212,7 @@ Sections: `../data/aisvs/C8.1.md`, `../data/aisvs/C8.2.md`, `../data/aisvs/C8.3.
 
 Sections: `../data/aisvs/C9.1.md`, `../data/aisvs/C9.2.md`, `../data/aisvs/C9.3.md`, `../data/aisvs/C9.4.md`, `../data/aisvs/C9.5.md`, `../data/aisvs/C9.6.md`. List every tool with its side effects first.
 
-For C9.2, apply trusted approval checkpoints to privileged, high-impact or hard-to-reverse agent actions. Apply the runtime enforcement options in C9.2.4 alongside that section guidance and the explicit human approval gate in C9.2.1.
+For C9.2, apply trusted approval checkpoints to privileged, high-impact or hard-to-reverse agent actions. Assess the explicit human approval gate in C9.2.1 and the runtime enforcement options in C9.2.4 against their numbered wording. Report a missing trusted checkpoint under the section guidance when neither numbered requirement captures the gap.
 
 | Requirement | Inspect for evidence | Pinned requirement text |
 |---|---|---|
@@ -403,6 +403,8 @@ List every requirement in scope; `N/A` rows may be grouped by reason.
 State the total as "Met N of M applicable requirements at level L, K not tested", where M is Pass + Fail + Not tested. Do not turn it into a percentage, a chapter grade or a readiness verdict.
 
 Write each `Fail` as a finding in the format of [templates/finding.md](../templates/finding.md), with the requirement ID in **OWASP Ref** and the severity rated by that file's scale, not by the AISVS level. Several requirements failed by one defect share one finding. Assemble the report with [templates/report.md](../templates/report.md) and end with what was not checked and why.
+
+In a separate **AISVS section guidance** section, record confirmed gaps in unnumbered guidance for the assessed system. Cite the section, the affected component and supporting evidence. Include missing protection for sensitive workloads under C4.1 and missing trusted approval under C9.2 where applicable. Use only numbered requirements in the verification totals.
 
 ## References
 
