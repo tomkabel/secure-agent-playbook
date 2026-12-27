@@ -446,6 +446,25 @@ class PackageTest(unittest.TestCase):
         (self.root / PLUGIN / "references" / "guide.md").write_bytes(b"<div>Notice</div>\r\n\r\n# Details\r\n")
         self.assertEqual(self.run_package(), (0, ""))
 
+    def test_backtick_in_link_title_does_not_hide_following_reference(self):
+        self.write(PLAY, '# Procedure\n\n[Guide](../references/guide.md "Literal `")\n'
+                   '**../data/asvs/V1.1.md** and a literal `\n')
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/data/asvs/V1.1.md", self.read_zip("skills/demo.zip"))
+
+    def test_ordered_list_one_with_leading_zero_interrupts_paragraph(self):
+        self.write(PLAY, "# Procedure\n\nA literal `\n01. **../data/asvs/V1.1.md** followed by `\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/data/asvs/V1.1.md", self.read_zip("skills/demo.zip"))
+
+    def test_heading_in_a_list_does_not_block_a_nested_ordered_list(self):
+        self.write(PLAY, "# Procedure\n\n- ## References\n  10. Additional reading\n\n"
+                   "      [Guide](../references/guide.md)\n")
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
     def test_nested_list_markers_on_one_line_keep_a_later_link_visible(self):
         self.write(PLAY, "# Procedure\n\n- - - Setup\n\n      [Guide](../references/guide.md)\n")
         self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")

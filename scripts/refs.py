@@ -34,10 +34,10 @@ HTML_BLOCK = re.compile(
     r"title|tr|track|ul)(?=[\s/>]|$)", re.I,
 )
 HTML_INLINE = r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>"""
-INLINE_TOKEN = re.compile(SPAN.pattern + "|" + HTML_INLINE)
 BRACKETS = re.compile(HTML_INLINE + r"|\\[^\n]|[\[\]]|\n[ \t]*\n")
 LINE_SPAN = re.compile(r"(`+)(.+?)\1")
 LINK_DESTINATION = re.compile(r"\]\([ \t]*<?([^)<>\s]+)>?(?:[ \t]+\"[^\n\"]*\")?[ \t]*\)")
+INLINE_TOKEN = re.compile(SPAN.pattern + "|" + HTML_INLINE + "|" + LINK_DESTINATION.pattern)
 URI_SCHEME = re.compile(r"[a-z][a-z0-9+.-]*:", re.I)
 FOLDERS = r"(?:plays|templates|data|references)"
 END = r"[^\s\"'`)\],;|]*"
@@ -111,7 +111,7 @@ def lines_outside_fences(text):
                     stack.pop()
             if not block_line and content_column - list_indent(depth) < 4:
                 item = PLAIN_LIST_ITEM.match(content)
-            if (item and item[1] not in (None, "1") and paragraph_open
+            if (item and item[1] is not None and int(item[1]) != 1 and paragraph_open
                     and previous_depth == depth and content_column >= previous_indent):
                 item = None
             if item:
@@ -177,7 +177,7 @@ def lines_outside_fences(text):
             block_nested_indents = tuple(list_indent(i) for i in range(1, opener_depth))
             yield number, line, True
         else:
-            paragraph_open = bool(content.strip()) and not block_line
+            paragraph_open = bool(block_content.strip()) and not BLOCK_LINE.match(block_content.lstrip())
             yield number, line, False
         previous_depth = depth
 
@@ -247,7 +247,7 @@ def find_refs(text, *, doc=None, plugin=None):
             paragraph_open, in_list = False, False
         elif not line.strip():
             paragraph_open = False
-        elif item and (in_list or not paragraph_open or item[1] in (None, "1")):
+        elif item and (in_list or not paragraph_open or item[1] is None or int(item[1]) == 1):
             boundaries.add(cursor)
             paragraph_open, in_list = True, True
         else:
