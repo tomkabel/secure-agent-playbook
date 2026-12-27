@@ -198,9 +198,9 @@ class Transcript:
         try:
             event = json.loads(line)
         except ValueError:
-            return
+            return False
         if not isinstance(event, dict):
-            return
+            return False
         kind, message = event.get("type"), object_fields(event.get("message"))
         if kind == "stream_event":
             part = object_fields(event.get("event"))
@@ -269,7 +269,7 @@ class Transcript:
                 else:
                     self.unmatched_replies += 1
                     self.unidentified_usage = merge_usage(self.unidentified_usage or {}, usage)
-                return
+                return True
             associated = ident == self.active_stream_id or (
                 self.anonymous_usage is not None and ident not in self.usage)
             final_output = "output_tokens" in usage and (not associated or self.active_stream_stopped)
@@ -294,7 +294,7 @@ class Transcript:
             content = message.get("content")
             if not isinstance(content, list):
                 self.malformed_turns.add(turn)
-                return
+                return True
             self.completed_turns.add(turn)
             if any(not isinstance(block, (str, dict)) for block in content):
                 self.malformed_turns.add(turn)
@@ -324,6 +324,7 @@ class Transcript:
                         self.ok.add(tool_id)
         elif kind == "result":
             self.result = event
+        return True
 
     def skill_calls(self):
         return [{"skill": str(t["input"].get("skill", "")), "turn": t["turn"]}
@@ -585,7 +586,9 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                 nonlocal result_received
                 line = raw.decode("utf-8", errors="replace")
                 log.write(line + newline)
-                stream.feed(line)
+                valid = stream.feed(line)
+                if not newline and not valid and line.strip() and stream.result is None:
+                    stream.truncated_record = True
                 if stream.result is not None and result_received is None:
                     result_received = received_at
                     if time.monotonic() >= timeout_at:
@@ -646,7 +649,8 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                         pending.extend(lines[0])
                         if len(lines) > 1:
                             for raw in [pending, *lines[1:-1]]:
-                                consume(raw, "\n", chunk_at)
+                                received_at = pending_result_at if pending_result_at is not None else chunk_at
+                                consume(raw, "\n", received_at)
                                 pending_result_at = None
                                 request_trigger_stop()
                             pending = bytearray(lines[-1])
@@ -667,7 +671,7 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                         if stream_closed:
                             consume(pending, "", pending_result_at if pending_result_at is not None else chunk_at)
                         else:
-                            stream.truncated_record = True
+                            stream.truncated_record = stream.result is None
                             log.write(pending.decode("utf-8", errors="replace"))
                     request_trigger_stop()
                     stopped = stopped or (stop_requested is not None and stream.result is None)
@@ -745,6 +749,8 @@ def run_trial(trial, cfg, args, plugins, auth, out):
         missing = (stream.timed_out or stream.truncated_record or incomplete
                    or (not result and not stopped) or (failed and not decided))
         error = "launcher timed out" if stream.timed_out else ""
+        if stream.truncated_record:
+            error = (error + " incomplete terminal transcript record").strip()
         if incomplete:
             error = (error + " incomplete assistant evidence in trigger window").strip()
         if missing or failed:

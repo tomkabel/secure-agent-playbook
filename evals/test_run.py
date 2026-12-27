@@ -870,6 +870,31 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(report["trigger"]["missing"], 1)
 
+    def test_truncated_final_record_at_eof_leaves_spend_incomplete(self):
+        code, report, _, _ = self.run_fake([assistant("a"), '{"type":"result"'],
+                                           "detection", "--limit", "1", final_newline=False)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["detection"]["missing"], 1)
+        self.assertEqual(report["detection"]["cost_usd"], .0021)
+        self.assertEqual(report["detection"]["cost_unknown_attempts"], 1)
+
+    def test_delayed_delimiter_confirms_an_on_time_result(self):
+        settings = run.settings
+        with mock.patch.object(run, "settings", side_effect=lambda kind, args:
+                               {**settings(kind, args), "timeout": .4}):
+            code, report, _, _ = self.run_fake([final(answer(), cost=.35)], "detection", "--limit", "1",
+                                               final_newline=False, terminal_on_term=" ")
+        self.assertEqual(code, 0)
+        self.assertEqual(report["detection"]["trials"], 1)
+        self.assertEqual(report["detection"]["cost_usd"], .35)
+
+    def test_unterminated_status_after_result_does_not_discard_the_score(self):
+        code, report, _, _ = self.run_fake([final(answer(), cost=.35), "status"], "detection",
+                                           "--limit", "1", hold_stdout=True, final_newline=False)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["detection"]["trials"], 1)
+        self.assertEqual(report["detection"]["cost_usd"], .35)
+
     def test_stalled_launcher_does_not_commit_an_unterminated_result(self):
         settings = run.settings
         terminal = final(answer(), cost=.35)
