@@ -171,9 +171,7 @@ def rewrite(name, source, plugin, skill, staged):
                 root = skill if target.is_relative_to(skill) else plugin
                 directory = target.relative_to(root).as_posix()
                 new = posixpath.join(posixpath.relpath(directory, here), path[cut:])
-                if ref.kind == "path" and here != "." and not new.startswith(("../", "./")):
-                    new = "./" + new
-                elif here == ".":
+                if here == ".":
                     new = new.removeprefix("./")
             elif target in by_source:
                 zipped = by_source[target]
@@ -183,6 +181,8 @@ def rewrite(name, source, plugin, skill, staged):
                 continue  # left as written; check_links reports a broken link
             if new is None:
                 new = posixpath.relpath(zipped, here) + ("/" if path.endswith("/") else "")
+            if ref.kind == "path" and here != "." and not new.startswith(("../", "./")):
+                new = "./" + new
             new += mark + anchor
         elif "data" in source.relative_to(plugin).parts[:1]:
             new = upstream_url(source, text, ref.target)

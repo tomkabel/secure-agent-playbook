@@ -135,6 +135,17 @@ class PackageTest(unittest.TestCase):
         self.assertIn("demo/plays/other.md", files)
         self.assertIn("demo/data/asvs/README.md", files)
 
+    def test_independent_paths_in_external_link_labels_are_staged(self):
+        self.write(PLAY, "# Procedure\n[`../data/asvs/README.md`](https://example.invalid)\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/data/asvs/README.md", self.read_zip("skills/demo.zip"))
+
+    def test_concrete_document_relative_path_keeps_its_prefix(self):
+        self.write(f"{PLUGIN}/skills/demo/references/index.md", "`./data/section.md`\n")
+        self.write(f"{PLUGIN}/skills/demo/references/data/section.md", "section\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertEqual(self.read_zip("skills/demo.zip")["demo/references/index.md"], "`./data/section.md`\n")
+
     def test_escaped_bracket_does_not_hide_a_path_reference(self):
         self.write(PLAY, "# Procedure\n\n" + r"\[See `../data/asvs/README.md`](https://example.invalid)" + "\n")
         self.assertEqual(self.run_package(), (0, ""))

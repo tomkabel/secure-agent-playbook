@@ -81,17 +81,17 @@ def find_refs(text):
     source = "\n".join(masked)
     raw = list(text)
     masked = list(source)
-    links = {}
+    links, labels = {}, []
     for label_start, match in markdown_links(source):
         target = match[1].rstrip(".:")
         if target and not re.match(r"[a-z][a-z0-9+.-]*:", target, re.I):
             line_index = bisect_right(offsets, match.start(1)) - 1
             start = match.start(1) - offsets[line_index]
             links.setdefault(line_index, {})[start] = Ref(line_index + 1, start, target, "link")
-        # Preserve newlines and columns so spans can be scanned per line.
-        blank = ["\n" if char == "\n" else " " for char in source[label_start : match.end()]]
-        raw[label_start : match.end()] = blank
-        masked[label_start : match.end()] = blank
+            labels.append((label_start, match.start(), target.split("#", 1)[0]))
+        # Keep independent paths in the label and mask the destination.
+        raw[match.start() : match.end()] = " " * len(match[0])
+        masked[match.start() : match.end()] = " " * len(match[0])
 
     refs = []
     for index, (number, line, fenced) in enumerate(lines):
@@ -102,8 +102,14 @@ def find_refs(text):
 
         def add(column, target):
             target = target.rstrip(".:")
-            if target:
-                found.setdefault(column, Ref(number, column, target, "path"))
+            if not target or column in found:
+                return
+            position = start + column
+            if any(first < position < last and (target == destination or (
+                    target.startswith("data/") and destination.lstrip("./") == target))
+                   for first, last, destination in labels):
+                return
+            found[column] = Ref(number, column, target, "path")
 
         if not fenced:
             for span in SPAN.finditer(raw_line):
