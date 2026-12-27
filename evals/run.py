@@ -337,17 +337,14 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                                        stdout=subprocess.PIPE, stderr=err, start_new_session=True)
 
             def kill(signum=signal.SIGTERM):
-                if process.returncode is None:
-                    try:
-                        os.killpg(process.pid, signum)
-                    except ProcessLookupError:
-                        pass
+                try:
+                    os.killpg(process.pid, signum)
+                except ProcessLookupError:
+                    pass
 
             def exited():
-                if hasattr(os, "waitid"):
-                    # Keep the leader’s PID reserved until after the last group signal.
-                    return os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
-                return process.poll() is not None
+                # Keep the leader’s PID reserved until after the last group signal.
+                return os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
 
             timeout_at = time.monotonic() + cfg["timeout"]
             timer = threading.Timer(cfg["timeout"], kill)
@@ -929,6 +926,8 @@ def main(argv=None):
                 return 0
             if not args.launcher and not shutil.which("claude"):
                 raise RunnerError("claude is not on PATH")
+            if not hasattr(os, "waitid") or not hasattr(os, "WNOWAIT"):
+                raise RunnerError("running trials requires POSIX waitid with WNOWAIT")
             plugins = plugin_dirs(args.plugins)
             (out / "transcripts").mkdir(parents=True, exist_ok=True)
             try:
