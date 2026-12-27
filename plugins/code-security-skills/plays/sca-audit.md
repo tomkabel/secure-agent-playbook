@@ -258,6 +258,17 @@ for (const [parent, manifest] of manifests) {
     }
   }
 }
+const overrideArchives = new Set()
+function collectOverrideArchives(value) {
+  if (value && typeof value === 'object') {
+    for (const child of Object.values(value)) collectOverrideArchives(child)
+  } else if (typeof value === 'string') {
+    const spec = value.startsWith('$') ? Object.assign({}, root.devDependencies,
+      root.optionalDependencies, root.peerDependencies, root.dependencies)[value.slice(1)] : value
+    if (typeof spec === 'string' && /^https?:/i.test(spec)) overrideArchives.add(new URL(spec).href)
+  }
+}
+collectOverrideArchives(root.overrides)
 for (const [install, entry] of packages) {
   if (entry.link || !/(?:^|\/)node_modules\//.test(install)) continue
   const parts = install.split(/(?:^|\/)node_modules\//)
@@ -274,6 +285,8 @@ for (const [install, entry] of packages) {
     if (!artifact || artifact.origin !== registry.origin || artifact.username || artifact.password ||
         !artifact.pathname.startsWith(registry.pathname) || artifact.search || artifact.hash) {
       reason = 'resolved outside the approved registry or from an unverified locator'
+    } else if (overrideArchives.has(artifact.href)) {
+      reason = 'direct archive selected by an npm override'
     }
   }
   if (reason) console.log(JSON.stringify({not_checked: legacyPaths.get(install) || install, reason}))
