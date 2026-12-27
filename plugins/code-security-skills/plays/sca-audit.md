@@ -114,6 +114,8 @@ Run under an operator-controlled network policy that allows outbound registry tr
 
 Use Bash for the setup and the npm audit block below. Save the OSV report path before running npm audit. Set `out=$(mktemp)` again to create a separate private report file for npm. Set `project` to the absolute project directory, `npm_bin` to an absolute path in a trusted npm installation (including its built-in npmrc), and `trusted` and `confidential` to the verified `true` or `false` values. Set `npm_node_dir` to the absolute trusted directory containing the matching `node` executable if it is outside `/usr/bin`. The recipe puts that directory first on its clean PATH. If a shrinkwrap exists, confirm which lockfile the build consumes and set `npm_lockfile` to that filename, even when only the shrinkwrap is present. If the build consumes neither file, record npm audit under Not Checked. npm 11 and earlier give shrinkwrap precedence. npm 12 uses package-lock.json. The recipe copies a selected shrinkwrap to the equivalent package-lock.json format in staging. Treat `confidential` as true if any data the selected npm client may transmit is confidential, including data sent only on fallback. If confidentiality is unknown, leave it unset and skip npm. Set `metadata_approved=true` only after obtaining approval for all such data for this check and registry. Set `registry` and `private_registry_approved` for the approved private registry. Set `egress_origin` to the authorized origin without a trailing slash only after verifying the network policy above, including any approved base-path restriction. The script checks the recorded origin. The operator-controlled policy enforces both origin and path on actual requests.
 
+For a private registry that requires bearer authentication, use an owner-approved read-only token scoped to the approved registry. The owner should run the recipe privately and set `npm_token_file` to an absolute path to an owner-only regular file containing just the token. Keep the token and configuration out of agent inputs and reports. Unset that variable for unauthenticated audits.
+
 ```bash
 (
   stage=
@@ -130,6 +132,8 @@ Use Bash for the setup and the npm audit block below. Save the OSV report path b
     incomplete 'unsupported registry URL'
   fi
   [ "${egress_origin:-}" = "${BASH_REMATCH[1]}" ] || incomplete 'egress policy unverified'
+  registry_path=${registry#"${BASH_REMATCH[1]}"}
+  [[ ! $registry_path =~ (^|/)\.\.?(/|$) && $registry_path != *//* ]] || incomplete 'registry path is not canonical'
   if [ "$registry" != https://registry.npmjs.org/ ] && [ "$registry" != https://registry.npmjs.org ]; then
     [ "${private_registry_approved:-}" = "$registry" ] || incomplete 'private registry approval missing'
   fi
@@ -187,6 +191,23 @@ Use Bash for the setup and the npm audit block below. Save the OSV report path b
     end
   ' package-lock.json || incomplete 'cannot reconcile unversioned dependencies'
   touch user.npmrc global.npmrc || incomplete 'cannot create clean config files'
+  if [ -n "${npm_token_file:-}" ]; then
+    set +x
+    case $registry in
+      https://registry.npmjs.org|https://registry.npmjs.org/) incomplete 'token requires an approved private registry' ;;
+    esac
+    [[ $npm_token_file = /* && -f $npm_token_file && -O $npm_token_file && ! -L $npm_token_file ]] ||
+      incomplete 'private registry token file must be owner-controlled'
+    mode=$(stat -c '%a' -- "$npm_token_file") || incomplete 'cannot check token file permissions'
+    [[ $mode =~ ^[0-7]{3,4}$ ]] && (( (8#$mode & 077) == 0 )) ||
+      incomplete 'private registry token file must be owner-only'
+    token=$(cat -- "$npm_token_file") || incomplete 'cannot read private registry token'
+    [[ $token =~ ^[A-Za-z0-9._~+/-]+=*$ ]] || incomplete 'unsupported private registry token format'
+    scope=${registry#https:}
+    printf '%s/:_authToken=%s\n' "${scope%/}" "$token" > user.npmrc ||
+      incomplete 'cannot stage private registry token'
+    unset token
+  fi
   status=0
   env -i PATH="$node_dir:/usr/bin:/bin" HOME="$stage" TMPDIR="$stage" \
     "$npm_bin" audit --prefix="$stage" --workspaces=false --package-lock-only --ignore-scripts --json --audit-level=info \
@@ -224,7 +245,9 @@ Use Bash for the setup and the npm audit block below. Save the OSV report path b
 )
 ```
 
-Staging excludes the original project, user and global npmrc files and the inherited environment. The registry must accept unauthenticated audit and metadata requests. The recipe removes its staging directory on exit. When npm emits stderr, the recipe saves it to a private file beside the report and prints its location. Review that file privately for skipped packages or incomplete coverage, record only a sanitized reason, and remove it when finished. Record each `not_checked` entry under **Not Checked** and reconcile the selected lockfile with the audit. If validation succeeds, an empty vulnerabilities object in the saved report means npm found no vulnerabilities for the dependency versions it checked. A nonempty object retains findings even when npm exits 1. A missing or invalid report, a transport error or an unsupported layout leaves coverage incomplete.
+Staging excludes the original project, user and global npmrc files and the inherited environment. Only the optional approved token is written to the isolated user configuration. The registry must support the client’s audit and metadata endpoints. The recipe removes its staging directory on exit. When npm emits stderr, the recipe saves it to a private file beside the report and prints its location. Review that file privately for skipped packages or incomplete coverage, record only a sanitized reason, and remove it when finished. Record each `not_checked` entry under **Not Checked** and reconcile the selected lockfile with the audit. If validation succeeds, an empty vulnerabilities object in the saved report means npm found no vulnerabilities for the dependency versions it checked. A nonempty object retains findings even when npm exits 1. A missing or invalid report, a transport error or an unsupported layout leaves coverage incomplete.
+
+If a local dependency or workspace prevents staging, keep npm audit under **Not Checked** for that lockfile. Audit the registry packages separately using the exact names and resolved versions from the build’s effective lockfile. Use cached npm advisories or the per-package OSV lookup below after the applicable disclosure approval. Record that evidence per package, and list local, unmapped or unversioned entries as **Not Checked** until independent evidence establishes their coverage.
 
 The advisory ID is the end of `.via[].url`. `.fixAvailable` describes npm's proposed upgrade. Its object form names a direct dependency and version. Use the affected range in `.via[].range` or osv-scanner to identify the fixed release. Read the installed version from `.packages["<node>"].version` in the selected lockfile, or follow the dependency path in `.dependencies` in a version 1 lockfile.
 
@@ -338,7 +361,7 @@ Report a flag only with the evidence in this table.
 | End of life | A runtime or base-image version (Dockerfile `FROM`, `engines`, `.python-version`, `go` directive) is past the vendor's end-of-life date | Flag with the vendor page |
 | Unused | No import, script or configuration uses a direct dependency (cite the search) | Flag for removal |
 
-Apply the confidentiality rule in step 2 to registry, source-host and license lookups. For an approved `npm view` lookup, use the same verified egress policy, trusted npm and isolated configuration, cache and environment as the audit. Run it from a fresh private directory outside the project with a minimal `package.json` containing `{}` and no project npmrc. Pass `--prefix` with that directory’s absolute path, `--workspaces=false` and `--registry="$registry"` for the approved registry.
+Apply the confidentiality rule in step 2 to registry, source-host and license lookups. For an approved `npm view` lookup, use the same verified egress policy, trusted npm and isolated configuration, cache and environment as the audit. Run it from a fresh private directory outside the project with a minimal `package.json` containing `{}` and no project npmrc. Pass `--prefix` with that directory’s absolute path, `--workspaces=false` and `--registry="$registry"` for the approved registry. For an authenticated lookup, the owner creates the same scoped token entry in the fresh private user configuration and removes it with the temporary directory.
 
 ## Verification
 
