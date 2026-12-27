@@ -79,7 +79,7 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C4.2.4 | 3 | [C4.2](../data/aisvs/C4.2.md) | Corrected | Restores isolation between workloads as well as partitioning and job-to-job sanitization. |
 | C4.2.5 | 3 | [C4.2](../data/aisvs/C4.2.md) | Split | Retains both independent interconnect restrictions. |
 | C4.3.1 | 1 | [C4.3](../data/aisvs/C4.3.md) | Corrected | Restores strong authentication to central infrastructure beyond weak or shared credential examples. |
-| C4.3.2 | 2 | [C4.3](../data/aisvs/C4.3.md) | Corrected | Retains cryptographic signing at packaging and on-device validation of a signature or checksum before loading or inference. |
+| C4.3.2 | 2 | [C4.3](../data/aisvs/C4.3.md) | Corrected | Retains cryptographic signing at packaging and on-device signature or checksum validation. An authenticated source for the expected checksum is useful guidance and is outside the numbered requirement. |
 | C4.3.3 | 3 | [C4.3](../data/aisvs/C4.3.md) | Split | Keeps all three required isolation boundaries in the inference runtime. |
 | C4.3.4 | 3 | [C4.3](../data/aisvs/C4.3.md) | Corrected | Restores sensitive parameters and the local storage scope. |
 | C4.3.5 | 3 | [C4.3](../data/aisvs/C4.3.md) | Corrected | Restores coverage of packaged models and protection against direct extraction from the package or filesystem. |
@@ -181,7 +181,7 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C9.5.1 | 2 | [C9.5](../data/aisvs/C9.5.md) | Corrected | Restores fine-grained runtime authorization over both allowed tools and allowed parameter values. |
 | C9.5.2 | 2 | [C9.5](../data/aisvs/C9.5.md) | Corrected | Keeps this token requirement tied to acting on a user's behalf and checking every downstream call. |
 | C9.5.3 | 2 | [C9.5](../data/aisvs/C9.5.md) | Corrected | Restores mandatory application or policy-engine enforcement of all decisions. |
-| C9.5.4 | 2 | [C9.5](../data/aisvs/C9.5.md) | Corrected | Already keeps runtime credentials out of every model-visible surface, including tool parameters. |
+| C9.5.4 | 2 | [C9.5](../data/aisvs/C9.5.md) | Corrected | Narrows the baseline’s any-secret predicate to the secrets and credentials the agent requires at runtime and keeps them outside model-visible surfaces. |
 | C9.5.5 | 2 | [C9.5](../data/aisvs/C9.5.md) | Corrected | Requires explicit authorization for inter-agent task delegation beyond instances of completely open delegation. |
 | C9.5.6 | 3 | [C9.5](../data/aisvs/C9.5.md) | Corrected | Restores reevaluation of current backend policy on each privileged action in a long-running session. |
 | C9.5.7 | 2 | [C9.5](../data/aisvs/C9.5.md) | Split | Keeps the delegator's current authority as the delegation ceiling. |
