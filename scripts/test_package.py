@@ -119,6 +119,16 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/plays/other.md", self.read_zip("skills/demo.zip"))
 
+    def test_skill_root_rebases_the_directory_of_a_filename_template(self):
+        self.write(SKILL, FILES[SKILL] + "`../../data/mastg/MASTG-TEST-####.md`\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("`data/mastg/MASTG-TEST-####.md`", self.read_zip("skills/demo.zip")["demo/SKILL.md"])
+
+    def test_escaped_bracket_does_not_hide_a_path_reference(self):
+        self.write(PLAY, "# Procedure\n\n" + r"\[See `../data/asvs/README.md`](https://example.invalid)" + "\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/data/asvs/README.md", self.read_zip("skills/demo.zip"))
+
     def test_root_link_keeps_its_anchor_when_packaged(self):
         self.write(f"{PLUGIN}/data/asvs/V1.1.md", "# Section\n")
         self.write(f"{PLUGIN}/references/linked.md",

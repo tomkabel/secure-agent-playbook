@@ -166,15 +166,20 @@ def rewrite(name, source, plugin, skill, staged):
         path, mark, anchor = ref.target.partition("#") if ref.kind == "link" else (ref.target, "", "")
         new = None
         if target.exists() and target.is_relative_to(plugin):
-            if refs.PLACEHOLDER.search(path.replace(refs.ROOT_VAR, "")):
-                continue
-            if target in by_source:
+            cut = refs.placeholder_start(path)
+            if cut is not None:
+                root = skill if target.is_relative_to(skill) else plugin
+                directory = target.relative_to(root).as_posix()
+                new = posixpath.join(posixpath.relpath(directory, here), path[cut:])
+                new = new.removeprefix("./")
+            elif target in by_source:
                 zipped = by_source[target]
             elif target.is_dir() and not target.is_relative_to(skill):
                 zipped = target.relative_to(plugin).as_posix()
             else:
                 continue  # left as written; check_links reports a broken link
-            new = posixpath.relpath(zipped, here) + ("/" if path.endswith("/") else "")
+            if new is None:
+                new = posixpath.relpath(zipped, here) + ("/" if path.endswith("/") else "")
             new += mark + anchor
         elif "data" in source.relative_to(plugin).parts[:1]:
             new = upstream_url(source, text, ref.target)
@@ -199,13 +204,15 @@ def check_links(entries):
             continue
         for ref in refs.find_refs(content.decode("utf-8")):
             relative = ref.target.startswith("../") or ref.target.startswith(refs.ROOT_VAR)
-            if ref.kind == "path" and not relative:
-                continue
             target, _, fragment = ref.target.partition("#") if ref.kind == "link" else (ref.target, "", "")
-            target = target.replace(refs.ROOT_VAR, "/")
-            if refs.PLACEHOLDER.search(target):
+            template = refs.placeholder_start(target)
+            if ref.kind == "path" and not relative and template is None:
                 continue
-            base = "" if target.startswith("/") else posixpath.dirname(name)
+            if template is not None:
+                target, fragment = target[:template] or ".", ""
+            target = target.replace(refs.ROOT_VAR, "/")
+            rooted = ref.kind == "path" and not relative or target.startswith("/")
+            base = "" if rooted else posixpath.dirname(name)
             path = posixpath.normpath(posixpath.join(base, target.lstrip("/"))) if target else name
             path = "" if path == "." else path
             if path not in entries and path not in folders:

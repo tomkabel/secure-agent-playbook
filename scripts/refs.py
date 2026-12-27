@@ -16,7 +16,7 @@ from urllib.parse import unquote
 ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}/"
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 SPAN = re.compile(r"(`+)(.+?)\1")
-LINK = re.compile(r"(?:\[(?:\\.|[^\\\[\]]|\[[^\[\]]*\])*)?\]\(\s*<?([^)<>\s]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+LINK = re.compile(r"(?:(?<!\\)(?:\\\\)*\[(?:\\.|[^\\\[\]]|\[[^\[\]]*\])*)?\]\(\s*<?([^)<>\s]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 FOLDERS = r"(?:plays|templates|data|references)"
 END = r"[^\s\"'`)\],;|]*"
 SPAN_PATH = re.compile(
@@ -92,6 +92,13 @@ def plugin_of(path):
     return Path(*parts[: index + 2])
 
 
+def placeholder_start(target):
+    """Return the start of the first path component that contains a placeholder."""
+    prefix = len(ROOT_VAR) if target.startswith(ROOT_VAR) else 0
+    match = PLACEHOLDER.search(target, prefix)
+    return target.rfind("/", 0, match.start()) + 1 if match else None
+
+
 def resolve(doc, plugin, ref):
     """Return the path a reference points at, lexically normalised.
 
@@ -101,11 +108,9 @@ def resolve(doc, plugin, ref):
     target = ref.target.split("#", 1)[0] if ref.kind == "link" else ref.target
     if not target:
         return Path(doc)
-    placeholder = PLACEHOLDER.search(target.replace(ROOT_VAR, ""))
-    if placeholder:
-        cut = target.replace(ROOT_VAR, "\0" * len(ROOT_VAR))
-        cut = PLACEHOLDER.search(cut).start()
-        target = target[: target.rfind("/", 0, cut) + 1]
+    cut = placeholder_start(target)
+    if cut is not None:
+        target = target[:cut]
     if target.startswith(ROOT_VAR):
         base, target = Path(plugin), target[len(ROOT_VAR) :]
     elif ref.kind == "link" or target.startswith("../"):
