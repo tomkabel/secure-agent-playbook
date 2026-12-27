@@ -959,15 +959,18 @@ def front_matter(lines):
     return 0
 
 
-def description_lines(lines):
+def metadata_values(lines):
     end = front_matter(lines)
     if not end:
-        return {}
+        return
     body = lines[1:end - 1]
     indent = metadata_indent(body)
-    for index, line in enumerate(body):
+    index = 0
+    while index < len(body):
+        line = body[index]
         key = YAML_KEY.fullmatch(line[indent:])
-        if not key or key["name"].strip("\"'") != "description":
+        if not key:
+            index += 1
             continue
         start = indent + key.start("value")
         value = line[start:]
@@ -977,15 +980,23 @@ def description_lines(lines):
             quoted = YAML_QUOTED.match(source)
             if quoted:
                 last = index + source.count("\n", 0, quoted.end())
+        elif value.startswith(("[", "{")):
+            last = flow_end(body, index, value) or index
         else:
             for next_index in range(index + 1, len(body)):
                 candidate = body[next_index]
-                if candidate.strip() and not candidate.startswith(" " * (indent + 1)):
+                nested = candidate.startswith(" " * (indent + 1)) or candidate[indent:].startswith("- ")
+                if candidate.strip() and not nested:
                     break
                 last = next_index
-        result = {index + 2: " " * start + value}
-        result.update((number + 2, body[number]) for number in range(index + 1, last + 1))
-        return result
+        yield key["name"].strip("\"'"), index + 2, [" " * start + value, *body[index + 1:last + 1]]
+        index = last + 1
+
+
+def description_lines(lines):
+    for key, start, values in metadata_values(lines):
+        if key == "description":
+            return {number: line for number, line in enumerate(values, start)}
     return {}
 
 

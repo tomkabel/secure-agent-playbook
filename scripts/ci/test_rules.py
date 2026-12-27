@@ -104,6 +104,16 @@ class RuleTest(unittest.TestCase):
         self.assertIn("https://owasp.org/large.png", urls)
         self.assertNotIn("https://owasp.org/example-path", urls)
 
+    def test_advisory_collects_urls_in_yaml_sequences_and_multiline_values(self):
+        self.write(PLAY, '---\nlinks: [https://owasp.org/first,https://owasp.org/second]\n'
+                   'sources:\n- https://owasp.org/list\nsource: >\n  https://owasp.org/folded\n'
+                   'description: |\n  See https://owasp.org/description for details.\n  ```text\n'
+                   '  https://owasp.org/example-only\n  ```\n---\n')
+        urls, _, _ = links.cited(self.root)
+        for path in ("first", "second", "list", "folded", "description"):
+            self.assertIn(f"https://owasp.org/{path}", urls)
+        self.assertNotIn("https://owasp.org/example-only", urls)
+
     def test_advisory_keeps_plain_metadata_urls_but_ignores_non_http_destinations(self):
         self.write(PLAY, '---\nsource: "https://owasp.org/metadata"\n---\n\n'
                    '<details>\n<a href="mailto:contact@example.org?body=https://owasp.org/embedded">Email</a>\n'

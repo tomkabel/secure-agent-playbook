@@ -12,6 +12,7 @@ import argparse
 import json
 import re
 import sys
+import textwrap
 import time
 import urllib.error
 import urllib.request
@@ -41,42 +42,55 @@ def documents(root):
             yield path
 
 
+def document_urls(text, *, metadata=True):
+    contexts, prefixes = {}, {}
+    blocks = list(refs.lines_outside_fences(text, heading_context=contexts, container_prefixes=prefixes))
+    blocks = refs.mask_html_examples(text, blocks)
+    offsets, inline_blocks, source, _, definitions = refs.inline_regions(blocks, len(text), contexts)
+    source = "".join(refs.mask_spans(source, refs.inline_spans(source, inline_blocks)))
+    markdown_targets = []
+    masked = refs.mask_link_markup(source, inline_blocks, markdown_targets)
+    inline_html = "".join(masked)
+    for token in refs.HEADING_INLINE.finditer(inline_html):
+        if token[0].startswith("<"):
+            refs.blank_range(masked, token.start(), token.end())
+    prose = "".join(masked).split("\n")
+    targets = {}
+
+    for offset, target in markdown_targets:
+        targets.setdefault(bisect_right(offsets, offset), []).append(target)
+    for number, _, block in blocks:
+        if block is None and (found := URL.findall(prose[number - 1])):
+            targets.setdefault(number, []).extend(found)
+    if metadata:
+        html = refs.scan_html(blocks, inline_html, definitions, container_prefixes=prefixes, inline_urls=True)
+        for number, target in html.urls:
+            targets.setdefault(number, []).extend(URL.findall(target))
+        for _, start, values in refs.metadata_values(text.split("\n")):
+            first = values[0].lstrip()
+            block_scalar = re.fullmatch(r"[|>][+\-0-9]*(?:[ \t]+#.*)?", first)
+            if block_scalar:
+                first = ""
+            value = first + "\n" + textwrap.dedent("\n".join(values[1:]))
+            if not block_scalar:
+                value = refs.YAML_FLOW.sub(lambda token: " " * len(token[0]) if token[0].lstrip().startswith("#")
+                                           else token[0], value)
+            if first.startswith(("[", "{")):
+                value = re.sub(refs.YAML_QUOTED.pattern + "|,", lambda token: " " if token[0] == "," else token[0], value)
+            for number, found in document_urls(value, metadata=False).items():
+                targets.setdefault(start + number - 1, []).extend(found)
+    return targets
+
+
 def cited(root):
     """Return {url: place}, {cre id: place} and {cwe id: (place, cited names)}."""
     urls, cres, cwes = {}, {}, {}
     for path in documents(root):
         text = path.read_text(encoding="utf-8")
-        contexts, prefixes = {}, {}
-        blocks = list(refs.lines_outside_fences(text, heading_context=contexts, container_prefixes=prefixes))
-        blocks = refs.mask_html_examples(text, blocks)
-        offsets, inline_blocks, source, _, definitions = refs.inline_regions(blocks, len(text), contexts)
-        source = "".join(refs.mask_spans(source, refs.inline_spans(source, inline_blocks)))
-        markdown_targets = []
-        masked = refs.mask_link_markup(source, inline_blocks, markdown_targets)
-        inline_html = "".join(masked)
-        html = refs.scan_html(blocks, inline_html, definitions, container_prefixes=prefixes, inline_urls=True)
-        for token in refs.HEADING_INLINE.finditer(inline_html):
-            if token[0].startswith("<"):
-                refs.blank_range(masked, token.start(), token.end())
-        prose = "".join(masked).split("\n")
-        targets_by_line = {}
-        for offset, target in markdown_targets:
-            number = bisect_right(offsets, offset)
-            targets_by_line.setdefault(number, []).append(target)
-        for number, target in html.urls:
-            targets_by_line.setdefault(number, []).extend(URL.findall(target))
-        header = [line for number, line, block in blocks if number > 1 and block == "metadata"]
-        indent = refs.metadata_indent(header)
-        for number, line, block in blocks:
+        targets = document_urls(text)
+        for number, line in enumerate(text.split("\n"), 1):
             place = f"{path.relative_to(root).as_posix()}:{number}"
-            targets = targets_by_line.get(number, [])
-            if block is None:
-                targets.extend(URL.findall(prose[number - 1]))
-            elif block == "metadata":
-                key = refs.YAML_KEY.fullmatch(line[indent:])
-                if key and (url := URL.match(key["value"].lstrip("\"'"))):
-                    targets.append(url[0])
-            for url in targets:
+            for url in targets.get(number, ()):
                 url = url.rstrip(".,:;")
                 if PUBLIC.match(url) and not SKIP.search(url):
                     urls.setdefault(url, place)
