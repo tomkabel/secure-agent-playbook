@@ -355,7 +355,12 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                 with selectors.DefaultSelector() as selector:
                     selector.register(process.stdout, selectors.EVENT_READ)
                     pending = bytearray()
-                    while (remaining := deadline - time.monotonic()) > 0 and selector.select(remaining):
+                    while (remaining := deadline - time.monotonic()) > 0:
+                        if not selector.select(min(remaining, 0.25)):
+                            # A detached descendant can keep stdout open after the launcher exits.
+                            if stream.result is not None and process.poll() is not None:
+                                break
+                            continue
                         chunk = process.stdout.read1(65536)
                         if not chunk:
                             break
@@ -372,16 +377,17 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                                     and cfg["kind"] == "trigger" and time.monotonic() < timeout_at):
                                 want_stop = stream.should_stop(cfg["follow"], plugins)
                         pending = bytearray(lines[-1])
-                        if stream.result is not None or want_stop:
-                            # A terminal event can arrive even if a descendant holds stdout open.
+                        if want_stop and stream.result is None:
+                            stopped = True
+                            kill()
                             deadline = min(deadline, time.monotonic() + 1)
-                            if stream.result is None:
-                                stopped = True
-                                kill()
                     if pending:
                         line = pending.decode("utf-8", errors="replace")
                         log.write(line)
                         stream.feed(line)
+                        if (not stopped and stream.result is None and cfg["kind"] == "trigger"
+                                and time.monotonic() < timeout_at):
+                            stopped = stream.should_stop(cfg["follow"], plugins)
             finally:
                 timer.cancel()
                 if time.monotonic() >= deadline:

@@ -589,6 +589,12 @@ class CommandLineTest(unittest.TestCase):
         self.assertTrue(row["stopped"])
         self.assertFalse(row["missing"])
 
+    def test_a_last_assistant_line_can_score_without_a_newline(self):
+        line = assistant("a", use("skill", "Skill", skill="code-security-skills:sca-audit"))
+        code, report, _, _ = self.run_fake([line], "trigger", "--limit", "1", final_newline=False)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["trials"], 1)
+
     def test_turn_limit_with_missing_assistant_content_is_not_a_score(self):
         malformed = json.dumps({"type": "assistant", "message": {"id": "lost", "content": None}})
         terminal = final("", subtype="error_max_turns", cost=.01, error=True)
