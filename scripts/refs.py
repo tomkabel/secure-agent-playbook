@@ -657,20 +657,11 @@ def image_link(text, label_start):
     return (len(prefix) - len(prefix.rstrip("\\"))) % 2 == 0
 
 
-def find_refs(text, *, doc=None, plugin=None, archive_has_path=None):
+def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_metadata=False):
     text = text.replace("\r\n", "\n")
     contexts, prefixes = {}, {}
     lines = list(lines_outside_fences(text, heading_context=contexts, container_prefixes=prefixes))
     lines = mask_html_examples(text, lines)
-    descriptions = description_lines(text.split("\n"))
-    description_blocks = {}
-    if descriptions:
-        start = min(descriptions)
-        value, _ = metadata_markdown(list(descriptions.values()))
-        value_blocks = mask_html_examples(value, list(lines_outside_fences(value)))
-        description_blocks = {start + number - 1: block for number, _, block in value_blocks}
-    lines = [(number, descriptions[number], description_blocks.get(number)) if number in descriptions else (number, line, block)
-             for number, line, block in lines]
     offsets, blocks, source, _, definitions = inline_regions(lines, len(text), contexts)
     spans = inline_spans(source, blocks)
     raw = list(text)
@@ -701,9 +692,9 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None):
     html_source = list(masked)
     for start, end in image_labels:
         blank_range(html_source, start, end)
-    for ref in scan_html(lines, "".join(html_source), definitions | descriptions.keys(),
-                         container_prefixes=prefixes).links:
-        links.setdefault(ref.line - 1, {})[ref.start] = ref
+    for ref in scan_html(lines, "".join(html_source), definitions, container_prefixes=prefixes).links:
+        if not inside_metadata or ref.raw_target is None:
+            links.setdefault(ref.line - 1, {})[ref.start] = ref
         if ref.raw_target is not None:
             start = offsets[ref.line - 1] + ref.start
             end = start + len(ref.raw_target)
@@ -788,7 +779,20 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None):
             if not any(first <= start + match.start() < end for first, end in ignored_html):
                 add(match.start(), match[0])
         refs.extend(found[key] for key in sorted(found))
-    return refs
+    if inside_metadata:
+        return refs
+    by_position = {(ref.line, ref.start): ref for ref in refs}
+    for _, first_line, values in metadata_values(text.split("\n")):
+        value, _ = metadata_markdown(values)
+        value_lines = value.split("\n")
+        for ref in find_refs(value, doc=doc, plugin=plugin, archive_has_path=archive_has_path, inside_metadata=True):
+            index = ref.line - 1
+            if index >= len(values):
+                continue
+            number = first_line + index
+            column = ref.start + len(values[index]) - len(value_lines[index])
+            by_position[number, column] = ref._replace(line=number, start=column)
+    return [by_position[position] for position in sorted(by_position)]
 
 
 def plugin_of(path):
@@ -1006,13 +1010,6 @@ def metadata_markdown(values):
     if block_scalar:
         first = ""
     return first + "\n" + textwrap.dedent("\n".join(values[1:])), block_scalar
-
-
-def description_lines(lines):
-    for key, start, values in metadata_values(lines):
-        if key == "description":
-            return {number: line for number, line in enumerate(values, start)}
-    return {}
 
 
 def mask_link_markup(source, blocks, destinations=None):

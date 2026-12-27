@@ -685,16 +685,22 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/required.md", self.read_zip("skills/demo.zip"))
 
-    def test_skill_description_keeps_markdown_links_and_prose_paths(self):
-        self.write(SKILL, '---\nname: demo\ndescription: |\n'
-                   '  See [the guide](../../references/description-link.md).\n'
-                   '  Also read ../../references/description-path.md.\n---\n# Demo\n')
-        for name in ("description-link", "description-path"):
+    def test_metadata_keeps_markdown_links_and_visible_html_paths(self):
+        self.write(SKILL, '---\nname: demo\n'
+                   'summary: "Read [the summary guide](../../references/summary.md)."\n'
+                   'description: |\n'
+                   '  See [the guide](../../references/description-link.md).\n\n'
+                   '  <details>\n  Also read ../../references/description-path.md.\n  </details>\n'
+                   '---\n# Demo\n')
+        for name in ("description-link", "description-path", "summary"):
             self.write(f"{PLUGIN}/references/{name}.md", "# Guide\n")
         self.assertEqual(self.run_package(), (0, ""))
         files = self.read_zip("skills/demo.zip")
         self.assertIn("[the guide](references/description-link.md)", files["demo/SKILL.md"])
         self.assertIn("read references/description-path.md.", files["demo/SKILL.md"])
+        self.assertIn("[the summary guide](references/summary.md)", files["demo/SKILL.md"])
+        self.assertIn("demo/references/description-path.md", files)
+        self.assertIn("demo/references/summary.md", files)
 
     def test_inline_url_masking_stops_before_adjacent_quoted_path(self):
         self.write(SKILL, '`["https://owasp.org/","../../references/adjacent.md"]`\n')
