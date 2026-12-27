@@ -124,6 +124,17 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("`data/mastg/MASTG-TEST-####.md`", self.read_zip("skills/demo.zip")["demo/SKILL.md"])
 
+    def test_linked_image_and_explicit_paths_in_labels_are_staged(self):
+        self.write(PLAY, "# Procedure\n"
+                   "[![Preview](../references/preview.png)](other.md)\n"
+                   "[`${CLAUDE_PLUGIN_ROOT}/data/asvs/README.md`](https://example.invalid)\n")
+        self.write(f"{PLUGIN}/references/preview.png", "fixture bytes")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/references/preview.png", files)
+        self.assertIn("demo/plays/other.md", files)
+        self.assertIn("demo/data/asvs/README.md", files)
+
     def test_escaped_bracket_does_not_hide_a_path_reference(self):
         self.write(PLAY, "# Procedure\n\n" + r"\[See `../data/asvs/README.md`](https://example.invalid)" + "\n")
         self.assertEqual(self.run_package(), (0, ""))

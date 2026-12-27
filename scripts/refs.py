@@ -17,10 +17,8 @@ from urllib.parse import unquote
 ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}/"
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 SPAN = re.compile(r"(`+)(.+?)\1")
-LINK = re.compile(
-    r"(?<!\\)(?:\\\\)*\[(?:\\[^\n]|[^\\\[\]\n]|\[[^\[\]\n]*\]|\n(?![ \t]*\n))*"
-    r"\]\([ \t]*<?([^)<>\s]+)>?(?:[ \t]+\"[^\n\"]*\")?[ \t]*\)"
-)
+BRACKETS = re.compile(r"\\[^\n]|[\[\]]|\n[ \t]*\n")
+LINK_DESTINATION = re.compile(r"\]\([ \t]*<?([^)<>\s]+)>?(?:[ \t]+\"[^\n\"]*\")?[ \t]*\)")
 FOLDERS = r"(?:plays|templates|data|references)"
 END = r"[^\s\"'`)\],;|]*"
 SPAN_PATH = re.compile(
@@ -54,6 +52,25 @@ def lines_outside_fences(text):
             yield number, line, False
 
 
+def markdown_links(text):
+    """Yield a label start and destination match, including nested images."""
+    labels = []
+    after_destination = 0
+    for token in BRACKETS.finditer(text):
+        if token.start() < after_destination:
+            continue
+        if token[0] == "[":
+            labels.append(token.start())
+        elif token[0] == "]" and labels:
+            start = labels.pop()
+            destination = LINK_DESTINATION.match(text, token.start())
+            if destination:
+                after_destination = destination.end()
+                yield start, destination
+        elif token[0].startswith("\n"):
+            labels.clear()
+
+
 def find_refs(text):
     lines = list(lines_outside_fences(text))
     masked, offsets, cursor = [], [], 0
@@ -65,16 +82,16 @@ def find_refs(text):
     raw = list(text)
     masked = list(source)
     links = {}
-    for match in LINK.finditer(source):
+    for label_start, match in markdown_links(source):
         target = match[1].rstrip(".:")
         if target and not re.match(r"[a-z][a-z0-9+.-]*:", target, re.I):
             line_index = bisect_right(offsets, match.start(1)) - 1
             start = match.start(1) - offsets[line_index]
             links.setdefault(line_index, {})[start] = Ref(line_index + 1, start, target, "link")
         # Preserve newlines and columns so spans can be scanned per line.
-        blank = ["\n" if char == "\n" else " " for char in match[0]]
-        raw[match.start() : match.end()] = blank
-        masked[match.start() : match.end()] = blank
+        blank = ["\n" if char == "\n" else " " for char in source[label_start : match.end()]]
+        raw[label_start : match.end()] = blank
+        masked[label_start : match.end()] = blank
 
     refs = []
     for index, (number, line, fenced) in enumerate(lines):
@@ -94,7 +111,7 @@ def find_refs(text):
                     add(span.start(2) + match.start(), match[0])
             for match in PROSE_PATH.finditer(masked_line):
                 add(match.start(), match[0])
-        for match in VAR_PATH.finditer(raw_line):
+        for match in VAR_PATH.finditer(line):
             add(match.start(), match[0])
         refs.extend(found[key] for key in sorted(found))
     return refs
