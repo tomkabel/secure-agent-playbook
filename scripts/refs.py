@@ -16,7 +16,7 @@ from urllib.parse import unquote
 
 ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}/"
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
-SPAN = re.compile(r"(`+)(.+?)\1")
+SPAN = re.compile(r"(?<!`)(`+)(?!`)((?:[^\n]|\n(?![ \t]*\n))+?)(?<!`)\1(?!`)")
 BRACKETS = re.compile(
     r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>|\\[^\n]|[\[\]]|\n[ \t]*\n"""
 )
@@ -79,8 +79,10 @@ def find_refs(text, *, doc=None, plugin=None):
     for _, line, fenced in lines:
         offsets.append(cursor)
         cursor += len(line) + 1
-        masked.append(" " * len(line) if fenced else SPAN.sub(lambda match: " " * len(match[0]), line))
-    source = "\n".join(masked)
+        masked.append(" " * len(line) if fenced else line)
+    source = SPAN.sub(
+        lambda match: "".join("\n" if char == "\n" else " " for char in match[0]), "\n".join(masked)
+    )
     raw = list(text)
     masked = list(source)
     links, labels = {}, []
@@ -108,8 +110,8 @@ def find_refs(text, *, doc=None, plugin=None):
                 return
             ref = Ref(number, column, target, "path")
             position = start + column
-            if doc is not None and any(
-                    first < position < last
+            if doc is not None and placeholder_start(ref.target) is None and any(
+                    first < position < last and placeholder_start(destination) is None
                     and resolve(doc, plugin, ref) == resolve(doc, plugin, Ref(number, column, destination, "link"))
                     for first, last, destination in labels):
                 return

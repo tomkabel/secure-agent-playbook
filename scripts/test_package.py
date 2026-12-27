@@ -174,6 +174,11 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/plays/other.md", self.read_zip("skills/demo.zip"))
 
+    def test_multiline_code_span_masks_label_brackets(self):
+        self.write(PLAY, "# Procedure\n[Syntax `open\n] close`](other.md)\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/plays/other.md", self.read_zip("skills/demo.zip"))
+
     def test_escaped_bracket_does_not_hide_a_path_reference(self):
         self.write(PLAY, "# Procedure\n\n" + r"\[See `../data/asvs/README.md`](https://example.invalid)" + "\n")
         self.assertEqual(self.run_package(), (0, ""))

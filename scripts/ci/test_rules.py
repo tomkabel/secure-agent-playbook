@@ -145,6 +145,10 @@ class RuleTest(unittest.TestCase):
         self.write(f"{nested}/data/section.md", "content\n")
         self.assert_passes("R4")
 
+    def test_r4_does_not_omit_template_in_directory_link_label(self):
+        self.write(PLAY, "[Use `data/asvs/V<section>.md`](../data/asvs/)\n")
+        self.assert_fails("R4", PLAY, "must be relative to the play")
+
     def test_r4_suggests_data_paths_relative_to_nested_plays(self):
         nested = f"{CODE}/plays/mobile/checks.md"
         self.write(nested, "`data/asvs/V1.1.md`\n")
