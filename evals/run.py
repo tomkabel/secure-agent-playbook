@@ -149,12 +149,21 @@ class Transcript:
         self.active_stream_matched = False
         self.latest_started_turn = 0
         self.unidentified_open = False
-        self.earlier_open_usage = False
+        self.incomplete_usage_ids = set()
+        self.incomplete_unidentified_usage = False
+        self.incomplete_anonymous_usage = False
         self.tools = []
         self.ok = set()
         self.result = None
         self.timed_out = False
         self.open = None  # id of the message whose final token count has not arrived
+
+    def note_unfinished_stream(self):
+        if not self.active_final_output:
+            if self.open:
+                self.incomplete_usage_ids.add(self.open)
+            elif self.unidentified_open:
+                self.incomplete_anonymous_usage = True
 
     def feed(self, line):
         try:
@@ -170,10 +179,12 @@ class Transcript:
                 start = object_fields(part.get("message"))
                 ident = start.get("id")
                 usage = usage_counters(start.get("usage"))
-                self.earlier_open_usage |= (self.open is not None or self.unidentified_open) and not self.active_final_output
+                self.note_unfinished_stream()
                 self.active_final_output = False
                 if self.anonymous_usage is not None:
                     self.unidentified_streams.append(self.anonymous_usage)
+                    self.incomplete_unidentified_usage |= self.incomplete_anonymous_usage
+                    self.incomplete_anonymous_usage = False
                     self.anonymous_usage = None
                 self.active_stream_matched = False
                 self.unidentified_open = not isinstance(ident, str) or not ident
@@ -198,10 +209,12 @@ class Transcript:
                     self.anonymous_usage = merge_usage(self.anonymous_usage, usage)
                 if "output_tokens" in usage:
                     self.active_final_output = True
+                    self.incomplete_usage_ids.discard(self.active_stream_id)
+                    self.incomplete_anonymous_usage = False
                     self.open = None
                     self.unidentified_open = False
             elif part.get("type") == "message_stop":
-                self.earlier_open_usage |= (self.open is not None or self.unidentified_open) and not self.active_final_output
+                self.note_unfinished_stream()
                 self.open = None
                 self.unidentified_open = False
         elif kind == "assistant":
@@ -215,10 +228,14 @@ class Transcript:
                     self.usage[active] = merge_usage(self.usage[active], usage)
                     self.active_stream_matched = True
                     self.active_final_output |= "output_tokens" in usage
+                    if "output_tokens" in usage:
+                        self.incomplete_usage_ids.discard(active)
                 elif self.anonymous_usage is not None:
                     self.anonymous_usage = merge_usage(self.anonymous_usage, usage)
                     self.anonymous_had_assistant = True
                     self.active_final_output |= "output_tokens" in usage
+                    if "output_tokens" in usage:
+                        self.incomplete_anonymous_usage = False
                 else:
                     self.unmatched_replies += 1
                     self.unidentified_usage = merge_usage(self.unidentified_usage or {}, usage)
@@ -228,11 +245,16 @@ class Transcript:
                 usage = merge_usage(self.anonymous_usage, usage)
                 self.active_stream_id = ident
                 self.open = ident if self.unidentified_open else None
+                if self.incomplete_anonymous_usage and not final_output:
+                    self.incomplete_usage_ids.add(ident)
+                self.incomplete_anonymous_usage = False
                 self.anonymous_usage = None
                 self.unidentified_open = False
                 if self.anonymous_first_unknown and not self.anonymous_had_assistant:
                     self.unknown_turn = None
             self.usage[ident] = merge_usage(self.usage.get(ident, {}), usage)
+            if final_output:
+                self.incomplete_usage_ids.discard(ident)
             if ident == self.active_stream_id:
                 self.active_stream_matched = True
                 self.active_final_output |= final_output
@@ -337,7 +359,8 @@ class Transcript:
         usage = [*self.usage.values(), *self.unidentified_streams]
         usage.extend(counters for counters in (self.anonymous_usage, self.unidentified_usage)
                      if counters is not None)
-        return (self.earlier_open_usage or self.unmatched_replies > 1 or not usage
+        return (bool(self.incomplete_usage_ids) or self.incomplete_unidentified_usage
+                or self.incomplete_anonymous_usage or self.unmatched_replies > 1 or not usage
                 or any(not required <= counters.keys() for counters in usage))
 
     def cost(self):
@@ -535,7 +558,7 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                         if launcher_exited:
                             deadline = min(deadline, time.monotonic() + 1)
                             remaining = deadline - time.monotonic()
-                        if stop_requested is not None and not stopped and stream.result is None:
+                        if stream.result is None and pending.rstrip().endswith(b"}"):
                             try:
                                 record = object_fields(json.loads(pending))
                             except ValueError:
@@ -543,16 +566,16 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                             if record.get("type") == "result":
                                 stream.result = record
                                 result_received = time.monotonic()
+                        if stop_requested is not None and not stopped and stream.result is None:
+                            settle = stop_requested + .15 - time.monotonic()
+                            if settle <= 0:
+                                stopped = True
+                                if not launcher_exited:
+                                    terminate("trigger")
+                                    deadline = min(deadline, time.monotonic() + 10)
+                                remaining = deadline - time.monotonic()
                             else:
-                                settle = stop_requested + .15 - time.monotonic()
-                                if settle <= 0:
-                                    stopped = True
-                                    if not launcher_exited:
-                                        terminate("trigger")
-                                        deadline = min(deadline, time.monotonic() + 10)
-                                    remaining = deadline - time.monotonic()
-                                else:
-                                    poll_timeout = min(poll_timeout, settle)
+                                poll_timeout = min(poll_timeout, settle)
                         if not selector.select(max(0, min(remaining, poll_timeout))):
                             # A detached descendant can keep stdout open after the launcher exits.
                             if launcher_exited:
@@ -654,7 +677,7 @@ def run_trial(trial, cfg, args, plugins, auth, out):
             break
         time.sleep(args.retry_wait)
     return {"key": trial["key"], "unit": trial["unit"], "k": trial["k"], "named": trial.get("named"),
-            "stop": stop, "stopped": stopped, "text": result.get("result") or "",
+            "stop": stop, "stopped": stopped, "timed_out": stream.timed_out, "text": result.get("result") or "",
             "skill_calls": calls, "opened": opened,
             "follow_up_incomplete": follow_up_incomplete,
             "cost": round(spent, 6), "estimated": estimated, "cost_unknown_attempts": unknown,
@@ -698,7 +721,7 @@ def run_kind(kind, args, plugins, auth, out, budget):
     path = out / f"{kind}.jsonl"
     previous = {row["key"]: row for row in read_jsonl(path)}
     done = {key for key, row in previous.items() if not row.get("missing")}
-    capped = {key for key, row in previous.items() if row.get("missing") and row.get("stop") in LIMIT_STOPS}
+    capped = {key for key, row in previous.items() if row.get("missing") and not row.get("timed_out") and row.get("stop") in LIMIT_STOPS}
     wanted = trials(kind, args)
     queue = [t for t in wanted if t["key"] not in done and t["key"] not in capped]
     wanted_keys = {trial["key"] for trial in wanted}
@@ -729,8 +752,9 @@ def run_kind(kind, args, plugins, auth, out, budget):
                 if row:
                     state["spent"] += row["cost"]
                     state["scored"] += not row["missing"]
-                    state["capped"] += row["missing"] and row["stop"] in LIMIT_STOPS
-                    execution_failed = row["missing"] and row["stop"] not in LIMIT_STOPS
+                    limit_stop = row["stop"] in LIMIT_STOPS and not row["timed_out"]
+                    state["capped"] += row["missing"] and limit_stop
+                    execution_failed = row["missing"] and not limit_stop
                     state["missing"] = state["missing"] + 1 if execution_failed else 0
                     if row["fatal"] or state["missing"] >= 5:
                         state["abort"] = state["abort"] or f"claude failed: {row['error'] or 'no output'}"

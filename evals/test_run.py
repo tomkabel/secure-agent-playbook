@@ -163,6 +163,15 @@ class TranscriptTest(unittest.TestCase):
         stop = json.dumps({"type": "stream_event", "event": {"type": "message_stop"}})
         self.assertTrue(read([start, stop]).usage_incomplete())
 
+    def test_late_identified_usage_resolves_an_incomplete_stream(self):
+        start = json.dumps({"type": "stream_event", "event": {"type": "message_start",
+            "message": {"id": "a", "usage": {"input_tokens": 1000}}}})
+        stop = json.dumps({"type": "stream_event", "event": {"type": "message_stop"}})
+        stream = read([start, stop])
+        self.assertTrue(stream.usage_incomplete())
+        stream.feed(assistant("a"))
+        self.assertFalse(stream.usage_incomplete())
+
     def test_multiple_unmatched_replies_make_the_estimate_uncertain(self):
         stream = read([assistant(None, output=100), assistant(None, output=200)])
         self.assertTrue(stream.usage_incomplete())
@@ -369,7 +378,7 @@ class CommandLineTest(unittest.TestCase):
 
     def run_fake(self, lines, *argv, hang=False, hold_stdout=False, detached=True, final_newline=True,
                  cleanup=False, cleanup_on_term=False, split_result=False, separate_result=False,
-                 terminal_on_term=None, exit_code=0, out=None, error=""):
+                 terminal_on_term=None, exit_code=0, finish_delay=None, out=None, error=""):
         """run.py with a launcher that prints canned lines instead of calling claude."""
         if not (run.WAITID_SUPPORTED or run.KQUEUE_SUPPORTED):
             self.skipTest("trial process cleanup requires waitid with WNOWAIT or kqueue")
@@ -407,6 +416,7 @@ class CommandLineTest(unittest.TestCase):
                             + ("import os\nos.close(1)\ntime.sleep(.2)\n"
                                "print('launcher cleanup completed', file=sys.stderr, flush=True)\n" if cleanup else "")
                             + ("time.sleep(60)\n" if hang or cleanup_on_term or terminal_on_term else "")
+                            + (f"time.sleep({finish_delay!r})\n" if finish_delay is not None else "")
                             + f"raise SystemExit({exit_code})\n")
             out = out or Path(folder) / "out"
             stdout, stderr = io.StringIO(), io.StringIO()
@@ -720,6 +730,34 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(report["detection"]["cost_usd"], .35)
         self.assertEqual(report["detection"]["missing"], 1)
+
+    def test_complete_unterminated_result_is_seen_before_launcher_timeout(self):
+        settings = run.settings
+        with mock.patch.object(run, "settings", side_effect=lambda kind, args:
+                               {**settings(kind, args), "timeout": 1}):
+            code, report, _, _ = self.run_fake([final(answer(), cost=.35)], "detection", "--limit", "1",
+                                               final_newline=False, finish_delay=1.5)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["detection"]["trials"], 1)
+        self.assertEqual(report["detection"]["cost_usd"], .35)
+
+    def test_late_cli_budget_cutoff_does_not_block_resume_after_timeout(self):
+        terminal = final("", subtype="error_max_budget_usd", cost=.35, error=True)
+        settings = run.settings
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(
+                run, "settings", side_effect=lambda kind, args: {**settings(kind, args), "timeout": .6}):
+            out = Path(folder)
+            args = ("detection", "--limit", "1")
+            code, report, _, _ = self.run_fake([], *args, terminal_on_term=terminal, out=out)
+            self.assertEqual(code, 0)
+            self.assertEqual(report["detection"]["missing"], 1)
+            [row] = run.read_jsonl(out / "detection.jsonl")
+            self.assertTrue(row["timed_out"])
+            self.assertEqual(row["stop"], "error_max_budget_usd")
+            code, report, _, _ = self.run_fake([final(answer())], *args, out=out)
+            self.assertEqual(code, 0)
+            self.assertEqual(report["detection"]["trials"], 1)
+            self.assertEqual(report["detection"]["cost_usd"], .36)
 
     def test_stopping_at_the_next_turn_records_unfinished_usage(self):
         next_turn = json.dumps({"type": "stream_event", "event": {
