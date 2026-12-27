@@ -348,7 +348,8 @@ def run_trial(trial, cfg, args, plugins, auth, out):
             errors = [*errors, "invalid result subtype"]
         failed = bool(result.get("is_error") or errors or (stop or "").startswith("error_"))
         follow = cfg.get("follow", False)
-        full_window = not follow and not stream.open and len(stream.usage) >= TRIGGER_WINDOW
+        full_window = not stream.open and len(stream.usage) >= TRIGGER_WINDOW and (
+            not follow or not any(call["turn"] <= TRIGGER_WINDOW for call in stream.skill_calls()))
         decided = stop in LIMIT_STOPS and (
             cfg["kind"] != "trigger" or full_window or stream.should_stop(follow, plugins)
             or (stop == "error_max_turns" and bool(stream.usage)))

@@ -406,9 +406,12 @@ class CommandLineTest(unittest.TestCase):
     def test_trigger_budget_limit_respects_the_scoring_window(self):
         lines = [assistant(f"m{i}") for i in range(run.TRIGGER_WINDOW)]
         terminal = final("", subtype="error_max_budget_usd", cost=.01, error=True)
-        code, report, _, _ = self.run_fake([*lines, terminal], "trigger", "--limit", "1", "--max-turns", "6")
-        self.assertEqual(code, 0)
-        self.assertEqual(report["trigger"]["trials"], 1)
+        for options in ((), ("--follow",)):
+            with self.subTest(options=options):
+                code, report, _, _ = self.run_fake([*lines, terminal], "trigger", "--limit", "1",
+                                                   "--max-turns", "6", *options)
+                self.assertEqual(code, 0)
+                self.assertEqual(report["trigger"]["trials"], 1)
         code, report, _, _ = self.run_fake([lines[0], terminal], "trigger", "--limit", "6", "--workers", "1")
         self.assertEqual(code, 0)
         self.assertEqual(report["trigger"]["missing"], 6)
