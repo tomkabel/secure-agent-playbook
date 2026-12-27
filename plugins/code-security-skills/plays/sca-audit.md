@@ -114,6 +114,8 @@ Run under an operator-controlled network policy that allows outbound registry tr
 
 Use Bash for the setup and the npm audit block below. Leave the OSV report in `osv_report`. Create a separate private destination for npm with `out=$(mktemp)`. Set `project` to the absolute directory containing the inputs to audit. For confidential inputs, first copy the manifest and build’s effective lockfile together into a fresh owner-only directory outside the live checkout. Reconcile and approve the copies as a pair. Point `project` at that stable private snapshot and keep it unchanged through the audit. Set `npm_bin` to an absolute path in a trusted npm installation (including its built-in npmrc), and `trusted` and `confidential` to the verified `true` or `false` values. Set `npm_node_dir` to the absolute trusted directory containing the matching `node` executable if it is outside `/usr/bin`. The recipe puts that directory first on its clean PATH. If a shrinkwrap exists, confirm which lockfile the build consumes and set `npm_lockfile` to that filename, even when only the shrinkwrap is present. If the build consumes neither file, record npm audit under Not Checked. npm 11 and earlier give shrinkwrap precedence. npm 12 uses package-lock.json. The recipe copies a selected shrinkwrap to the equivalent package-lock.json format in staging. Check the trusted npm client’s version before enabling network access. Use npm 7 or newer with a version 2 or 3 lockfile, and require a client that supports the selected lockfile format. npm 6 is supported only for version 1. Record incompatible combinations under **Not Checked**. Treat `confidential` as true if any data the selected npm client may transmit is confidential, including data sent only on fallback. If confidentiality is unknown, leave it unset and skip npm. After staging and reconciling the private snapshot, obtain approval for those exact copies, the selected client’s disclosure and the registry before setting `metadata_approved=true`. Run the block in that same shell. It consumes the approval setting even when the audit is skipped or fails. Set `registry` and `private_registry_approved` for the approved private registry. Set `egress_origin` to the normalized authorized origin (lowercase hostname and no default port or trailing slash) only after verifying the network policy above, including any approved base-path restriction. The script checks the recorded origin. The operator-controlled policy enforces both origin and path on actual requests.
 
+For a workspace audit, prepare the private snapshot even when the data is public. Include the root manifest, the effective version 2 or 3 lockfile, and each workspace manifest at its original relative path. Reconcile the declared workspaces, links and manifests against the build before setting `workspace_snapshot_verified=true`. Keep the snapshot unchanged through the audit. The recipe copies only those manifest files, excludes all npmrc files and leaves workspace audit enabled when there are verified workspace entries.
+
 For a registry that requires bearer authentication, use an owner-approved read-only token scoped to the exact approved registry. For npmjs.org, set `npm_token_registry_approved` to the exact registry URL only after separately approving that use of the token. The owner should run the recipe privately and set `npm_token_file` to an absolute path to an owner-only regular file containing just the token. Keep the token and configuration out of agent inputs and reports. Unset that variable for unauthenticated audits. If the approved private registry uses an internal CA, set `npm_ca_file` to an absolute path to an operator-approved PEM bundle. Leave TLS verification enabled.
 
 ```bash
@@ -170,38 +172,103 @@ if (
     *) incomplete 'metadata confidentiality unverified' ;;
   esac
   cd -- "$stage" || incomplete 'cannot enter staging directory'
-  if ! jq -es 'length == 1 and (.[0] | type == "object" and ((has("workspaces") | not) or .workspaces == []))' package.json >/dev/null 2>&1 ||
-     ! jq -es 'length == 1 and (.[0] |
-       if .lockfileVersion == 1 then
-         all(recurse(.dependencies[]?); all(.version?, .resolved?; strings | startswith("file:") | not))
-       elif .lockfileVersion == 2 or .lockfileVersion == 3 then
-         (.packages[""] | type == "object" and ((has("workspaces") | not) or .workspaces == [])) and
-         all(.packages | to_entries[] | select(.key != "");
-           (.key | startswith("node_modules/")) and (.value | type == "object" and
-            (.link // false) == false and ((.resolved // "") | startswith("file:") | not)))
-       else false end)' package-lock.json >/dev/null 2>&1; then
-    incomplete 'invalid input or unsupported workspace, local dependency or lockfile layout'
+  workspace_count=$(jq -ers 'if length != 1 then error("invalid manifest") else
+      .[0] | if type != "object" then error("invalid manifest")
+      else (.workspaces // [] | if type == "object" then .packages else . end
+        | if type == "array" and all(.[]; type == "string" and length > 0)
+          then length else error("invalid workspaces") end) end end' package.json) ||
+    incomplete 'invalid manifest or workspace declarations'
+  workspace_paths=$(jq -rs --argjson count "$workspace_count" '
+    def installed: test("(^|/)node_modules/");
+    def workspace: test("^[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$")
+      and (split("/") | all(.[]; . != "node_modules"))
+      and (split("/")[0] as $top | ["package.json","package-lock.json","audit.json","audit.stderr",
+        "user.npmrc","global.npmrc","registry-ca.pem","cache"] | index($top) == null);
+    if length != 1 then error("invalid lockfile") else .[0] |
+      if .lockfileVersion == 1 and $count == 0 then
+        if all(recurse(.dependencies[]?); all(.version?, .resolved?; strings | startswith("file:") | not))
+        then empty else error("local dependency") end
+      elif .lockfileVersion == 2 or .lockfileVersion == 3 then
+        .packages as $packages |
+        [$packages | to_entries[] | select(.key != "" and (.key | installed | not)) | .key] as $paths |
+        if ($packages[""] | type == "object") and
+          (if $count == 0 then ($paths | length == 0) else ($paths | length > 0) end) and
+          all($paths[]; . as $path | workspace and
+            any($packages | to_entries[]; (.key | installed) and .value.link == true and .value.resolved == $path)) and
+          all($packages | to_entries[] | select(.key != "");
+            .key as $key | .value | type == "object" and
+            if .link == true then ($key | installed) and (.resolved as $path | $paths | index($path) != null)
+            else ((.link // false) == false) and ((.resolved // "") | startswith("file:") | not) end)
+        then $paths[] else error("unsupported workspace or local dependency") end
+      else error("unsupported lockfile") end end
+    ' package-lock.json) || incomplete 'invalid input or unsupported workspace, local dependency or lockfile layout'
+  workspace_args=(--workspaces=false)
+  if (( workspace_count )); then
+    [ "${workspace_snapshot_verified:-}" = true ] || incomplete 'workspace snapshot unverified'
+    workspace_args=(--workspaces=true --include-workspace-root=true)
+    while IFS= read -r workspace; do
+      directory=$(cd -P -- "$project/$workspace" && pwd -P) || incomplete 'workspace path inaccessible'
+      file=$directory/package.json
+      [[ $directory = "$project/$workspace" && -f $file && ! -L $file ]] ||
+        incomplete 'workspace manifest must be regular and within the snapshot'
+      mkdir -p -- "$workspace" &&
+        cp -- "$file" "$workspace/package.json" &&
+        cmp -s -- "$file" "$workspace/package.json" || incomplete 'cannot stage workspace manifest'
+    done <<< "$workspace_paths"
   fi
   registry_base="$registry_origin${registry_path%/}/"
-  jq -c --arg registry "$registry_base" '
-    def version_gap:
-      if ((.resolved // "" | strings) | test("^(git[+:@]|ssh:|github:|gitlab:|bitbucket:)|#[0-9A-Fa-f]{7,64}$"))
-      then "revision-pinned source; verify advisory coverage separately"
-      elif (.version | type != "string" or length == 0) then "no recorded version"
-      elif (.version | test("^[0-9]+\\.[0-9]+\\.[0-9]+([+-][0-9A-Za-z.+-]+)?$") | not)
-      then "non-registry version or locator; verify advisory coverage separately"
-      elif ((.resolved // "" | strings) | test("^https?://") and (startswith($registry) | not))
-      then "resolved outside the approved registry; verify provenance and advisory coverage separately"
-      else empty end;
-    def dependencies($trail):
-      (.dependencies // {} | to_entries[]) as $entry
-      | ($trail + [$entry.key]) as $path
-      | ($entry.value | version_gap | {"not_checked": $path, "reason": .}), ($entry.value | dependencies($path));
-    if .lockfileVersion == 1 then dependencies([])
-    else .packages | to_entries[] | select(.key != "") as $entry
-      | ($entry.value | version_gap) | {"not_checked": $entry.key, "reason": .}
-    end
-  ' package-lock.json || incomplete 'cannot reconcile dependency versions and origins'
+  env -i "$node_dir/node" - "$registry_base" <<'NODE' || incomplete 'cannot reconcile dependency versions and origins'
+const fs = require('fs')
+const lock = JSON.parse(fs.readFileSync('package-lock.json', 'utf8'))
+const registry = new URL(process.argv[2])
+const manifests = [JSON.parse(fs.readFileSync('package.json', 'utf8')), ...Object.values(lock.packages || {})]
+const sourceSpecs = new Set()
+function recordSources(dependencies) {
+  for (const [name, spec] of Object.entries(dependencies || {})) {
+    if (typeof spec === 'string' && /^(?:https?:|git[+:@]|ssh:|github:|gitlab:|bitbucket:|file:|npm:)|\.tgz$/i.test(spec)) {
+      sourceSpecs.add(name)
+    }
+  }
+}
+for (const manifest of manifests) {
+  for (const type of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
+    recordSources(manifest[type])
+  }
+}
+function inspect(path, name, entry) {
+  if (entry.link) return // local workspace manifests are reconciled separately
+  const locator = entry.resolved
+  let reason
+  if (!entry.version || typeof entry.version !== 'string') reason = 'no recorded version'
+  else if (!/^\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/.test(entry.version)) reason = 'non-registry version or locator'
+  else if (sourceSpecs.has(name)) reason = 'non-registry or aliased dependency spec'
+  else if (!locator) reason = 'no resolved artifact in lockfile'
+  else {
+    let artifact
+    try { artifact = new URL(locator) } catch (error) {}
+    if (!artifact || artifact.origin !== registry.origin || artifact.username || artifact.password ||
+        !artifact.pathname.startsWith(registry.pathname) || artifact.search || artifact.hash) {
+      reason = 'resolved outside the approved registry or from an unverified locator'
+    }
+  }
+  if (reason) console.log(JSON.stringify({not_checked: path, reason}))
+}
+function visitLegacy(dependencies, path = []) {
+  for (const [name, entry] of Object.entries(dependencies || {})) {
+    recordSources(entry.requires)
+    visitLegacy(entry.dependencies, [...path, name])
+    inspect([...path, name], name, entry)
+  }
+}
+if (lock.lockfileVersion === 1) visitLegacy(lock.dependencies)
+else {
+  for (const [path, entry] of Object.entries(lock.packages)) {
+    if (!/(?:^|\/)node_modules\//.test(path)) continue
+    const segments = path.split(/(?:^|\/)node_modules\//)
+    inspect(path, segments[segments.length - 1], entry)
+  }
+}
+NODE
   lock_version=$(jq -er '.lockfileVersion' package-lock.json) || incomplete 'cannot read lockfile version'
   touch user.npmrc global.npmrc || incomplete 'cannot create clean config files'
   if [ -n "${npm_token_file:-}" ]; then
@@ -233,7 +300,7 @@ if (
   fi
   status=0
   env -i PATH="$node_dir:/usr/bin:/bin" HOME="$stage" TMPDIR="$stage" \
-    "$npm_bin" audit --prefix="$stage" --workspaces=false --package-lock-only --ignore-scripts --json --audit-level=info \
+    "$npm_bin" audit --prefix="$stage" "${workspace_args[@]}" --package-lock-only --ignore-scripts --json --audit-level=info \
     --registry="$registry" --strict-ssl=true "${ca_args[@]}" --userconfig="$stage/user.npmrc" --globalconfig="$stage/global.npmrc" \
     --cache="$stage/cache" --no-update-notifier --fetch-retries=0 \
     > audit.json 2> audit.stderr || status=$?
@@ -296,7 +363,7 @@ fi
 
 Staging excludes the original project, user and global npmrc files and the inherited environment. The isolated user configuration contains only the optional approved token. The optional approved CA bundle is passed as a separate argument. The registry must support the client’s audit and metadata endpoints. The recipe removes its staging directory on exit. When npm emits stderr, the recipe saves it to a private file beside the report and prints its location. Review that file privately for skipped packages or incomplete coverage, record only a sanitized reason, and remove it when finished. Record each `not_checked` entry under **Not Checked** and reconcile the selected lockfile with the audit. If validation succeeds, an empty modern vulnerabilities object or legacy advisories object in the saved report means npm found no vulnerabilities for the dependency versions it checked. A nonempty object retains findings even when npm exits 1. A missing or invalid report, a transport error or an unsupported layout leaves coverage incomplete. A legacy report cannot establish coverage for a newer lockfile. Registry advisories establish coverage only for artifacts the registry covers. Reconcile versions and provenance against the effective lockfile, including mirrors and scoped package registries.
 
-If a local dependency or workspace prevents staging, keep npm audit under **Not Checked** for that lockfile. Audit the registry packages separately using the exact names and resolved versions from the build’s effective lockfile. Use cached npm advisories or the per-package OSV lookup below after the applicable disclosure approval. Record that evidence per package, and list local, unmapped or unversioned entries as **Not Checked** until independent evidence establishes their coverage.
+If a local dependency or unsupported workspace layout prevents staging, keep npm audit under **Not Checked** for that lockfile. Audit the registry packages separately using the exact names and resolved versions from the build’s effective lockfile. Use cached npm advisories or the per-package OSV lookup below after the applicable disclosure approval. Record that evidence per package, and list local, unmapped or unversioned entries as **Not Checked** until independent evidence establishes their coverage.
 
 For npm 6 reports, read each advisory’s URL and affected and patched versions from `.advisories`. Reconcile scoped names, Git dependencies and omitted inputs separately because old npm clients can scrub them. For modern reports, the advisory ID is the end of `.via[].url`. `.fixAvailable` describes npm's proposed upgrade. Its object form names a direct dependency and version. Use the affected range in `.via[].range` or osv-scanner to identify the fixed release. Read the installed version from `.packages["<node>"].version` in the selected lockfile, or follow the dependency path in `.dependencies` in a version 1 lockfile.
 
