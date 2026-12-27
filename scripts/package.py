@@ -27,6 +27,7 @@ import refs
 LIMIT = 200
 LICENSES = ("LICENSE.md", "THIRD_PARTY_NOTICES.md")
 SKIP_NAMES = {"CLAUDE.md", ".DS_Store"}
+INLINE_COMMENT = b"sap-inline-paths-v1\n"
 MASTG_SOURCE = re.compile(r"^upstream_path:\s*(\S+)", re.M)
 MASTG_URL = "https://github.com/OWASP/mastg/blob/{tag}/{path}"
 
@@ -35,7 +36,7 @@ class PackagingError(Exception):
     pass
 
 
-def write_zip(path, entries):
+def write_zip(path, entries, *, comments=None):
     """Write {archive name: bytes} with fixed order, dates and modes."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(path, "w") as archive:
@@ -43,6 +44,8 @@ def write_zip(path, entries):
             info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
             info.external_attr = 0o100644 << 16
             info.compress_type = zipfile.ZIP_DEFLATED
+            if comments and name in comments:
+                info.comment = comments[name]
             archive.writestr(info, entries[name])
 
 
@@ -83,12 +86,18 @@ def collect(plugin, skill, *, masvs_selectors=()):
     """Return {path in zip: source file} for everything the skill reaches."""
     staged, datasets, expanded = {}, {}, {}
     direct = set()
-    queue, enqueued = [], set()
+    queue, enqueued, deferred = [], set(), []
 
-    def stage(source, *, discover=True):
-        name = zip_path(source, plugin, skill)
-        if staged.setdefault(name, source) != source:
-            raise PackagingError(f"{source} and {staged[name]} both map to {name}")
+    def stage(source, *, discover=True, provisional=False):
+        try:
+            name = zip_path(source, plugin, skill)
+            if staged.setdefault(name, source) != source:
+                raise PackagingError(f"{source} and {staged[name]} both map to {name}")
+        except PackagingError as error:
+            if not provisional:
+                raise
+            deferred.append(error)
+            return
         if discover:
             enqueue(source)
 
@@ -108,10 +117,13 @@ def collect(plugin, skill, *, masvs_selectors=()):
             doc = queue[index]
             index += 1
             bundled_data = doc.is_relative_to(plugin / "data")
+            provisional = not masvs_selectors and doc.is_relative_to(plugin / "data" / "mastg")
             for ref in refs.find_refs(doc.read_text(encoding="utf-8"), doc=doc, plugin=plugin):
                 if ref.target.startswith("#") or (bundled_data and data_path_is_implicit(ref)):
                     continue
                 target = refs.resolve(doc, plugin, ref)
+                if target == doc:
+                    continue
                 where = f"{doc}:{ref.line}: {ref.target}"
                 if not target.is_relative_to(plugin) or not refs.inside(target, plugin):
                     if bundled_data:
@@ -127,12 +139,12 @@ def collect(plugin, skill, *, masvs_selectors=()):
                         datasets[parts[1]] = target.is_dir() or datasets.get(parts[1], False)
                     if target.is_file():
                         direct.add(target)
-                        stage(target, discover=False)
+                        stage(target, discover=False, provisional=provisional)
                 elif target.is_file():
-                    stage(target)
+                    stage(target, provisional=provisional)
                 elif parts and parts[0] in ("plays", "templates", "references"):
                     for path in shipped_files(target):
-                        stage(path)
+                        stage(path, provisional=provisional)
         for name in sorted(datasets.keys() - expanded.keys()):
             folder = plugin / "data" / name
             if folder.is_file():
@@ -155,6 +167,8 @@ def collect(plugin, skill, *, masvs_selectors=()):
         for path in selected.values():
             enqueue(path)
         if index == len(queue):
+            if deferred:
+                raise deferred[0]
             return selected
 
 
@@ -349,6 +363,39 @@ def archive_refs(text, paths, **kwargs):
     return [found[key] for key in sorted(found)]
 
 
+def inline_path_comment(paths):
+    records = [(ref.line, ref.start, ref.target, ref.source_target) for ref in paths]
+    comment = INLINE_COMMENT + json.dumps(records, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if len(comment) > 65535:
+        raise PackagingError("too many rebased inline paths for a ZIP member comment")
+    return comment
+
+
+def read_inline_paths(name, content, comment):
+    if not comment.startswith(INLINE_COMMENT):
+        return []
+    text = content.decode("utf-8")
+    offsets = [0, *(match.end() for match in re.finditer("\n", text))]
+    paths = []
+    try:
+        records = json.loads(comment[len(INLINE_COMMENT):])
+        if not isinstance(records, list):
+            raise ValueError
+        for line, column, target, spelling in records:
+            if (type(line) is not int or not 1 <= line <= len(offsets)
+                    or type(column) is not int or column < 0
+                    or not isinstance(target, str) or not target
+                    or (spelling is not None and (not isinstance(spelling, str) or not spelling))):
+                raise ValueError
+            offset = offsets[line - 1] + column
+            if (line < len(offsets) and offset >= offsets[line]) or not text.startswith(spelling or target, offset):
+                raise ValueError
+            paths.append(refs.Ref(line, column, target, "path"))
+    except (ValueError, TypeError, RecursionError) as error:
+        raise PackagingError(f"{name}: invalid rebased inline paths in ZIP metadata") from error
+    return paths
+
+
 def redirect_heading_links(entries, redirects, rebased=None):
     rebased = {} if rebased is None else rebased
     if not redirects:
@@ -451,7 +498,8 @@ def build_skill(root, plugin, skill, out):
         raise PackagingError(
             f"{skill.name} stages {len(entries)} files, over the {LIMIT}-file upload limit"
         )
-    write_zip(out / f"{skill.name}.zip", {f"{skill.name}/{n}": c for n, c in entries.items()})
+    comments = {f"{skill.name}/{name}": inline_path_comment(paths) for name, paths in rebased.items()}
+    write_zip(out / f"{skill.name}.zip", {f"{skill.name}/{n}": c for n, c in entries.items()}, comments=comments)
     return len(entries)
 
 

@@ -609,6 +609,9 @@ def inline_regions(lines, text_length, heading_context=None):
         quote = QUOTE_START.match(line)
         depth = quote[0].count(">") if quote else 0
         item = LIST_ITEM.match(line)
+        parsed = heading_context.get(index + 1) if heading_context else None
+        if parsed and not parsed[4]:
+            item = None
         content = line[quote.end():] if quote else line
         structural_content = content.lstrip() if in_list else content
         definition = not paragraph_open and LINK_DEFINITION.fullmatch(content)
@@ -639,8 +642,8 @@ def inline_regions(lines, text_length, heading_context=None):
         while marker and not BLOCK_LINE.fullmatch(item_content):
             item_content = item_content[marker.end():]
             marker = PLAIN_LIST_ITEM.match(item_content)
-        if item and heading_context and index + 1 in heading_context:
-            parsed_content, parsed_depth, _, _, _ = heading_context[index + 1]
+        if item and parsed:
+            parsed_content, parsed_depth, _, _, _ = parsed
             if parsed_depth > depth:
                 depth, item_content = parsed_depth, parsed_content
         item_heading = item and item_content.lstrip().startswith("#") and BLOCK_LINE.match(item_content.lstrip())

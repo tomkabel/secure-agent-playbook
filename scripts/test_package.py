@@ -11,6 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import package  # noqa: E402
+from ci import load_zip  # noqa: E402
 
 PLUGIN = "plugins/demo-plugin"
 SKILL = f"{PLUGIN}/skills/demo/SKILL.md"
@@ -94,6 +95,17 @@ class PackageTest(unittest.TestCase):
         self.assertNotIn("demo/references/companion.md", files)
         self.write(f"{PLUGIN}/references/companion.md", "[Unused](missing.md)\n")
         self.assertEqual(self.run_package(), (0, ""))
+
+    def test_provisional_mastg_test_cannot_block_build_through_another_skill(self):
+        self.write(SKILL, "`${CLAUDE_PLUGIN_ROOT}/data/mastg/`\n")
+        self.write(f"{PLUGIN}/data/mastg/MASTG-TEST-0001.md", "[Control](../masvs/MASVS-A.md)\n")
+        self.write(f"{PLUGIN}/data/mastg/MASTG-TEST-0002.md",
+                   '<a href="../../skills/other/manual.pdf">Manual</a>\n')
+        self.write(f"{PLUGIN}/skills/other/manual.pdf", "manual")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertNotIn("demo/data/mastg/MASTG-TEST-0002.md", self.read_zip("skills/demo.zip"))
+        self.write(SKILL, "[Test](../../data/mastg/MASTG-TEST-0002.md)\n")
+        self.assert_fails("belongs to another skill")
 
     def test_pruned_mastg_test_does_not_ship_its_masvs_selector(self):
         self.write(SKILL, "`${CLAUDE_PLUGIN_ROOT}/data/mastg/`\n")
@@ -775,6 +787,12 @@ class PackageTest(unittest.TestCase):
         item = self.read_zip("skills/demo.zip")["demo/SKILL.md"]
         self.assertIn('<a href="templates/finding.md">Guide</a>', item)
 
+    def test_ordered_marker_in_a_wrapped_list_label_keeps_the_dependency(self):
+        self.write(PLAY, "# Procedure\n\n- [See\n  2. notes](manual.pdf)\n")
+        self.write(f"{PLUGIN}/plays/manual.pdf", "manual")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/plays/manual.pdf", self.read_zip("skills/demo.zip"))
+
     def test_escaped_link_label_does_not_trigger_same_line_fallback(self):
         self.write(SKILL, r"\[Example](sample.md 'optional title')" + "\n")
         self.assertEqual(self.run_package(), (0, ""))
@@ -1091,6 +1109,24 @@ class PackageTest(unittest.TestCase):
         self.assertIn("Checkout example: `SKILL.md#dataasvs`.", files["demo/SKILL.md"])
         self.assertIn("Package reference: `SKILL.md#dataasvs-2`.", files["demo/SKILL.md"])
         self.assertIn("Package reference: `../SKILL.md#dataasvs-2`.", files["demo/references/index.md"])
+
+    def test_archive_checker_validates_serialized_inline_paths_outside_bundle_folders(self):
+        self.write(SKILL, "Checkout example: `./docs/setup.md#environment`.\n"
+                   "Guide: `${CLAUDE_PLUGIN_ROOT}/skills/demo/guides/guide.md#setup`.\n")
+        self.write(f"{PLUGIN}/skills/demo/guides/guide.md", "# Setup\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        archive_path = self.root / "dist/skills/demo.zip"
+        self.assertEqual(load_zip.skill_errors(archive_path, "demo"), [])
+        modified = self.root / "modified.zip"
+        with zipfile.ZipFile(archive_path) as original, zipfile.ZipFile(modified, "w") as archive:
+            for item in original.infolist():
+                content = original.read(item)
+                if item.filename == "demo/guides/guide.md":
+                    content = b"# Different heading\n"
+                archive.writestr(item, content)
+        errors = load_zip.skill_errors(modified, "demo")
+        self.assertEqual(len(errors), 1)
+        self.assertIn("guides/guide.md#setup (no heading)", errors[0])
 
     def test_rebased_filename_only_fragment_is_validated(self):
         self.write(SKILL, "`${CLAUDE_PLUGIN_ROOT}/skills/demo/SKILL.md#missing`\n")

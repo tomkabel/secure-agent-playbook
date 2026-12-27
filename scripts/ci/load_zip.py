@@ -99,15 +99,19 @@ def skill_errors(zip_path, name):
     if not zip_path.is_file():
         return [f"{zip_path} is missing"]
     with zipfile.ZipFile(zip_path) as archive:
-        entries = {n: archive.read(n) for n in archive.namelist()}
+        entries = {item.filename: archive.read(item) for item in archive.infolist()}
+        comments = {item.filename: item.comment for item in archive.infolist() if item.comment}
     errors = [f"{zip_path.name}: {n} is not under {name}/"
               for n in entries if not n.startswith(name + "/")]
-    inner = {n[len(name) + 1:]: c for n, c in entries.items()}
+    prefix = name + "/"
+    inner = {n.removeprefix(prefix): c for n, c in entries.items() if n.startswith(prefix)}
     errors += [f"{zip_path.name}: lacks {n}" for n in ("SKILL.md", "LICENSE.md") if n not in inner]
     if len(entries) > package.LIMIT:
         errors.append(f"{zip_path.name}: {len(entries)} files, limit {package.LIMIT}")
     try:
-        package.check_links(inner)
+        rebased = {n.removeprefix(prefix): package.read_inline_paths(n, entries[n], comment)
+                   for n, comment in comments.items() if n.startswith(prefix)}
+        package.check_links(inner, rebased=rebased)
     except package.PackagingError as error:
         errors.append(f"{zip_path.name}: {error}")
     return errors
