@@ -270,6 +270,12 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
 
+    def test_split_tag_literals_do_not_hide_the_path_between_code_spans(self):
+        self.write(PLAY, '# Procedure\n\nStart with `<span title="`, read '
+                   '**../data/asvs/V1.1.md**, and finish with `">`.\n')
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/data/asvs/V1.1.md", self.read_zip("skills/demo.zip"))
+
     def test_backticks_in_raw_html_do_not_hide_a_following_markdown_reference(self):
         self.write(PLAY, "# Procedure\n\n<pre>\nliteral `\n</pre>\n\n"
                    "**../data/asvs/V1.1.md** and a literal `\n")
@@ -290,11 +296,13 @@ class PackageTest(unittest.TestCase):
         self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
 
     def test_nonfirst_ordered_marker_in_a_paragraph_does_not_open_a_fence(self):
-        self.write(PLAY, "# Procedure\n\nA paragraph\n2. ```text\n"
-                   "   [Guide](../references/guide.md)\n")
-        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
-        self.assertEqual(self.run_package(), (0, ""))
-        self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+        for paragraph, indent in (("A paragraph", ""), ("- A paragraph", "  ")):
+            with self.subTest(paragraph=paragraph):
+                self.write(PLAY, f"# Procedure\n\n{paragraph}\n{indent}2. ```text\n"
+                           f"{indent}   [Guide](../references/guide.md)\n")
+                self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+                self.assertEqual(self.run_package(), (0, ""))
+                self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
 
     def test_marker_only_list_item_separates_inline_code_spans(self):
         self.write(PLAY, "# Procedure\n\n1. Literal `\n2.\n"

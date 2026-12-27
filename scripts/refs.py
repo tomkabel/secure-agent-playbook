@@ -26,6 +26,7 @@ SPAN = re.compile(r"(?<![\\`])(?:\\\\)*(?:\\`)?(`+)(?!`)((?:[^\n]|\n(?![ \t]*\n)
 EXTERNAL_URL = re.compile(r"<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]+>|\b(?:https?|ftp)://[^<>\s`|)]+", re.I)
 HTML_RAW = re.compile(r"^[ \t]{0,3}(?:<!--|<(pre|script|style|textarea)(?=[ \t>]|$))", re.I)
 HTML_INLINE = r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>"""
+INLINE_TOKEN = re.compile(SPAN.pattern + "|" + HTML_INLINE)
 BRACKETS = re.compile(HTML_INLINE + r"|\\[^\n]|[\[\]]|\n[ \t]*\n")
 LINE_SPAN = re.compile(r"(`+)(.+?)\1")
 LINK_DESTINATION = re.compile(r"\]\([ \t]*<?([^)<>\s]+)>?(?:[ \t]+\"[^\n\"]*\")?[ \t]*\)")
@@ -75,7 +76,7 @@ def lines_outside_fences(text):
             if not block_line:
                 item = PLAIN_LIST_ITEM.match(content)
             if (item and item[1] not in (None, "1") and paragraph_open
-                    and previous_depth == depth and depth not in list_indents):
+                    and previous_depth == depth and content_column >= list_indents.get(depth, 0)):
                 item = None
             if item:
                 marker = item[0].expandtabs(4)
@@ -184,9 +185,8 @@ def find_refs(text, *, doc=None, plugin=None):
     source = "\n".join(masked_lines)
     raw = list(text)
     masked = list(source)
-    code_scan = re.sub(HTML_INLINE, lambda match: "".join(
-        "\n" if char == "\n" else " " for char in match[0]), source)
-    spans = [span for start, end in blocks for span in SPAN.finditer(code_scan, start, end)]
+    spans = [token for start, end in blocks for token in INLINE_TOKEN.finditer(source, start, end)
+             if token[1] is not None]
     for span in spans:
         masked[span.start() : span.end()] = ["\n" if char == "\n" else " " for char in span[0]]
     source = "".join(masked)
@@ -199,7 +199,8 @@ def find_refs(text, *, doc=None, plugin=None):
             line_index = bisect_right(offsets, match.start(1)) - 1
             start = match.start(1) - offsets[line_index]
             links.setdefault(line_index, {})[start] = Ref(line_index + 1, start, target, "link")
-            labels.append((label_start, match.start(), target.split("#", 1)[0]))
+            display = text[label_start + 1 : match.start()].strip().strip("`").strip()
+            labels.append((label_start, match.start(), target.split("#", 1)[0], display))
         # Keep independent paths in the label and mask the destination.
         raw[match.start() : match.end()] = " " * len(match[0])
         masked[match.start() : match.end()] = " " * len(match[0])
@@ -243,8 +244,9 @@ def find_refs(text, *, doc=None, plugin=None):
             position = start + column
             if doc is not None and placeholder_start(ref.target) is None and any(
                     first < position < last and placeholder_start(destination) is None
-                    and resolve(doc, plugin, ref) == resolve(doc, plugin, Ref(number, column, destination, "link"))
-                    for first, last, destination in labels):
+                    and (display == ref.target == destination
+                         or resolve(doc, plugin, ref) == resolve(doc, plugin, Ref(number, column, destination, "link")))
+                    for first, last, destination, display in labels):
                 return
             found[column] = ref
 
