@@ -65,12 +65,14 @@ def lines_outside_fences(text):
                       (line.strip() and column < outer_indent) or
                       (depth == fence_depth and content.strip() and content_column < inner_indent)):
             fence = None
+        item = None
         if not fence:
             list_indents = {level: indent for level, indent in list_indents.items() if level <= depth}
             if quote and column < list_indents.get(0, 0):
                 list_indents.pop(0, None)
-            item = PLAIN_LIST_ITEM.match(content)
-            if item and not BLOCK_LINE.match(content.lstrip()):
+            if not BLOCK_LINE.match(content.lstrip()):
+                item = PLAIN_LIST_ITEM.match(content)
+            if item:
                 list_indents[depth] = len(item[0].expandtabs(4))
             elif content.strip() and content_column < list_indents.get(depth, 0):
                 list_indents.pop(depth)
@@ -86,7 +88,8 @@ def lines_outside_fences(text):
             continue
         # Four leading columns after the quote and any list marker indicate indented code.
         relative_indent = content_column - list_indents.get(depth, 0)
-        match = None if quote and relative_indent >= 4 else FENCE.match(content)
+        fence_content = content[item.end():] if item else content
+        match = None if quote and relative_indent >= 4 else FENCE.match(fence_content)
         if fence:
             yield number, line, True
             if (match and depth == fence_depth and match[1][0] == fence[0]

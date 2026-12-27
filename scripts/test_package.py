@@ -282,6 +282,13 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
 
+    def test_quoted_list_marker_can_open_a_fence(self):
+        self.write(PLAY, "# Procedure\n\n> - ```text\n>   [example](not-shipped.md)\n"
+                   ">   ```\n>   [Guide](../references/guide.md)\n")
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
     def test_quoted_list_closer_uses_indentation_relative_to_the_list(self):
         self.write(PLAY, "# Procedure\n\n> - Example\n>   ```text\n>   Example\n"
                    ">     ```\n>   [Guide](../references/guide.md)\n")
