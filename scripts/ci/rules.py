@@ -8,6 +8,7 @@ there is any. Upstream files under data/ are not held to the writing rules.
 """
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -140,7 +141,8 @@ def references_resolve(repo):
             doc, text = repo.root / path, repo.read(path)
             for ref in refs.find_refs(text):
                 if path in plays and ref.target.startswith("data/"):
-                    yield path, ref.line, f"{ref.target} must be relative to the play (../{ref.target})"
+                    relative = Path(os.path.relpath(base / ref.target, doc.parent)).as_posix()
+                    yield path, ref.line, f"{ref.target} must be relative to the play ({relative})"
                     continue
                 target = refs.resolve(doc, base, ref)
                 if not target.is_relative_to(base) or not refs.inside(target, base):

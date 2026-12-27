@@ -16,7 +16,7 @@ from urllib.parse import unquote
 ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}/"
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 SPAN = re.compile(r"(`+)(.+?)\1")
-LINK = re.compile(r"\[(?:\\.|[^\\\[\]]|\[[^\[\]]*\])*\]\(\s*<?([^)<>\s]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+LINK = re.compile(r"(?:\[(?:\\.|[^\\\[\]]|\[[^\[\]]*\])*)?\]\(\s*<?([^)<>\s]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 FOLDERS = r"(?:plays|templates|data|references)"
 END = r"[^\s\"'`)\],;|]*"
 SPAN_PATH = re.compile(
@@ -66,7 +66,8 @@ def find_refs(text):
             for span in SPAN.finditer(line):
                 masked[span.start() : span.end()] = " " * len(span[0])
             # Match links on the span-masked line to ignore code examples and
-            # handle code spans in labels. Only the destination is a reference.
+            # handle code spans in labels. A closing delimiter can continue a label
+            # from a previous line. Only the destination is a reference.
             for match in LINK.finditer("".join(masked)):
                 target = match[1]
                 if not re.match(r"[a-z][a-z0-9+.-]*:", target, re.I):

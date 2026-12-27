@@ -114,6 +114,11 @@ class PackageTest(unittest.TestCase):
         self.write(f"{PLUGIN}/data/asvs/V1.1.md", "[x](gone.md)\n")
         self.assert_fails("do not resolve")
 
+    def test_multiline_link_label_still_stages_the_sibling_play(self):
+        self.write(PLAY, "# Procedure\n\n[sibling play\ncontinued](other.md)\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/plays/other.md", self.read_zip("skills/demo.zip"))
+
     def test_root_link_keeps_its_anchor_when_packaged(self):
         self.write(f"{PLUGIN}/data/asvs/V1.1.md", "# Section\n")
         self.write(f"{PLUGIN}/references/linked.md",

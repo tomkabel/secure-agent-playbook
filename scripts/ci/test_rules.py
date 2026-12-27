@@ -135,6 +135,13 @@ class RuleTest(unittest.TestCase):
         self.write(PLAY, "[`data/asvs/V1.1.md`](../data/asvs/V1.1.md)\n")
         self.assert_passes("R4")
 
+    def test_r4_suggests_data_paths_relative_to_nested_plays(self):
+        nested = f"{CODE}/plays/mobile/checks.md"
+        self.write(nested, "`data/asvs/V1.1.md`\n")
+        self.assert_fails("R4", nested, "(../../data/asvs/V1.1.md)")
+        self.write(nested, "`../../data/asvs/V1.1.md`\n")
+        self.assert_passes("R4")
+
     def test_r5_symlinks(self):
         os.symlink("../templates", self.root / CODE / "plays" / "inside")
         self.assert_passes("R5")
