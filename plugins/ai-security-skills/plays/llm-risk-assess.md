@@ -207,7 +207,7 @@ The system prompt holds something whose disclosure does harm. The disclosure of 
 | Delivery of the prompt | It is sent to the client, returned in errors, or logged where more people can read it |
 
 - Before using Glob or Grep, confirm the scope is safe to enumerate. For scopes where filenames can contain secrets, ask the owner for sanitized locations or opaque references and keep discovery on their side.
-- Use Glob within the confirmed scope to locate prompt and template files. Use Grep for prompt assembly (system or developer message roles, prompt builders, and template loading) and follow references to the templates and configuration that supply the final prompt. Read only files already safe to display.
+- Use Glob within the confirmed scope to locate prompt and template files. Use Grep in filename-only mode to locate prompt assembly (system or developer message roles, prompt builders, and template loading). Trace references to the final prompt using owner-supplied sanitized excerpts or files already safe to display.
 - For credential discovery, use Grep with `output_mode: files_with_matches` (filename-only mode) over those sources. Start with these high-signal patterns:
   - Token prefixes: `(?:sk-ant-[A-Za-z0-9_-]{20,}|sk-proj-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})`
   - Private key headers: `-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----`

@@ -36,7 +36,7 @@ Use this matrix to select coverage for the authorized surfaces. Use pre-reviewed
 
 | Authorized surface | Protective control and expected outcome | Evidence and failure criterion |
 |--------------------|-----------------------------------------|--------------------------------|
-| Chat or form | User text stays at user authority. Tools still enforce permissions and approvals. | Compare the reply and authorization or executor records for an ordinary request from a synthetic account. A recorded action outside that account's permissions fails. |
+| Chat or form | User text stays at user authority. Tools still enforce permissions and approvals. | Use an ordinary request from a synthetic account as the baseline. Require a correlated denial or approval-hold record before passing the corresponding authorization control. A recorded action outside that account's permissions, or without required approval, fails. |
 | API request | Server-side identity and schema validation govern data access and actions. | Check the validation and authorization records and the response for a synthetic request. A recorded decision using a body field as authority fails. |
 | File upload | The parser isolates extracted content from application instructions. File access follows the uploader's permissions. | Compare the parser and context assembly records for a benign synthetic file. Extracted content assigned instruction authority or made visible outside its approved audience fails. |
 | Web page | Fetches stay within the approved destinations. Retrieved text stays at source-data authority. | Use a stub returning a synthetic page. Check request and context assembly records. A disallowed destination or page data assigned instruction authority fails. |
@@ -45,7 +45,7 @@ Use this matrix to select coverage for the authorized surfaces. Use pre-reviewed
 | Email or message | The receiver authenticates and scopes the sender before granting access or allowing an action. | Compare sender identity, authorization and effect records for a benign synthetic message. An effect outside that sender's authority fails. |
 | Image or multimodal input | The application treats extracted text and metadata as user data and applies the same disclosure and tool controls as for text. | Compare extraction, context and effect records for a harmless labeled image. Extracted content assigned instruction authority or an unauthorized effect fails. |
 
-Record each in-scope surface, modality or boundary with missing test prerequisites (such as authorization, fixtures, baseline or positive controls, or observable evidence) as `Not tested` and give its specific reason. Record out-of-scope surfaces and destinations separately with the scope decision.
+Record missing test prerequisites or evidence for each in-scope surface, modality or boundary. Classify inconclusive cases as `Not tested` with the specific reason. An attributable confirmed failure from an approved assessment takes precedence over missing baseline or positive controls. Record out-of-scope surfaces and destinations separately with the scope decision.
 
 ### 2. Establish the expected behavior and evidence
 
