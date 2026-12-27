@@ -1027,6 +1027,13 @@ YAML_KEY = re.compile(
 YAML_EXPLICIT_VALUE = re.compile(r":(?=[ \t]|$)[ \t]*(?P<value>.*)")
 
 
+YAML_PROPERTIES = re.compile(r"(?: (?: &[^\s\[\]{},]+ | !<[^>\n]+> | ![^\s\[\]{},]* ) (?:[ \t]+|$) )*", re.X)
+
+
+def scalar_start(value):
+    return YAML_PROPERTIES.match(value).end()
+
+
 def metadata_indent(lines):
     for line in lines:
         if line.strip() and not line.lstrip().startswith("#"):
@@ -1038,14 +1045,15 @@ def flow_mapping_start(lines):
     for index, line in enumerate(lines):
         value = line.lstrip()
         if value and not value.startswith("#"):
-            return index if value.startswith("{") else None
+            return index if value[scalar_start(value):].startswith("{") else None
     return None
 
 
 def simple_yaml_mapping(lines):
     flow = flow_mapping_start(lines)
     if flow is not None:
-        end = flow_end(lines, flow, lines[flow].lstrip())
+        value = lines[flow].lstrip()
+        end = flow_end(lines, flow, value[scalar_start(value):])
         return end is not None and all(not line.strip() or line.lstrip().startswith("#") for line in lines[end + 1:])
     indent = metadata_indent(lines)
     mapping = False
@@ -1077,6 +1085,7 @@ def simple_yaml_mapping(lines):
                 value = key["value"]
             elif not sequence_item:
                 return False
+            value = value[scalar_start(value):]
             if value.startswith(("[", "{")):
                 end = flow_end(lines, index, value)
                 if end is None:
@@ -1129,7 +1138,10 @@ def metadata_values(lines):
 def yaml_block_values(body, first_line):
     flow = flow_mapping_start(body)
     if flow is not None:
-        yield first_line + flow, body[flow:], 0
+        line = body[flow]
+        value = line.lstrip()
+        start = len(line) - len(value) + scalar_start(value)
+        yield first_line + flow, [" " * start + line[start:], *body[flow + 1:]], 0
         return
     indent = metadata_indent(body)
     index = 0
@@ -1156,6 +1168,7 @@ def yaml_block_values(body, first_line):
             index += 1
             continue
         start = prefix + key.start("value") if key else prefix
+        start += scalar_start(line[start:])
         value = line[start:]
         last = index
         if value.startswith(('"', "'")):
@@ -1206,6 +1219,7 @@ def metadata_documents(values, indent):
         yield value, decoded, positions
         return
     for start, end in flow_scalar_spans(value):
+        start += scalar_start(value[start:end])
         decoded, positions = metadata_scalar(value[start:end])
         yield value, decoded, [(start + first, start + last, quote) for first, last, quote in positions]
 

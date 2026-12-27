@@ -845,6 +845,16 @@ class PackageTest(unittest.TestCase):
                         self.write(SKILL, f"---\nname: demo\n{header}---\n")
                         self.assertEqual(self.run_package(), (0, ""))
 
+    def test_anchored_literal_yaml_keeps_fenced_examples_out_of_dependencies(self):
+        self.write(SKILL, '---\nname: demo\ndescription: &shared !!str |\n'
+                   '  ```html\n  <img src="example.png">\n  ```\n\n'
+                   '  [Guide](../../references/guide.md)\nreuse: *shared\n---\n')
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        for parser in (package.refs.yaml, None):
+            with self.subTest(parser=parser), mock.patch.object(package.refs, "yaml", parser):
+                self.assertEqual(self.run_package(), (0, ""))
+                self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
     def test_yaml_sequence_mapping_keeps_the_complete_description_scalar(self):
         self.write(SKILL, '---\nname: demo\nmetadata:\n  - title: "Example"\n    description: |\n'
                    '      ```html\n      <img src="example.png">\n      ```\n\n'
