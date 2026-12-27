@@ -203,13 +203,16 @@ class PackageTest(unittest.TestCase):
         with zipfile.ZipFile(self.root / "dist/skills/demo.zip") as archive:
             self.assertEqual(archive.read("demo/data/masvs/overview.png"), data)
 
-    def test_mastg_image_outside_the_screenshot_directory_uses_the_pinned_upstream_url(self):
-        asset = '<img src="../../assets/example.png" alt="Example">\n'
+    def test_mastg_media_outside_the_screenshot_directory_uses_pinned_raw_urls(self):
+        asset = ('<picture><source srcset="../../assets/example.webp 2x">'
+                 '<img src="../../assets/example.png" alt="Example"></picture>\n')
         source = f"{PLUGIN}/data/mastg/MASTG-TEST-0001.md"
         self.write(source, FILES[source] + "\n" + asset)
         self.assertEqual(self.run_package(), (0, ""))
         files = self.read_zip("skills/demo.zip")
         self.assertIn('src="https://raw.githubusercontent.com/OWASP/mastg/v1/tests/assets/example.png"',
+                      files["demo/data/mastg/MASTG-TEST-0001.md"])
+        self.assertIn('srcset="https://raw.githubusercontent.com/OWASP/mastg/v1/tests/assets/example.webp 2x"',
                       files["demo/data/mastg/MASTG-TEST-0001.md"])
 
     def test_unbundled_mastg_screenshot_keeps_its_upstream_relative_spelling(self):
@@ -1246,6 +1249,18 @@ class PackageTest(unittest.TestCase):
         self.assertIn(b"../references/guide.md#old-1", entries["plays/workflow.md"])
         self.assertTrue(package.refs.has_anchor(entries["plays/workflow.md"].decode(), "referencesguidemdold"))
         package.check_links(entries)
+
+    def test_heading_redirect_checks_used_markdown_reference_definitions(self):
+        entries = {
+            "references/guide.md": b"# Notes\n\n# Notes\n",
+            "SKILL.md": b"See [the Guide][guide].\n\n[Guide]: <references/guide.md#notes>\n[Unused]: missing.md\n",
+        }
+        package.redirect_heading_links(entries, {"references/guide.md": {"notes": "notes-1"}})
+        self.assertIn(b"[Guide]: <references/guide.md#notes-1>", entries["SKILL.md"])
+        package.check_links(entries)
+        entries["references/guide.md"] = b"# Notes\n"
+        with self.assertRaisesRegex(package.PackagingError, r"guide.md#notes-1 .*no heading"):
+            package.check_links(entries)
 
     def test_heading_redirect_can_update_the_same_reference_twice(self):
         entries = {

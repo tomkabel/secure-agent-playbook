@@ -34,7 +34,7 @@ INLINE_COMMENT = b"sap-inline-paths-v1\n"
 MASTG_SOURCE = re.compile(r"^upstream_path:\s*(\S+)", re.M)
 MASTG_UNBUNDLED_IMAGES = "Images/Chapters/"
 MASTG_URL = "https://github.com/OWASP/mastg/blob/{tag}/{path}"
-MASTG_IMAGE_URL = "https://raw.githubusercontent.com/OWASP/mastg/{tag}/{path}"
+MASTG_RAW_URL = "https://raw.githubusercontent.com/OWASP/mastg/{tag}/{path}"
 
 
 class PackagingError(Exception):
@@ -224,7 +224,7 @@ def prune_mastg(staged, keep, selectors):
     }
 
 
-def upstream_url(source, text, target, *, image):
+def upstream_url(source, text, target, *, embedded):
     """MASTG test files link to pages of their repository that are not bundled."""
     match = MASTG_SOURCE.search(text)
     if not match or "mastg" not in source.parts:
@@ -234,9 +234,13 @@ def upstream_url(source, text, target, *, image):
     path = posixpath.normpath(posixpath.join(posixpath.dirname(match[1]), path))
     if path.startswith(".."):
         return None
-    template = MASTG_IMAGE_URL if image else MASTG_URL
+    template = MASTG_RAW_URL if embedded else MASTG_URL
     url = template.format(tag=tag[1] if tag else "master", path=path)
     return f"{url}#{anchor}" if anchor else url
+
+
+def is_unbundled_mastg_image(ref):
+    return ref.html_tag in ("img", "source") and ref.target.startswith(MASTG_UNBUNDLED_IMAGES)
 
 
 def rewrite(name, source, plugin, skill, staged, redirects, rebased):
@@ -289,9 +293,9 @@ def rewrite(name, source, plugin, skill, staged, redirects, rebased):
                     new = quote(new, safe="/&")
                 new += query
             new += mark + anchor
-        elif source.is_relative_to(plugin / "data") and (
-                ref.html_tag != "img" or not ref.target.startswith(MASTG_UNBUNDLED_IMAGES)):
-            new = upstream_url(source, text, ref.target, image=ref.html_tag == "img")
+        elif source.is_relative_to(plugin / "data") and not is_unbundled_mastg_image(ref):
+            embedded = ref.html_attr in ("src", "srcset", "poster", "data")
+            new = upstream_url(source, text, ref.target, embedded=embedded)
         if new and new != ref.target:
             replacements.append((ref, new))
             if ref.kind == "path" and not refs.URI_SCHEME.match(new):
@@ -538,7 +542,7 @@ def check_links(entries, *, staged=None, plugin=None, recorded=None):
             if template is not None:
                 path, fragment = archive_path(name, ref.file_path(target[:template] or "."), rooted), ""
             if path not in members:
-                if upstream_mastg and ref.html_tag == "img" and target.startswith(MASTG_UNBUNDLED_IMAGES):
+                if upstream_mastg and is_unbundled_mastg_image(ref):
                     # Vendored MASTG Markdown references screenshots outside the snapshot.
                     continue
                 broken.append(f"{name}:{ref.line}: {ref.target}")

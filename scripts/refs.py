@@ -61,7 +61,7 @@ ATTRIBUTE_ENTITY = re.compile(r"&(#(?:[xX][0-9a-fA-F]+|[0-9]+);?|[A-Za-z][A-Za-z
 HTML_ATTR = re.compile(r"""\s+([^\s="'<>/`]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+)))?""")
 REFERENCE_TITLE = r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\))"""
 LINK_DEFINITION = re.compile(
-    r"""^[ \t]{0,3}\[(?!\^)(?P<label>(?:\\.|[^\[\]\\])+)\]:[ \t]*(?:<[^<>]*>|\S+)"""
+    r"""^[ \t]{0,3}\[(?!\^)(?P<label>(?:\\.|[^\[\]\\])+)\]:[ \t]*(?P<target><[^<>]*>|\S+)"""
     rf"(?:[ \t]+(?P<title>{REFERENCE_TITLE}))?[ \t]*$"
 )
 REFERENCE_TITLE_LINE = re.compile(rf"[ \t]*{REFERENCE_TITLE}[ \t]*$")
@@ -99,6 +99,7 @@ class Ref(NamedTuple):
     raw_target: Optional[str] = None  # original HTML attribute value
     repeated_label: bool = False
     html_tag: Optional[str] = None
+    html_attr: Optional[str] = None
     source_target: Optional[str] = None  # physical spelling before YAML or HTML decoding
     yaml_quote: Optional[str] = None
     html_text: bool = False
@@ -278,7 +279,7 @@ class HTMLLinks(HTMLParser):
         if self.literal_start is not None:
             self.literal_ranges.append((self.literal_start, None))
 
-    def add_destination(self, target, raw, tag, line, column, *, bundle):
+    def add_destination(self, target, raw, tag, attribute, line, column, *, bundle):
         if not target or target.startswith("//"):
             return
         if URI_SCHEME.match(target):
@@ -286,7 +287,7 @@ class HTMLLinks(HTMLParser):
                     target.lower().startswith(("http://", "https://"))):
                 self.urls.append((line, column, target))
         elif bundle:
-            self.links.append(Ref(line, column, target, "link", raw, html_tag=tag))
+            self.links.append(Ref(line, column, target, "link", raw, html_tag=tag, html_attr=attribute))
 
     def handle_starttag(self, tag, attrs):
         self.flush_text()
@@ -312,7 +313,7 @@ class HTMLLinks(HTMLParser):
                 if name in ("srcset", "imagesrcset"):
                     for target, start, end in responsive_image_urls(raw):
                         line, column = self.position_in(text, offset + start)
-                        self.add_destination(target, raw[start:end], tag, line, column, bundle=name in bundled)
+                        self.add_destination(target, raw[start:end], tag, name, line, column, bundle=name in bundled)
                     continue
                 line, column = self.position_in(text, offset)
                 pieces = raw.split("\n")
@@ -324,10 +325,10 @@ class HTMLLinks(HTMLParser):
                     continue
                 if name in URL_LIST_ATTRIBUTES:
                     for url in target.split():
-                        self.add_destination(url, "", tag, line, column, bundle=False)
+                        self.add_destination(url, "", tag, name, line, column, bundle=False)
                     continue
                 target = target.replace("\r", "").replace("\n", "").replace("\t", "").strip()
-                self.add_destination(target, raw, tag, line, column, bundle=name in bundled)
+                self.add_destination(target, raw, tag, name, line, column, bundle=name in bundled)
             if not remaining:
                 break
 
@@ -727,38 +728,58 @@ def image_link(text, label_start):
 REFERENCE_USE = re.compile(r"\[((?:\\.|[^\[\]\\])*)\]")
 
 
-def reference_image_labels(source, original, blocks, lines, definitions):
-    labels = set()
+def reference_uses(source, original, blocks, lines, definitions):
+    links = {}
 
     def normalized(label):
         return " ".join(label.casefold().split())
 
-    for number in definitions:
+    for number in sorted(definitions):
         _, line, _ = lines[number - 1]
-        match = LINK_DEFINITION.fullmatch(QUOTE_START.sub("", line))
+        quote = QUOTE_START.match(line)
+        start = quote.end() if quote else 0
+        match = LINK_DEFINITION.fullmatch(line[start:])
         if match:
-            labels.add(normalized(match["label"]))
-    if not labels:
-        return []
-    images = []
+            target = match["target"]
+            column = start + match.start("target")
+            if target.startswith("<") and target.endswith(">"):
+                target, column = target[1:-1], column + 1
+            links.setdefault(normalized(match["label"]), Ref(number, column, target, "link"))
+    used, images = {}, []
+    if not links:
+        return [], images
+    offsets = [0, *(match.end() for match in re.finditer("\n", source)), len(source)]
+    visible = list(source)
+    for number in definitions:
+        blank_range(visible, offsets[number - 1], offsets[number])
+    source = "".join(visible)
     for start, end in blocks:
         brackets = []
+        skip_until = start
         for token in BRACKETS.finditer(source, start, end):
+            if token.start() < skip_until:
+                continue
             if token[0] == "[":
                 brackets.append(token.start())
             elif token[0] == "]" and brackets:
                 opening = brackets.pop()
-                if not image_link(original, opening) or LINK_DESTINATION.match(source, token.start(), end):
+                inline = LINK_DESTINATION.match(source, token.start(), end)
+                if inline:
+                    skip_until = inline.end()
                     continue
                 suffix = REFERENCE_USE.match(source, token.end(), end)
                 label = original[suffix.start(1):suffix.end(1)] if suffix and suffix[1] else ""
                 if not label:
                     label = original[opening + 1:token.start()]
-                if normalized(label) in labels:
-                    images.append((opening, suffix.end() if suffix else token.end()))
+                label = normalized(label)
+                if label in links:
+                    used[label] = links[label]
+                    skip_until = suffix.end() if suffix else token.end()
+                    if image_link(original, opening):
+                        images.append((opening, skip_until))
             elif token[0].startswith("\n"):
                 brackets.clear()
-    return images
+    return list(used.values()), images
 
 
 def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_metadata=False):
@@ -773,7 +794,10 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
     source = "".join(masked)
 
     links, labels = {}, []
-    image_labels = reference_image_labels(source, text, blocks, lines, definitions)
+    reference_links, image_labels = reference_uses(source, text, blocks, lines, definitions)
+    for ref in reference_links:
+        if ref.target and not URI_SCHEME.match(ref.target):
+            links.setdefault(ref.line - 1, {})[ref.start] = ref
     ignored_html = []
     destinations = (link for start, end in blocks for link in markdown_links(source, start, end))
     for label_start, match in destinations:
@@ -1343,7 +1367,7 @@ def anchors(text, headings=None):
     lines = mask_html_examples(text, lines)
     _, blocks, source, table_lines, definitions = inline_regions(lines, len(text), contexts)
     source = "".join(mask_spans(source, inline_spans(source, blocks)))
-    images = reference_image_labels(source, text, blocks, lines, definitions)
+    _, images = reference_uses(source, text, blocks, lines, definitions)
     masked = mask_link_markup(source, blocks, image_labels=images)
     seen, used = {}, set()
     result = scan_html(lines, "".join(masked), definitions, container_prefixes=prefixes).ids
