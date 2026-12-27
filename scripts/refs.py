@@ -18,6 +18,7 @@ ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}/"
 BLOCK_LINE = re.compile(r"^[ \t]{0,3}(?:#{1,6}(?:[ \t]|$)|(?:=+|-+|\*(?:[ \t]*\*){2,}|_(?:[ \t]*_){2,}|-(?:[ \t]*-){2,})[ \t]*$)")
 LIST_ITEM = re.compile(r"^(?:[ \t]*>[ \t]*)*[ \t]*(?:[-+*]|([0-9]{1,9})[.)])[ \t]+")
 TABLE_ROW = re.compile(r"^[ \t]*\|.*\|[ \t]*$")
+TABLE_DELIMITER = re.compile(r"^[ \t]*\|[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|[ \t]*$")
 PLAIN_LIST_ITEM = re.compile(r"^[ \t]*(?:[-+*]|[0-9]{1,9}[.)])[ \t]+")
 QUOTE_START = re.compile(r"^[ \t]{0,3}>[ \t]?(?:[ \t]{0,3}>[ \t]?)*")
 FENCE = re.compile(r"^\s*(`{3,}(?!`)|~{3,}(?!~))(.*)$")
@@ -32,7 +33,7 @@ END = r"[^\s\"'`)\],;|]*"
 SPAN_PATH = re.compile(
     rf"(?<![^\s(\"'=])(?:\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}|(?:\.\./)*{FOLDERS}/{END})"
 )
-STANDALONE_MD_PATH = re.compile(rf"\s*(\./{END}\.md)\s*")
+STANDALONE_RELATIVE_PATH = re.compile(rf"\s*(\./{FOLDERS}/{END})\s*")
 LINE_SPAN_PATH = re.compile(
     rf"(?<![^\s(\"'=])(?:\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}|(?:\.\./)*{FOLDERS}/{END})"
 )
@@ -114,15 +115,24 @@ def find_refs(text, *, doc=None, plugin=None):
     lines = list(lines_outside_fences(text))
     masked_lines, offsets, cursor = [], [], 0
     boundaries = {0, len(text)}
-    paragraph_open, in_list, quote_depth = False, False, 0
-    for _, line, fenced in lines:
+    paragraph_open, in_list, in_table, quote_depth = False, False, False, 0
+    for index, (_, line, fenced) in enumerate(lines):
         offsets.append(cursor)
         quote = QUOTE_START.match(line)
         depth = quote[0].count(">") if quote else 0
         item = LIST_ITEM.match(line)
         content = line[quote.end():] if quote else line
         structural_content = content.lstrip() if in_list else content
-        standalone = (fenced or BLOCK_LINE.match(structural_content) or TABLE_ROW.match(content)
+        table_row = not fenced and TABLE_ROW.match(content)
+        if not table_row or depth != quote_depth:
+            in_table = False
+        if table_row and not in_table and index + 1 < len(lines):
+            _, following, next_fenced = lines[index + 1]
+            next_quote = QUOTE_START.match(following)
+            next_depth = next_quote[0].count(">") if next_quote else 0
+            next_content = following[next_quote.end():] if next_quote else following
+            in_table = not next_fenced and next_depth == depth and TABLE_DELIMITER.fullmatch(next_content)
+        standalone = (fenced or BLOCK_LINE.match(structural_content) or in_table
                       or (quote and not content.strip()))
         if not quote and paragraph_open and line.strip() and not standalone and not item:
             depth = quote_depth  # a lazy continuation of the quoted paragraph
@@ -186,7 +196,7 @@ def find_refs(text, *, doc=None, plugin=None):
     code_paths = {}
     for span in spans:
         code = "".join(raw[span.start(2) : span.end(2)])
-        standalone = STANDALONE_MD_PATH.fullmatch(code)
+        standalone = STANDALONE_RELATIVE_PATH.fullmatch(code)
         matches = ((standalone.start(1), standalone[1]),) if standalone else (
             (match.start(), match[0]) for match in SPAN_PATH.finditer(code))
         for column, target in matches:

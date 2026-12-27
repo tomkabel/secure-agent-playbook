@@ -146,11 +146,20 @@ class PackageTest(unittest.TestCase):
 
     def test_command_in_inline_code_does_not_require_a_document_relative_file(self):
         self.write(PLAY, "# Procedure\n\n"
-                   "Run `cat ./README.md` or `cat ./data/sample.md` in the repository under review.\n"
+                   "Inspect `./README.md` in the repository under review. Then run `cat ./data/sample.md`.\n"
                    "The backup is ./data/sample.md.bak.\n"
                    "<https://example.invalid/view?file=./data/schema.md>\n"
                    "https://example.invalid/view?file=./data/schema.md\n"
                    "Run `cat\n./data/sample.md` in that repository.\n")
+        self.assertEqual(self.run_package(), (0, ""))
+
+    def test_document_relative_dataset_directory_is_checked(self):
+        self.write(PLAY, "# Procedure\n\nSee `./data/controls/`.\n")
+        self.assert_fails("is not in")
+
+    def test_pipe_delimited_text_without_a_header_delimiter_stays_in_a_link_label(self):
+        self.write(PLAY, "# Procedure\n\n[See `data/asvs/V1.1.md`\n| Level | Required |\n"
+                   "for details](../data/asvs/V1.1.md)\n")
         self.assertEqual(self.run_package(), (0, ""))
 
     def test_concrete_document_relative_path_keeps_its_prefix(self):
