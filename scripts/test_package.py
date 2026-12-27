@@ -295,6 +295,12 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/data/asvs/V1.1.md", self.read_zip("skills/demo.zip"))
 
+    def test_table_rows_without_cell_separators_stay_separate(self):
+        self.write(PLAY, "# Procedure\n\nResource | Evidence\n--- | ---\n"
+                   "Literal `\nDataset ../data/asvs/V1.1.md and a literal `\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/data/asvs/V1.1.md", self.read_zip("skills/demo.zip"))
+
     def test_external_table_cell_does_not_hide_a_following_local_reference(self):
         self.write(PLAY, "# Procedure\n\n| Resource | Dataset |\n|---|---|\n"
                    "|[Online guide](https://example.invalid/guide)|../data/asvs/V1.1.md|\n")

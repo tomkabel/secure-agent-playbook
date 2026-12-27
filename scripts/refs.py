@@ -136,7 +136,7 @@ def find_refs(text, *, doc=None, plugin=None):
         content = line[quote.end():] if quote else line
         structural_content = content.lstrip() if in_list else content
         table_row = not fenced and TABLE_PIPE.search(content)
-        if not table_row or depth != quote_depth:
+        if fenced or not content.strip() or depth != quote_depth or BLOCK_LINE.match(structural_content) or item:
             in_table = False
         if table_row and not in_table and index + 1 < len(lines):
             _, following, next_fenced = lines[index + 1]
