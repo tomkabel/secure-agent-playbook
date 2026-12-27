@@ -42,6 +42,8 @@ def write_zip(path, entries, *, comments=None):
     """Write {archive name: bytes} with fixed order, dates and modes."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(path, "w") as archive:
+        if comments is not None:
+            archive.comment = inline_path_index(comments)
         for name in sorted(entries):
             info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
             info.external_attr = 0o100644 << 16
@@ -395,10 +397,19 @@ def inline_path_comment(content, paths):
     return comment
 
 
+def inline_path_index(comments):
+    digest = sha256()
+    for name, comment in sorted(comments.items()):
+        digest.update(name.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(sha256(comment).digest())
+    return b"sap-inline-index-v1:" + digest.hexdigest().encode("ascii")
+
+
 def read_inline_paths(name, content, comment):
     if not comment.startswith(INLINE_COMMENT):
-        return []
-    text = content.decode("utf-8")
+        raise PackagingError(f"{name}: unrecognized inline path metadata")
+    text = content.decode("utf-8").replace("\r\n", "\n")
     offsets = [0, *(match.end() for match in re.finditer("\n", text))]
     paths = []
     try:
@@ -426,11 +437,22 @@ def read_inline_paths(name, content, comment):
     return paths
 
 
+def archive_folders(entries):
+    folders = {""}
+    for name in entries:
+        parent = posixpath.dirname(name)
+        while parent:
+            folders.add(parent)
+            parent = posixpath.dirname(parent)
+    return folders
+
+
 def redirect_heading_links(entries, redirects, rebased=None):
     rebased = {} if rebased is None else rebased
     if not redirects:
         return
     documents = {name: content.decode("utf-8") for name, content in entries.items() if name.endswith(".md")}
+    members = entries.keys() | archive_folders(entries)
     # Each pass consumes at least one fragment reference. Bound cyclic rewrites.
     remaining = sum(len(archive_refs(name, text, ((ref, True) for ref in rebased.get(name, []))))
                     for name, text in documents.items())
@@ -441,7 +463,7 @@ def redirect_heading_links(entries, redirects, rebased=None):
             paths = rebased.get(name, [])
             for ref, relative in reversed(archive_refs(name, text, ((ref, True) for ref in paths))):
                 rooted = ref.kind == "path" and not relative
-                path, separator, fragment = ref.partition_target(lambda literal: archive_path(name, literal, rooted) in entries)
+                path, separator, fragment = ref.partition_target(lambda literal: archive_path(name, literal, rooted) in members)
                 if not fragment:
                     continue
                 target = archive_path(name, ref.file_path(path), rooted)
@@ -463,12 +485,8 @@ def redirect_heading_links(entries, redirects, rebased=None):
 
 def check_links(entries, *, staged=None, plugin=None, recorded=None):
     """Every relative link in the staged tree must reach a staged file."""
-    folders = {""}
-    for name in entries:
-        parent = posixpath.dirname(name)
-        while parent:
-            folders.add(parent)
-            parent = posixpath.dirname(parent)
+    folders = archive_folders(entries)
+    members = entries.keys() | folders
     broken = []
     validated_paths = {}
     for name, content in sorted(entries.items()):
@@ -478,7 +496,7 @@ def check_links(entries, *, staged=None, plugin=None, recorded=None):
             if not staged or name not in staged:
                 return False
             rooted = not document_relative(ref)
-            target, _, _ = ref.partition_target(lambda path: archive_path(name, path, rooted) in entries)
+            target, _, _ = ref.partition_target(lambda path: archive_path(name, path, rooted) in members)
             archived_source = staged.get(archive_path(name, target, rooted))
             return archived_source == refs.resolve(staged[name], plugin, ref)
 
@@ -491,16 +509,16 @@ def check_links(entries, *, staged=None, plugin=None, recorded=None):
             if ref in retained or ref.repeated_label:
                 validated_paths.setdefault(name, []).append((ref, relative))
             rooted = ref.kind == "path" and not relative
-            target, _, fragment = ref.partition_target(lambda path: archive_path(name, path, rooted) in entries)
+            target, _, fragment = ref.partition_target(lambda path: archive_path(name, path, rooted) in members)
             path = archive_path(name, ref.file_path(target), rooted)
             template = refs.placeholder_start(ref.path_component(target))
-            if template is not None and (path in entries or path in folders):
+            if template is not None and path in members:
                 template = None
             if ref.kind == "path" and not relative and template is None and not fragment:
                 continue
             if template is not None:
                 path, fragment = archive_path(name, ref.file_path(target[:template] or "."), rooted), ""
-            if path not in entries and path not in folders:
+            if path not in members:
                 if upstream_mastg and ref.html_tag == "img" and target.startswith("Images/Chapters/"):
                     # Vendored MASTG Markdown references screenshots outside the snapshot.
                     continue

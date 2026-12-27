@@ -224,19 +224,19 @@ class HTMLLinks(HTMLParser):
 
         decoded, offsets = decode_with_offsets(data, lambda match: unescape(match[0])) if "&" in data else (data, None)
 
-        def add_path(start, target):
+        def add_path(start, target, *, inline=False):
             target = target.rstrip(".:")
             end = start + len(target)
             if offsets is not None:
                 start, end = offsets[start][0], offsets[end - 1][1]
             line, column = self.position_in(data, start, origin)
-            if line in self.block_lines:
+            if inline or line in self.block_lines:
                 self.links.append(Ref(line, column, target, "path", source_target=data[start:end], html_text=True))
 
         if "code" in self.literal_tags:
             code = EXTERNAL_URL.sub(lambda match: " " * len(match[0]), decoded)
             for match in SPAN_PATH.finditer(code):
-                add_path(match.start(), match[0])
+                add_path(match.start(), match[0], inline=True)
             return
 
         spans = list(SPAN.finditer(decoded))
@@ -872,7 +872,7 @@ def placeholder_start(target):
 
 
 def resolve_reference(doc, plugin, ref):
-    parts = ref.partition_target(lambda path: resolve_path(doc, plugin, ref, path, expand_placeholder=False).is_file())
+    parts = ref.partition_target(lambda path: resolve_path(doc, plugin, ref, path, expand_placeholder=False).exists())
     return resolve_path(doc, plugin, ref, parts[0]), parts
 
 
@@ -1124,16 +1124,18 @@ def metadata_documents(values):
     value = YAML_FLOW.sub(lambda token: " " * len(token[0]) if token[0].lstrip().startswith("#")
                          else token[0], value)
     if not value.startswith(("[", "{")):
-        decoded, positions = decode_metadata(value)
+        decoded, positions = metadata_scalar(value)
         yield value, decoded, positions
         return
     for start, end in flow_scalar_spans(value):
-        decoded, positions = decode_metadata(value[start:end])
-        if positions:
-            positions = [(start + first, start + last, quote) for first, last, quote in positions]
-        else:
-            positions = [(index, index + 1, None) for index in range(start, end)]
-        yield value, decoded, positions
+        decoded, positions = metadata_scalar(value[start:end])
+        yield value, decoded, [(start + first, start + last, quote) for first, last, quote in positions]
+
+
+def metadata_scalar(value):
+    if value.startswith(('"', "'")):
+        return decode_metadata(value)
+    return fold_metadata(value, plain=True)
 
 
 YAML_FLOW_SEPARATORS = re.compile(YAML_QUOTED.pattern + r"""|[][{},]|:(?=[\s\[\]{},'"]|$)""")
@@ -1153,14 +1155,15 @@ def flow_scalar_spans(value):
         start = token.end()
 
 
-def fold_metadata(value):
+def fold_metadata(value, *, plain=False):
     parts, positions = [], []
     cursor = 0
-    separator = re.compile(r"(?<=[^\n])\n(?:[ \t]*\n)*(?=[^ \t\n])")
+    separator = (re.compile(r"(?<=\S)[ \t]*\n(?:[ \t]*\n)*[ \t]*(?=\S)") if plain else
+                 re.compile(r"(?<=[^\n])\n(?:[ \t]*\n)*(?=[^ \t\n])"))
     for match in separator.finditer(value):
         start, end = match.span()
         line_start = value.rfind("\n", 0, start) + 1
-        if value[line_start] in " \t":
+        if not plain and value[line_start] in " \t":
             continue
         parts.append(value[cursor:start])
         positions.extend((index, index + 1, None) for index in range(cursor, start))

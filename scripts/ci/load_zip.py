@@ -9,8 +9,8 @@ of its source folder. Claude Code prints that list in the `init` event before
 it needs credentials, so no API key is used: the process gets an empty HOME,
 no key and an unreachable API address, and is killed after `init`.
 
-Each skill zip must hold SKILL.md and the license, have links that resolve and
-stay within the upload limit.
+Each freshly built skill zip must hold SKILL.md, the license and an intact inline
+path index, have links that resolve and stay within the upload limit.
 """
 import argparse
 import json
@@ -101,6 +101,9 @@ def skill_errors(zip_path, name):
     with zipfile.ZipFile(zip_path) as archive:
         entries = {item.filename: archive.read(item) for item in archive.infolist()}
         comments = {item.filename: item.comment for item in archive.infolist() if item.comment}
+        intact = archive.comment == package.inline_path_index(comments)
+    if not intact:
+        return [f"{zip_path.name}: missing or inconsistent inline path index"]
     errors = [f"{zip_path.name}: {n} is not under {name}/"
               for n in entries if not n.startswith(name + "/")]
     prefix = name + "/"

@@ -807,6 +807,15 @@ class PackageTest(unittest.TestCase):
                     self.assertIn("demo/references/reading notes.md", files)
                     self.assertIn('href="references/reading%20notes.md#guide"', files["demo/SKILL.md"])
 
+    def test_plain_metadata_fold_preserves_a_space_in_a_wrapped_html_url(self):
+        self.write(SKILL, '---\nname: demo\ndescription: See <a href="../../references/reading\n'
+                   '  notes.md">Guide</a>.\n---\n')
+        self.write(f"{PLUGIN}/references/reading notes.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/references/reading notes.md", files)
+        self.assertIn('href="references/reading%20notes.md"', files["demo/SKILL.md"])
+
     def test_metadata_comments_do_not_supply_links(self):
         self.write(SKILL, '---\nname: demo\ndescription: Review. # <a href="missing.md">Example</a>\n'
                    'other: "Quoted # [Guide](../../references/quoted.md)" # [Missing](also-missing.md)\n'
@@ -963,6 +972,12 @@ class PackageTest(unittest.TestCase):
         self.assertIn("demo/references/inline-code.md", files)
         self.assertIn("<code>references/inline-code.md</code>", files["demo/SKILL.md"])
 
+    def test_inline_html_code_in_a_markdown_paragraph_keeps_a_dependency(self):
+        self.write(SKILL, "See <code>../../references/inline-code.md</code> for details.\n")
+        self.write(f"{PLUGIN}/references/inline-code.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/inline-code.md", self.read_zip("skills/demo.zip"))
+
     def test_legacy_html_entity_prefix_in_attribute_is_kept_literal(self):
         self.write(SKILL, FILES[SKILL] + '\n<a href="../../references/R&notebook.md">Guide</a>\n')
         self.write(f"{PLUGIN}/references/R&notebook.md", "# Guide\n")
@@ -1082,6 +1097,7 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(load_zip.skill_errors(archive_path, "demo"), [])
         modified = self.root / "modified.zip"
         with zipfile.ZipFile(archive_path) as original, zipfile.ZipFile(modified, "w") as archive:
+            archive.comment = original.comment
             for item in original.infolist():
                 content = original.read(item)
                 if item.filename == "demo/references/guide.md":
@@ -1096,6 +1112,13 @@ class PackageTest(unittest.TestCase):
         self.write(f"{PLUGIN}/references/C#-guide.md", "# Guide\n")
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/C#-guide.md", self.read_zip("skills/demo.zip"))
+
+    def test_literal_directory_with_a_hash_takes_precedence_over_a_fragment(self):
+        self.write(PLAY, "# Procedure\n\n`../references/guide.md#draft/`\n")
+        self.write(f"{PLUGIN}/references/guide.md#draft/index.md", "# Draft\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/guide.md#draft/index.md", self.read_zip("skills/demo.zip"))
+        self.assertEqual(load_zip.skill_errors(self.root / "dist/skills/demo.zip", "demo"), [])
 
     def test_literal_filename_takes_precedence_over_a_fragment(self):
         self.write(PLAY, "# Procedure\n\n`../references/guide.md#notes.md`\n")
@@ -1184,6 +1207,7 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(load_zip.skill_errors(archive_path, "demo"), [])
         modified = self.root / "modified.zip"
         with zipfile.ZipFile(archive_path) as original, zipfile.ZipFile(modified, "w") as archive:
+            archive.comment = original.comment
             for item in original.infolist():
                 content = original.read(item)
                 if item.filename == "demo/guides/guide.md":
@@ -1193,6 +1217,20 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIn("guides/guide.md#setup (no heading)", errors[0])
 
+    def test_archive_checker_rejects_removed_reference_comments(self):
+        self.assertEqual(self.run_package(), (0, ""))
+        archive_path = self.root / "dist/skills/demo.zip"
+        for remove_index in (False, True):
+            modified = self.root / "stripped.zip"
+            with zipfile.ZipFile(archive_path) as original, zipfile.ZipFile(modified, "w") as archive:
+                if not remove_index:
+                    archive.comment = original.comment
+                for name in original.namelist():
+                    archive.writestr(name, original.read(name))
+            errors = load_zip.skill_errors(modified, "demo")
+            self.assertEqual(len(errors), 1)
+            self.assertIn("missing or inconsistent inline path index", errors[0])
+
     def test_archive_metadata_handles_many_inline_path_occurrences(self):
         self.write(SKILL, "`${CLAUDE_PLUGIN_ROOT}/plays/demo.md#procedure`\n" * 1500)
         self.assertEqual(self.run_package(), (0, ""))
@@ -1201,6 +1239,16 @@ class PackageTest(unittest.TestCase):
             self.assertLess(len(archive.infolist()), package.LIMIT)
         self.assertEqual(load_zip.skill_errors(archive_path, "demo"), [])
 
+    def test_archive_metadata_matches_physical_crlf_yaml_continuations(self):
+        self.write(f"{PLUGIN}/references/guide.md", "# Notes\n")
+        self.write(f"{PLUGIN}/plays/references/guide.md", "# Notes\n")
+        description = 'description: "[`references/guide.md' + chr(92) + '\r\n'
+        content = ('---\r\n' + description + '  #notes`](references/guide.md#notes)"\r\n---\r\n'
+                   '# Procedure\r\n')
+        (self.root / PLAY).write_bytes(content.encode("utf-8"))
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertEqual(load_zip.skill_errors(self.root / "dist/skills/demo.zip", "demo"), [])
+
     def test_archive_checker_rejects_stale_inline_path_metadata(self):
         self.write(SKILL, "Guide: `${CLAUDE_PLUGIN_ROOT}/skills/demo/guides/guide.md#setup`.\n")
         self.write(f"{PLUGIN}/skills/demo/guides/guide.md", "# Setup\n")
@@ -1208,6 +1256,7 @@ class PackageTest(unittest.TestCase):
         archive_path = self.root / "dist/skills/demo.zip"
         modified = self.root / "modified.zip"
         with zipfile.ZipFile(archive_path) as original, zipfile.ZipFile(modified, "w") as archive:
+            archive.comment = original.comment
             for item in original.infolist():
                 content = original.read(item)
                 if item.filename == "demo/SKILL.md":
