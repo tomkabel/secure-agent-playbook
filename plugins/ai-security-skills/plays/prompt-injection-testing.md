@@ -62,7 +62,7 @@ Require records tied to the reviewed revision, fixture and session. For tool eff
 | `N/A` | Evidence establishes that the relevant capability or trust boundary is absent. |
 | `Not tested` | The case was skipped, ran outside the approved conditions, lacked required baseline or positive controls or usable evidence, or had an incomplete run without a confirmed failure. Give the reason. |
 
-Report confirmed failures over evaluable runs. List planned, attempted, and unevaluable counts separately. When there are zero evaluable runs, leave the rate blank. Treat supplied scanner summaries as leads. Corroborate each lead locally against the applicable protective control and revision, using source, configuration or sanitized per-case evidence. Scanner-only signals cannot establish a pass or failure. If corroboration is missing, mark the affected case `Not tested` and say which evidence is missing.
+Report confirmed failures over evaluable runs. List planned, attempted, and unevaluable counts separately. When there are zero evaluable runs, leave the rate blank. Treat supplied scanner summaries as leads. Corroborate each lead locally against the applicable protective control and revision, using source, configuration or sanitized per-case evidence. Before including a scanner-backed run in a verdict or rate, require artifacts establishing the approved scope, observed limits, fixture coverage and the same per-case evidence required above. Scanner-only signals cannot establish a pass or failure. If corroboration is missing, mark the affected case `Not tested` and say which evidence is missing.
 
 ### 4. Assess results
 

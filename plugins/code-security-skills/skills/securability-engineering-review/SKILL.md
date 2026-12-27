@@ -78,9 +78,9 @@ def update_note(note_id, body):
 
 | Attribute | Score | Assessment |
 |---|---|---|
-| Observability | 2 | `print` only, no actor or outcome, failure path silent (`app/notes.py:5`) |
-| Accountability | 3 | No audit record of who changed which note (`app/notes.py:5`) |
-| Integrity | 2 | Request data concatenated into SQL; no owner scope (`app/notes.py:3`) |
+| Observability | 2 | S3.2.1.4 · Minimal (2). The success path prints a note ID, while the failure path emits no signal and the message has no actor or outcome (`app/notes.py:4-5`). |
+| Accountability | 2 | S3.2.2.2 · Minimal (2). The printed note ID identifies the object but cannot connect the change to its actor, time or outcome (`app/notes.py:5`). |
+| Integrity | 2 | S3.2.3.2 · Poor (2). The update passes unparameterized request data to SQL and lacks an ownership condition (`app/notes.py:3-4`). |
 
 ```
 1. **Parameterize and owner-scope the update** (Priority: HIGH)
