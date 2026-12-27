@@ -102,6 +102,24 @@ def scored_trigger_skill(calls, skills):
 def object_fields(value):
     return value if isinstance(value, dict) else {}
 
+CACHE_DURATIONS = ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")
+CACHE_TOTAL = "cache_creation_input_tokens"
+
+
+def valid_count(value):
+    return type(value) in (int, float) and 0 <= value < float("inf")
+
+
+def usage_counters(value):
+    usage = object_fields(value)
+    counters = {key: usage[key] for key in (*PRICES, CACHE_TOTAL) if valid_count(usage.get(key))}
+    written = object_fields(usage.get("cache_creation"))
+    for key in CACHE_DURATIONS:
+        if valid_count(written.get(key)):
+            counters[key] = max(counters.get(key, 0), written[key])
+    return counters
+
+
 class Transcript:
     """Incremental reader of `claude -p --output-format stream-json --verbose`."""
 
@@ -125,13 +143,13 @@ class Transcript:
             if part.get("type") == "message_start":
                 start = object_fields(part.get("message"))
                 self.open = start.get("id")
-                self.usage[self.open] = object_fields(start.get("usage"))
+                self.usage[self.open] = usage_counters(start.get("usage"))
             elif part.get("type") == "message_delta" and self.open:
-                self.usage[self.open] = {**self.usage[self.open], **object_fields(part.get("usage"))}
+                self.usage[self.open] = {**self.usage[self.open], **usage_counters(part.get("usage"))}
                 self.open = None
         elif kind == "assistant":
             ident = message.get("id")
-            self.usage[ident] = {**self.usage.get(ident, {}), **object_fields(message.get("usage"))}
+            self.usage[ident] = {**self.usage.get(ident, {}), **usage_counters(message.get("usage"))}
             turn = list(self.usage).index(ident) + 1
             content = message.get("content")
             for block in content if isinstance(content, list) else []:
@@ -176,26 +194,15 @@ class Transcript:
 
     def cost(self):
         """(USD or None, estimated). Prefer the CLI's cost, then price its usage."""
-        def valid(value):
-            return type(value) in (int, float) and 0 <= value < float("inf")
-
-        cache_durations = ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")
-        cache_total = "cache_creation_input_tokens"
-
         def counters(usage):
-            usage = object_fields(usage)
-            values = {key: usage[key] for key in PRICES if valid(usage.get(key))}
-            written = object_fields(usage.get("cache_creation"))
-            values.update({key: written[key] for key in cache_durations if valid(written.get(key))})
-            known_writes = sum(values.get(key, 0) for key in cache_durations)
-            if valid(usage.get(cache_total)):
-                values[cache_total] = max(usage[cache_total], known_writes)
-            elif any(key in values for key in cache_durations):
-                values[cache_total] = known_writes
+            values = usage_counters(usage)
+            known_writes = sum(values.get(key, 0) for key in CACHE_DURATIONS)
+            if CACHE_TOTAL in values or any(key in values for key in CACHE_DURATIONS):
+                values[CACHE_TOTAL] = max(values.get(CACHE_TOTAL, 0), known_writes)
             return values
 
         result = self.result or {}
-        if valid(result.get("total_cost_usd")):
+        if valid_count(result.get("total_cost_usd")):
             return result["total_cost_usd"], False
         streamed = collections.Counter()
         for usage in self.usage.values():
@@ -205,8 +212,8 @@ class Transcript:
         # category before pricing cache tokens with an unknown duration.
         merged = {key: max(streamed[key], terminal.get(key, 0)) for key in streamed.keys() | terminal.keys()}
         if merged:
-            known_writes = sum(merged.get(key, 0) for key in cache_durations)
-            remaining = max(0, merged.get(cache_total, 0) - known_writes)
+            known_writes = sum(merged.get(key, 0) for key in CACHE_DURATIONS)
+            remaining = max(0, merged.get(CACHE_TOTAL, 0) - known_writes)
             priced = sum(merged.get(key, 0) * price for key, price in PRICES.items())
             return (priced + remaining * PRICES["ephemeral_5m_input_tokens"]) / 1e6, True
         return None, False

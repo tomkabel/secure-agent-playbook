@@ -127,6 +127,15 @@ class TranscriptTest(unittest.TestCase):
                                json.dumps({"type": "result", "usage": terminal})])
                 self.assertEqual(stream.cost(), (cost, True))
 
+    def test_later_flat_counter_updates_earlier_nested_counter(self):
+        stream = read([
+            json.dumps({"type": "stream_event", "event": {"type": "message_start", "message": {
+                "id": "a", "usage": {"cache_creation": {"ephemeral_1h_input_tokens": 0}}}}}),
+            json.dumps({"type": "assistant", "message": {"id": "a", "usage": {
+                "input_tokens": 1000, "output_tokens": 100, "ephemeral_1h_input_tokens": 1000}}}),
+        ])
+        self.assertEqual(stream.cost(), (.007, True))
+
     def test_malformed_usage_does_not_hide_the_reported_charge(self):
         stream = read([json.dumps({"type": "assistant", "message": {"id": "a", "usage": "invalid"}}),
                        final("ok", cost=.5)])
