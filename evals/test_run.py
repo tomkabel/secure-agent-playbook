@@ -157,6 +157,14 @@ class TranscriptTest(unittest.TestCase):
         stop = json.dumps({"type": "stream_event", "event": {"type": "message_stop"}})
         self.assertTrue(read([start, call, stop]).should_stop(False, PLUGINS))
 
+    def test_interim_assistant_usage_does_not_make_a_later_incomplete_stream_final(self):
+        start = json.dumps({"type": "stream_event", "event": {"type": "message_start",
+            "message": {"id": "b", "usage": {"input_tokens": 1000}}}})
+        stop = json.dumps({"type": "stream_event", "event": {"type": "message_stop"}})
+        terminal = json.dumps({"type": "result", "usage": {"input_tokens": 1000, "output_tokens": 10}})
+        stream = read([assistant("a"), start, assistant("b", output=1), stop, terminal])
+        self.assertTrue(stream.usage_incomplete())
+
     def test_initial_output_count_does_not_complete_the_usage_estimate(self):
         start = json.dumps({"type": "stream_event", "event": {"type": "message_start",
             "message": {"id": "a", "usage": {"input_tokens": 1000, "output_tokens": 1}}}})
@@ -407,7 +415,7 @@ class CommandLineTest(unittest.TestCase):
                             + ("import os, signal\ndef stop(_signal, _frame):\n"
                                "    os.close(1)\n    time.sleep(1.2)\n"
                                "    print('launcher cleanup completed', file=sys.stderr, flush=True)\n"
-                               "    raise SystemExit(0)\nsignal.signal(signal.SIGTERM, stop)\n"
+                               f"    raise SystemExit({exit_code})\nsignal.signal(signal.SIGTERM, stop)\n"
                                if cleanup_on_term else "")
                             + ("import subprocess\n"
                                "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(5)'], "
@@ -841,7 +849,7 @@ class CommandLineTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             out = Path(folder)
             code, report, _, _ = self.run_fake([call], "trigger", "--limit", "1",
-                                               cleanup_on_term=True, out=out)
+                                               cleanup_on_term=True, exit_code=1, out=out)
             [diagnostics] = list((out / "transcripts").glob("*.err"))
             self.assertIn("launcher cleanup completed", diagnostics.read_text())
         self.assertEqual(code, 0)

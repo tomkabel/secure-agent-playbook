@@ -141,6 +141,7 @@ class Transcript:
         self.unidentified_usage = None
         self.unmatched_replies = 0
         self.active_final_output = False
+        self.active_stream_stopped = False
         self.unidentified_streams = []
         self.anonymous_usage = None
         self.anonymous_first_unknown = False
@@ -181,6 +182,7 @@ class Transcript:
                 usage = usage_counters(start.get("usage"))
                 self.note_unfinished_stream()
                 self.active_final_output = False
+                self.active_stream_stopped = False
                 if self.anonymous_usage is not None:
                     self.unidentified_streams.append(self.anonymous_usage)
                     self.incomplete_unidentified_usage |= self.incomplete_anonymous_usage
@@ -209,12 +211,14 @@ class Transcript:
                     self.anonymous_usage = merge_usage(self.anonymous_usage, usage)
                 if "output_tokens" in usage:
                     self.active_final_output = True
+                    self.active_stream_stopped = True
                     self.incomplete_usage_ids.discard(self.active_stream_id)
                     self.incomplete_anonymous_usage = False
                     self.open = None
                     self.unidentified_open = False
             elif part.get("type") == "message_stop":
                 self.note_unfinished_stream()
+                self.active_stream_stopped = True
                 self.open = None
                 self.unidentified_open = False
         elif kind == "assistant":
@@ -227,20 +231,24 @@ class Transcript:
                 if active:
                     self.usage[active] = merge_usage(self.usage[active], usage)
                     self.active_stream_matched = True
-                    self.active_final_output |= "output_tokens" in usage
-                    if "output_tokens" in usage:
+                    reported_final = self.active_stream_stopped and "output_tokens" in usage
+                    self.active_final_output |= reported_final
+                    if reported_final:
                         self.incomplete_usage_ids.discard(active)
                 elif self.anonymous_usage is not None:
                     self.anonymous_usage = merge_usage(self.anonymous_usage, usage)
                     self.anonymous_had_assistant = True
-                    self.active_final_output |= "output_tokens" in usage
-                    if "output_tokens" in usage:
+                    reported_final = self.active_stream_stopped and "output_tokens" in usage
+                    self.active_final_output |= reported_final
+                    if reported_final:
                         self.incomplete_anonymous_usage = False
                 else:
                     self.unmatched_replies += 1
                     self.unidentified_usage = merge_usage(self.unidentified_usage or {}, usage)
                 return
-            final_output = "output_tokens" in usage
+            associated = ident == self.active_stream_id or (
+                self.anonymous_usage is not None and ident not in self.usage)
+            final_output = "output_tokens" in usage and (not associated or self.active_stream_stopped)
             if self.anonymous_usage is not None and ident not in self.usage:
                 usage = merge_usage(self.anonymous_usage, usage)
                 self.active_stream_id = ident
@@ -352,16 +360,15 @@ class Transcript:
     def usage_incomplete(self):
         terminal = usage_counters((self.result or {}).get("usage"))
         required = {"input_tokens", "output_tokens"}
-        if self.open is not None or self.unidentified_open:
+        if (self.open is not None or self.unidentified_open or self.incomplete_usage_ids
+                or self.incomplete_unidentified_usage or self.incomplete_anonymous_usage):
             return True
         if required <= terminal.keys():
             return False
         usage = [*self.usage.values(), *self.unidentified_streams]
         usage.extend(counters for counters in (self.anonymous_usage, self.unidentified_usage)
                      if counters is not None)
-        return (bool(self.incomplete_usage_ids) or self.incomplete_unidentified_usage
-                or self.incomplete_anonymous_usage or self.unmatched_replies > 1 or not usage
-                or any(not required <= counters.keys() for counters in usage))
+        return self.unmatched_replies > 1 or not usage or any(not required <= counters.keys() for counters in usage)
 
     def cost(self):
         """(USD or None, estimated). Prefer the CLI's cost, then price its usage."""
@@ -511,13 +518,16 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                 process.wait()
                 raise
 
+            probe_lock = threading.Lock()
+
             def exited():
                 nonlocal owns_group
-                try:
-                    return probe()
-                except ChildProcessError as exc:
-                    owns_group = False
-                    raise RunnerError("trial process was reaped outside the runner") from exc
+                with probe_lock:
+                    try:
+                        return probe()
+                    except ChildProcessError as exc:
+                        owns_group = False
+                        raise RunnerError("trial process was reaped outside the runner") from exc
 
             timeout_at = time.monotonic() + cfg["timeout"]
             termination_lock = threading.Lock()
@@ -527,6 +537,12 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                 nonlocal termination_reason
                 with termination_lock:
                     if termination_reason is None:
+                        try:
+                            if exited():
+                                return
+                        except RunnerError:
+                            # The reader reports this if the process was reaped externally.
+                            return
                         if reason == "timeout" and stop_requested is not None:
                             reason = "trigger"
                         termination_reason = reason
@@ -616,8 +632,7 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
         stderr = error_path.read_text(encoding="utf-8", errors="replace")
         stream.timed_out = termination_reason == "timeout" and (result_received is None or result_received >= timeout_at)
         if stream.result is None and status:
-            intentional = status in (-signal.SIGTERM, -signal.SIGKILL, 128 + signal.SIGTERM, 128 + signal.SIGKILL)
-            stopped = stopped and termination_reason == "trigger" and intentional
+            stopped = stopped and termination_reason == "trigger"
             if not stopped:
                 stderr = f"{stderr}\nlauncher exited with status {status}"
         return stream, stopped, stderr
