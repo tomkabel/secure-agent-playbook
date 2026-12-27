@@ -49,7 +49,7 @@ def url_positions(text):
     offsets, inline_blocks, source, _, definitions = refs.inline_regions(blocks, len(text), contexts, prefixes)
     source = "".join(refs.mask_spans(source, refs.inline_spans(source, inline_blocks)))
     markdown_targets = []
-    _, images = refs.reference_uses(source, text, inline_blocks, definitions)
+    _, images, _ = refs.reference_uses(source, text, inline_blocks, definitions)
     masked = refs.mask_link_markup(source, inline_blocks, markdown_targets, image_labels=images)
     inline_html = "".join(masked)
     html = refs.scan_html(blocks, inline_html, definitions, container_prefixes=prefixes,

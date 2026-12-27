@@ -1213,6 +1213,28 @@ class PackageTest(unittest.TestCase):
         self.write(f"{PLUGIN}/references/guide.md", 'Example `\n<span id="sample">text</span>\n`.\n')
         self.assert_fails("guide.md#sample (no heading)")
 
+    def test_reference_style_label_points_to_the_same_bundled_source(self):
+        self.write(PLAY, "# Procedure\n\n[`data/asvs/V1.2.md`][chapter]\n\n"
+                   "[chapter]: ../data/asvs/V1.2.md\n")
+        self.write(f"{PLUGIN}/data/asvs/V1.2.md", "# Chapter\n")
+        source = self.root / PLAY
+        plugin = self.root / PLUGIN
+        references = package.refs.find_refs(source.read_text(), doc=source, plugin=plugin)
+        self.assertEqual([ref.target for ref in references], ["../data/asvs/V1.2.md"])
+        self.assertEqual(self.run_package(), (0, ""))
+
+    def test_unsupported_bracketed_declaration_does_not_hide_the_following_link(self):
+        self.write(SKILL, 'See <![example]> and <a href="../../references/guide.md">Guide</a>.\n'
+                   'See <![unfinished\n\n<a href="../../references/another.md">Another guide</a>.\n')
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.write(f"{PLUGIN}/references/another.md", "# Another guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/references/guide.md", files)
+        self.assertIn("demo/references/another.md", files)
+        self.assertIn('<![example]> and <a href="references/guide.md">', files["demo/SKILL.md"])
+        self.assertIn('<a href="references/another.md">', files["demo/SKILL.md"])
+
     def test_html_code_label_uses_the_same_duplicate_dependency_rules(self):
         self.write(PLAY, '# Procedure\n\n[<code>references/guide&#46;md</code>](references/guide.md)\n')
         self.write(f"{PLUGIN}/plays/references/guide.md", "# Local guide\n")

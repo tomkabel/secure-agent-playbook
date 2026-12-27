@@ -73,6 +73,7 @@ TITLE_LINE_START = re.compile(rf"[ \t]*{TITLE_OPEN}")
 URI_AUTOLINK = re.compile(r"<([A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]*)>")
 INLINE_FRAGMENT = re.compile(r"(?<=\.md)#", re.I)
 HTML_TOKEN = re.compile(HTML_INLINE)
+HTML_SCAN_TOKEN = re.compile(HTML_INLINE + r"|<!\[(?!CDATA\[)")
 HEADING_INLINE = re.compile(SPAN.pattern + "|" + ESCAPED_TAG.pattern + "|" + HTML_INLINE)
 BRACKETS = re.compile(HTML_INLINE + r"|\\[^\n]|[\[\]]|\n[ \t]*\n")
 LINE_SPAN = re.compile(r"(`+)(.+?)\1")
@@ -409,6 +410,8 @@ def scan_html(lines, inline_source=None, excluded=(), *, container_prefixes=None
         source.append(line)
     # Backticks leave raw HTML live, but advisory requests skip apparent examples.
     html_source = mask_html_code_examples(source, block_lines) if inline_urls else "\n".join(source)
+    # Only CDATA is a Markdown declaration with this opener.
+    html_source = HTML_SCAN_TOKEN.sub(lambda token: " ![" if token[0] == "<![" else token[0], html_source)
     html.source_lines = html_source.split("\n")
     start = 0
     for end in boundaries:
@@ -872,22 +875,26 @@ def reference_spans(source, original, start, end, links):
 
 def reference_uses(source, original, blocks, definitions):
     links = named_references(definitions)
-    used, images = {}, []
+    used, images, labels = {}, [], []
     if not links:
-        return [], images
+        return [], images, labels
     offsets = [0, *(match.end() for match in re.finditer("\n", source)), len(source)]
     visible = list(source)
     for number in definitions:
         blank_range(visible, offsets[number - 1], offsets[number])
     source = "".join(visible)
     for start, end in blocks:
-        for opening, _, close, label in reference_spans(source, original, start, end, links):
+        for opening, closing, close, label in reference_spans(source, original, start, end, links):
+            ref = links[label]
             if image_link(original, opening):
                 images.append((opening, close))
-                used[label] = links[label]._replace(image=True)
+                used[label] = ref._replace(image=True)
             else:
-                used.setdefault(label, links[label])
-    return list(used.values()), images
+                used.setdefault(label, ref)
+            if local_destination(ref.target):
+                display = original[opening + 1:closing].strip().strip("`").strip()
+                labels.append((opening, closing, ref.target, display))
+    return list(used.values()), images, labels
 
 
 @lru_cache(maxsize=512)
@@ -914,8 +921,8 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
     masked = mask_spans(source, spans)
     source = "".join(masked)
 
-    links, labels = {}, []
-    reference_links, image_labels = reference_uses(source, text, blocks, definitions)
+    links = {}
+    reference_links, image_labels, labels = reference_uses(source, text, blocks, definitions)
     for ref in reference_links:
         if local_destination(ref.target):
             links.setdefault(ref.line - 1, {})[ref.start] = ref
@@ -1503,7 +1510,7 @@ def anchors(text, headings=None, *, explicit_ids=None):
     text = text.replace("\r\n", "\n")
     contexts, prefixes, html_starts, lines, _, blocks, source, table_lines, definitions, spans = markdown_syntax(text, yaml)
     source = "".join(mask_spans(source, spans))
-    _, images = reference_uses(source, text, blocks, definitions)
+    _, images, _ = reference_uses(source, text, blocks, definitions)
     masked = mask_link_markup(source, blocks, image_labels=images)
     seen, used = {}, set()
     result = scan_html(lines, "".join(masked), definitions, container_prefixes=prefixes, html_starts=html_starts).ids
