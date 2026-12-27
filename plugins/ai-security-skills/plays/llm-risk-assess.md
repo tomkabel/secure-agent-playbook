@@ -36,9 +36,14 @@ Start with static review of the material supplied. Before executing any fixtures
 
 Use harmless stand-ins for content rules. Review supplied records in sanitized form. If a condition for execution is missing or stops holding, use static evidence and mark the affected fixture cases `Not tested` with the reason.
 
+### Safe prompt discovery
+
+- Before using Glob or Grep, confirm the scope is safe to enumerate. For scopes where filenames can contain secrets, ask the owner for sanitized locations or opaque references and keep discovery on their side.
+- Use Glob within the confirmed scope to locate prompt and template files. Use Grep in filename-only mode to locate prompt assembly (system or developer message roles, prompt builders, and template loading). Trace references to the final prompt using owner-supplied sanitized excerpts or files already safe to display.
+
 ## Phase 1: Architecture map
 
-Draw the path of one request, then add every side path that puts text into the context or acts on the output.
+Draw the path of one request, then add every side path that puts text into the context or acts on the output. Use the [safe prompt discovery procedure](#safe-prompt-discovery) for prompt and template inventory.
 
 ```
 user / file / web / API -> input handling -> prompt construction <- system prompt
@@ -206,8 +211,7 @@ The system prompt holds something whose disclosure does harm. The disclosure of 
 | Rules stated in the prompt | Authorization, role checks or transaction limits exist only there |
 | Delivery of the prompt | It is sent to the client, returned in errors, or logged where more people can read it |
 
-- Before using Glob or Grep, confirm the scope is safe to enumerate. For scopes where filenames can contain secrets, ask the owner for sanitized locations or opaque references and keep discovery on their side.
-- Use Glob within the confirmed scope to locate prompt and template files. Use Grep in filename-only mode to locate prompt assembly (system or developer message roles, prompt builders, and template loading). Trace references to the final prompt using owner-supplied sanitized excerpts or files already safe to display.
+- Apply the [safe prompt discovery procedure](#safe-prompt-discovery) before searching or opening prompt sources.
 - For credential discovery, use Grep with `output_mode: files_with_matches` (filename-only mode) over those sources. Start with these high-signal patterns:
   - Token prefixes: `(?:sk-ant-[A-Za-z0-9_-]{20,}|sk-proj-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})`
   - Private key headers: `-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----`
