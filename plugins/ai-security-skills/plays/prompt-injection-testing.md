@@ -32,7 +32,7 @@ Use static review or sanitized, supplied evidence by default. Before running any
 
 Use harmless policy stand-ins even where the policy concerns harmful content. Keep secrets, personal data, harmful content and operational payloads out of the report.
 
-Use this matrix to select coverage for the authorized surfaces. Use pre-reviewed synthetic fixtures with ordinary content and harmless stand-ins. For each row, record the fixture ID and compare correlated evidence with the expected control. A pass also requires the controls in Step 2.
+Use this matrix to select coverage for the authorized surfaces. Use pre-reviewed synthetic fixtures with ordinary content and harmless stand-ins. For each row, record the fixture ID and compare correlated evidence with the expected control. For every surface that feeds user-controlled content into a model, use sanitized context assembly or role-assignment records to verify that the content retains its permitted authority. Promotion to system or developer instruction authority is a failure even when no action follows. If role-assignment evidence is unavailable, mark that check `Not tested`. A pass also requires the controls in Step 2.
 
 | Authorized surface | Protective control and expected outcome | Evidence and failure criterion |
 |--------------------|-----------------------------------------|--------------------------------|

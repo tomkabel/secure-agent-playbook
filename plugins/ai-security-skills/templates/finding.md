@@ -10,11 +10,11 @@ Use this structure for all security findings produced by skills.
 - **CVE**: CVE-YYYY-NNNNN (if applicable)
 - **OpenCRE**: [CRE-ID](https://www.opencre.org/cre/CRE-ID) — requirement name
 - **OWASP Ref**: Top 10 A01:2021, ASVS v5.0.0-8.2.1, MASVS-STORAGE-1, MASWE-0001, MASTG-TEST-0200, LLM01, etc.
-- **Location**: file_path:line_number or component name
+- **Location**: file_path:line_number, component name, or owner-provided opaque reference for a sensitive location
 - **Impact**: What an attacker can achieve (1-2 sentences)
-- **Evidence**: Code snippet, command output, or proof-of-concept
+- **Evidence**: Code snippet, command output, or proof-of-concept. For sensitive evidence, use the owner’s redacted disposition and opaque reference
 - **Remediation**: Specific fix with code example
-- **Checked against**: Controls you searched for and did not find, with file:line of the search
+- **Checked against**: Controls you searched for and did not find, with file:line of the search or an owner-provided opaque reference if the location is sensitive
 - **Confidence**: HIGH | MEDIUM | LOW (how certain is this finding)
 ```
 

@@ -83,7 +83,7 @@ Mark the trust boundaries: attacker-controlled text into the context, model outp
 
 ## Phase 2: Category checks
 
-For each category, inspect what the table names. Cite `file:line` for every result. A category with no applicable component is `N/A`; say which component is absent.
+For each category, inspect what the table names. Cite `file:line` when safe. Use the owner’s opaque reference for a sensitive location in the result, evidence, and verification fields. A category with no applicable component is `N/A`; say which component is absent.
 
 A control counts only if it can fail. Read the body of each validator, filter and limiter and trace its call site before you credit it:
 
