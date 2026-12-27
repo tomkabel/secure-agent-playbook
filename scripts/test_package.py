@@ -98,11 +98,11 @@ class PackageTest(unittest.TestCase):
         self.assertIn("demo/references/from-data.md", self.read_zip("skills/demo.zip"))
 
     def test_wrapped_html_path_reference_is_staged_and_rebased(self):
-        self.write(SKILL, "<section>\n`\n../../data/asvs/V1.1.md\n`\n</section>\n")
+        self.write(SKILL, "<section>\n`\n../../data/asvs/\n`\n</section>\n")
         self.assertEqual(self.run_package(), (0, ""))
         files = self.read_zip("skills/demo.zip")
         self.assertIn("demo/data/asvs/V1.1.md", files)
-        self.assertIn("\ndata/asvs/V1.1.md\n", files["demo/SKILL.md"])
+        self.assertIn("\ndata/asvs/\n", files["demo/SKILL.md"])
 
     def test_visible_html_code_span_can_reference_a_data_directory(self):
         self.write(PLAY, "# Procedure\n\n<details>\nSee `../data/extra/`.\n</details>\n")
@@ -439,7 +439,7 @@ class PackageTest(unittest.TestCase):
         self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
 
     def test_literal_paths_inside_html_blocks_are_ignored(self):
-        self.write(PLAY, "# Procedure\n\n<div>\n`\n../data/example-only/\n`\n</div>\n")
+        self.write(PLAY, "# Procedure\n\n<div>\n<pre>\n`\n../data/example-only/\n`\n</pre>\n</div>\n")
         self.assertEqual(self.run_package(), (0, ""))
 
     def test_markdown_after_a_comment_with_an_unclosed_html_tag_is_visible(self):
@@ -830,6 +830,14 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/real.md", self.read_zip("skills/demo.zip"))
 
+    def test_existing_literal_image_filename_wins_over_placeholder_expansion(self):
+        self.write(SKILL, FILES[SKILL] + '\n<img src="../../data/asvs/layoutXXX.png">\n')
+        self.write(f"{PLUGIN}/data/asvs/layoutXXX.png", "image bytes")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/data/asvs/layoutXXX.png", files)
+        self.assertIn('src="data/asvs/layoutXXX.png"', files["demo/SKILL.md"])
+
     def test_percent_encoded_braces_are_literal_in_an_html_asset_name(self):
         self.write(SKILL, FILES[SKILL] + '\n<img src="../../data/diagrams/%7Bdraft%7D.png?view={preview}">\n')
         self.write(f"{PLUGIN}/data/diagrams/{{draft}}.png", "image bytes")
@@ -898,13 +906,13 @@ class PackageTest(unittest.TestCase):
         self.assertTrue(package.refs.has_anchor("# Choose `V<section>.md`\n", "choose-vsectionmd"))
 
     def test_heading_collision_redirects_links_to_the_original_heading(self):
-        self.write(SKILL, "# `${CLAUDE_PLUGIN_ROOT}/data/asvs/`\n\n# `data/asvs/`\n\n"
+        self.write(SKILL, "# `${CLAUDE_PLUGIN_ROOT}/data/asvs/`\n\n# dataasvs-1\n\n# `data/asvs/`\n\n"
                    "[Original second heading](#dataasvs)\n")
         self.write(f"{PLUGIN}/skills/demo/references/index.md", "[Same heading](../SKILL.md#dataasvs)\n")
         self.assertEqual(self.run_package(), (0, ""))
         files = self.read_zip("skills/demo.zip")
-        self.assertIn("[Original second heading](#dataasvs-1)", files["demo/SKILL.md"])
-        self.assertIn("../SKILL.md#dataasvs-1", files["demo/references/index.md"])
+        self.assertIn("[Original second heading](#dataasvs-2)", files["demo/SKILL.md"])
+        self.assertIn("../SKILL.md#dataasvs-2", files["demo/references/index.md"])
 
     def test_rebased_heading_template_keeps_the_original_anchor(self):
         self.write(SKILL, "# Guide `${CLAUDE_PLUGIN_ROOT}/data/asvs/VXXX.md`\n\n"

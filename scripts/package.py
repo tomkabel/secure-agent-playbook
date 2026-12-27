@@ -202,6 +202,8 @@ def rewrite(name, source, plugin, skill, staged, redirects=None):
         new = None
         if target.exists() and target.is_relative_to(plugin):
             cut = refs.placeholder_start(path)
+            if cut is not None and target == refs.resolve_path(source, plugin, ref, path, expand_placeholder=False):
+                cut = None
             if cut is not None:
                 root = skill if target.is_relative_to(skill) else plugin
                 directory = target.relative_to(root).as_posix()
@@ -341,13 +343,14 @@ def check_links(entries, *, staged=None, plugin=None):
             relative = document_relative(ref)
             rooted = ref.kind == "path" and not relative
             target, _, fragment = ref.partition_target(lambda path: archive_path(name, path, rooted) in entries)
+            path = archive_path(name, ref.file_path(target), rooted)
             template = refs.placeholder_start(ref.path_component(target))
+            if template is not None and (path in entries or path in folders):
+                template = None
             if ref.kind == "path" and not relative and template is None and not fragment:
                 continue
             if template is not None:
-                target, fragment = target[:template] or ".", ""
-            target = ref.file_path(target)
-            path = archive_path(name, target, rooted)
+                path, fragment = archive_path(name, ref.file_path(target[:template] or "."), rooted), ""
             if path not in entries and path not in folders:
                 if upstream_mastg and ref.html_tag == "img" and target.startswith("Images/Chapters/"):
                     # Vendored MASTG Markdown references screenshots outside the snapshot.

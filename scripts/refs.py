@@ -220,8 +220,7 @@ class HTMLLinks(HTMLParser):
         spans = list(SPAN.finditer(data))
         for span in spans:
             code = EXTERNAL_URL.sub(lambda match: " " * len(match[0]), span[2])
-            pattern = PROSE_PATH if "\n" in span[0] else SPAN_PATH
-            for match in pattern.finditer(code):
+            for match in SPAN_PATH.finditer(code):
                 add_path(span.start(2) + match.start(), match[0])
         prose = mask_spans(data, spans)
         decoded, offsets = "".join(prose), None
@@ -807,6 +806,10 @@ def resolve_path(doc, plugin, ref, target, *, expand_placeholder=True):
     if not filename:
         return Path(doc)
     cut = placeholder_start(ref.path_component(target)) if expand_placeholder else None
+    if cut is not None:
+        exact = resolve_path(doc, plugin, ref, target, expand_placeholder=False)
+        if exact.is_relative_to(plugin) and exact.exists():
+            return exact
     target = filename if cut is None else ref.file_path(target[:cut])
     if target.startswith(ROOT_VAR):
         base, target = Path(plugin), target[len(ROOT_VAR) :]
@@ -987,7 +990,8 @@ def anchors(text, headings=None):
         for label_start, match in markdown_links(source, start, end):
             first = label_start if image_link(source, label_start) else match.start()
             blank_range(masked, first, match.end())
-    seen, result = {}, scan_html(lines, "".join(masked), definitions, container_prefixes=prefixes).ids
+    seen, used = {}, set()
+    result = scan_html(lines, "".join(masked), definitions, container_prefixes=prefixes).ids
     paragraph = []
     previous_container = None
     last_paragraph_position = None
@@ -1015,8 +1019,12 @@ def anchors(text, headings=None):
         if heading is not None:
             name = slug(heading)
             count = seen.get(name, 0)
-            seen[name] = count + 1
             anchor = f"{name}-{count}" if count else name
+            while anchor in used:
+                count += 1
+                anchor = f"{name}-{count}"
+            seen[name] = count + 1
+            used.add(anchor)
             result.add(anchor)
             if headings is not None:
                 headings.append((*position, anchor))
