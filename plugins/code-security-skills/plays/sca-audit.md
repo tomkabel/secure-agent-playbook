@@ -116,7 +116,7 @@ Use Bash for the setup and the npm audit block below. Leave the OSV report in `o
 
 For a workspace audit, prepare the private snapshot even when the data is public. Include the root manifest, the effective version 2 or 3 lockfile, and each workspace manifest at its original relative path. Reconcile the declared workspaces, links and manifests against the build before setting `workspace_snapshot_verified=true`. Keep the snapshot unchanged through the audit. The recipe copies only those manifest files, excludes all npmrc files and leaves workspace audit enabled when there are verified workspace entries.
 
-For a registry that requires bearer authentication, use an owner-approved read-only token scoped to the exact approved registry. For npmjs.org, set `npm_token_registry_approved` to the exact registry URL only after separately approving that use of the token. The owner should run the recipe privately and set `npm_token_file` to an absolute path to an owner-only regular file containing just the token. Keep the token and configuration out of agent inputs and reports. Unset that variable for unauthenticated audits. If the approved private registry uses an internal CA, set `npm_ca_file` to an absolute path to an operator-approved PEM bundle. Leave TLS verification enabled.
+For a registry that requires bearer authentication, use an owner-approved read-only token scoped to the exact approved registry. The owner should run the recipe privately and set `npm_token_file` to the absolute path of an owner-only regular file containing just the token. Set `npm_token_file_approved` and `npm_token_registry_approved` to that exact file path and registry URL after the owner approves the pair for this run. The recipe consumes both approval settings. Keep the token and configuration out of agent inputs and reports. Unset that variable for unauthenticated audits. If the approved private registry uses an internal CA, set `npm_ca_file` to an absolute path to an operator-approved PEM bundle. Leave TLS verification enabled.
 
 ```bash
 if (
@@ -219,62 +219,72 @@ if (
   registry_base="$registry_origin${registry_path%/}/"
   env -i "$node_dir/node" - "$registry_base" <<'NODE' || incomplete 'cannot reconcile dependency versions and origins'
 const fs = require('fs')
+const path = require('path').posix
 const lock = JSON.parse(fs.readFileSync('package-lock.json', 'utf8'))
 const registry = new URL(process.argv[2])
-const manifests = [JSON.parse(fs.readFileSync('package.json', 'utf8')), ...Object.values(lock.packages || {})]
-const sourceSpecs = new Set()
-function recordSources(dependencies) {
-  for (const [name, spec] of Object.entries(dependencies || {})) {
-    if (typeof spec === 'string' && /^(?:https?:|git[+:@]|ssh:|github:|gitlab:|bitbucket:|file:|npm:)|\.tgz$/i.test(spec)) {
-      sourceSpecs.add(name)
+const root = JSON.parse(fs.readFileSync('package.json', 'utf8'))
+const packages = new Map(Object.entries(lock.packages || {}))
+const manifests = new Map(packages)
+manifests.set('', root)
+const legacyPaths = new Map()
+function visitLegacy(dependencies, parent = '', trail = []) {
+  for (const [name, entry] of Object.entries(dependencies || {})) {
+    const install = parent ? parent + '/node_modules/' + name : 'node_modules/' + name
+    packages.set(install, entry)
+    manifests.set(install, {dependencies: entry.requires})
+    legacyPaths.set(install, [...trail, name])
+    visitLegacy(entry.dependencies, install, [...trail, name])
+  }
+}
+if (lock.lockfileVersion === 1) visitLegacy(lock.dependencies)
+function installation(parent, name) {
+  while (true) {
+    if (path.basename(parent) !== 'node_modules') {
+      const candidate = path.join(parent, 'node_modules', name)
+      if (packages.has(candidate)) return candidate
+    }
+    if (!parent) return undefined
+    parent = path.dirname(parent)
+    if (parent === '.') parent = ''
+  }
+}
+const alternateSources = new Set()
+for (const [parent, manifest] of manifests) {
+  for (const type of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
+    for (const [name, spec] of Object.entries(manifest[type] || {})) {
+      if (typeof spec === 'string' && /^(?:https?:|git[+:@]|ssh:|github:|gitlab:|bitbucket:|file:|npm:)|\.tgz$/i.test(spec)) {
+        alternateSources.add(installation(parent, name))
+      }
     }
   }
 }
-for (const manifest of manifests) {
-  for (const type of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
-    recordSources(manifest[type])
-  }
-}
-function inspect(path, name, entry) {
-  if (entry.link) return // local workspace manifests are reconciled separately
-  const locator = entry.resolved
+for (const [install, entry] of packages) {
+  if (entry.link || !/(?:^|\/)node_modules\//.test(install)) continue
+  const parts = install.split(/(?:^|\/)node_modules\//)
+  const name = parts[parts.length - 1]
   let reason
   if (!entry.version || typeof entry.version !== 'string') reason = 'no recorded version'
   else if (!/^\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/.test(entry.version)) reason = 'non-registry version or locator'
-  else if (sourceSpecs.has(name)) reason = 'non-registry or aliased dependency spec'
-  else if (!locator) reason = 'no resolved artifact in lockfile'
+  else if (alternateSources.has(install) || (entry.name && entry.name !== name)) {
+    reason = 'non-registry or aliased dependency spec'
+  } else if (!entry.resolved) reason = 'no resolved artifact in lockfile'
   else {
     let artifact
-    try { artifact = new URL(locator) } catch (error) {}
+    try { artifact = new URL(entry.resolved) } catch (error) {}
     if (!artifact || artifact.origin !== registry.origin || artifact.username || artifact.password ||
         !artifact.pathname.startsWith(registry.pathname) || artifact.search || artifact.hash) {
       reason = 'resolved outside the approved registry or from an unverified locator'
     }
   }
-  if (reason) console.log(JSON.stringify({not_checked: path, reason}))
-}
-function visitLegacy(dependencies, path = []) {
-  for (const [name, entry] of Object.entries(dependencies || {})) {
-    recordSources(entry.requires)
-    visitLegacy(entry.dependencies, [...path, name])
-    inspect([...path, name], name, entry)
-  }
-}
-if (lock.lockfileVersion === 1) visitLegacy(lock.dependencies)
-else {
-  for (const [path, entry] of Object.entries(lock.packages)) {
-    if (!/(?:^|\/)node_modules\//.test(path)) continue
-    const segments = path.split(/(?:^|\/)node_modules\//)
-    inspect(path, segments[segments.length - 1], entry)
-  }
+  if (reason) console.log(JSON.stringify({not_checked: legacyPaths.get(install) || install, reason}))
 }
 NODE
   lock_version=$(jq -er '.lockfileVersion' package-lock.json) || incomplete 'cannot read lockfile version'
   touch user.npmrc global.npmrc || incomplete 'cannot create clean config files'
   if [ -n "${npm_token_file:-}" ]; then
     set +x
-    if [[ $registry_origin == https://registry.npmjs.org && ${npm_token_registry_approved:-} != "$registry" ]]; then
-      incomplete 'npmjs.org token approval missing'
+    if [[ ${npm_token_registry_approved:-} != "$registry" || ${npm_token_file_approved:-} != "$npm_token_file" ]]; then
+      incomplete 'registry token approval does not match the file and registry'
     fi
     [[ $npm_token_file = /* && -f $npm_token_file && -O $npm_token_file && ! -L $npm_token_file ]] ||
       incomplete 'registry token file must be owner-controlled'
@@ -353,10 +363,10 @@ NODE
        $advisory.url, $advisory.vulnerable_versions, $advisory.patched_versions] | @tsv' "$out"
   fi
 ); then
-  unset metadata_approved
+  unset metadata_approved npm_token_file_approved npm_token_registry_approved
 else
   npm_audit_status=$?
-  unset metadata_approved
+  unset metadata_approved npm_token_file_approved npm_token_registry_approved
   (exit "$npm_audit_status")
 fi
 ```
