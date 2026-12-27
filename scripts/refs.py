@@ -55,6 +55,7 @@ HTML_DESTINATIONS = {"a": ("href",), "area": ("href",), "audio": ("src",), "bloc
 URL_ATTRIBUTES = {"action", "archive", "background", "cite", "classid", "codebase", "data", "datasrc",
                   "formaction", "href", "icon", "imagesrcset", "itemid", "itemtype", "longdesc", "manifest",
                   "ping", "poster", "profile", "src", "srcset", "usemap", "xlink:href"}
+URL_LIST_ATTRIBUTES = {"archive", "itemtype", "ping"}
 ATTRIBUTE_ENTITY = re.compile(r"&(#(?:[xX][0-9a-fA-F]+|[0-9]+);?|[A-Za-z][A-Za-z0-9]*;?)")
 HTML_ATTR = re.compile(r"""\s+([^\s="'<>/`]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?""")
 REFERENCE_TITLE = r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\))"""
@@ -296,10 +297,32 @@ class HTMLLinks(HTMLParser):
                 if name in ("id", "name"):
                     self.ids.add(target)
                     continue
+                if name in URL_LIST_ATTRIBUTES:
+                    for url in target.split():
+                        self.add_destination(url, "", tag, line, column, bundle=False)
+                    continue
                 target = target.replace("\r", "").replace("\n", "").replace("\t", "").strip()
                 self.add_destination(target, raw, tag, line, column, bundle=name in bundled)
             if not remaining:
                 break
+
+
+def mask_html_code_examples(source, block_lines):
+    text = "\n".join(source)
+    masked = list(text)
+    position, start = 0, None
+    for number, line in enumerate([*source, ""], 1):
+        if number in block_lines:
+            if start is None:
+                start = position
+        elif start is not None:
+            for token in INLINE_TOKEN.finditer(text, start, position):
+                if token[1] is not None:
+                    for tag in HTML_TOKEN.finditer(text, token.start(2), token.end(2)):
+                        blank_range(masked, *tag.span())
+            start = None
+        position += len(line) + 1
+    return "".join(masked)
 
 
 def scan_html(lines, inline_source=None, excluded=(), *, container_prefixes=None, inline_urls=False):
@@ -318,8 +341,9 @@ def scan_html(lines, inline_source=None, excluded=(), *, container_prefixes=None
         else:
             line = " " * len(line)
         source.append(line)
-    html.source_lines = source
-    html.feed("\n".join(source))
+    html_source = mask_html_code_examples(source, block_lines)
+    html.source_lines = html_source.split("\n")
+    html.feed(html_source)
     html.close()
     return html
 
@@ -693,8 +717,7 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
     for start, end in image_labels:
         blank_range(html_source, start, end)
     for ref in scan_html(lines, "".join(html_source), definitions, container_prefixes=prefixes).links:
-        if not inside_metadata or ref.raw_target is None:
-            links.setdefault(ref.line - 1, {})[ref.start] = ref
+        links.setdefault(ref.line - 1, {})[ref.start] = ref
         if ref.raw_target is not None:
             start = offsets[ref.line - 1] + ref.start
             end = start + len(ref.raw_target)
@@ -791,7 +814,12 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
                 continue
             number = first_line + index
             column = ref.start + len(values[index]) - len(value_lines[index])
-            by_position[number, column] = ref._replace(line=number, start=column)
+            original = ref.raw_target
+            if original is not None and "\n" in original:
+                last = index + original.count("\n")
+                end = len(original.rsplit("\n", 1)[1]) + len(values[last]) - len(value_lines[last])
+                original = "\n".join([values[index][column:], *values[index + 1:last], values[last][:end]])
+            by_position[number, column] = ref._replace(line=number, start=column, raw_target=original)
     return [by_position[position] for position in sorted(by_position)]
 
 

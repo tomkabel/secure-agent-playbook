@@ -71,7 +71,8 @@ def document_urls(text, *, metadata=True):
                 value = refs.YAML_FLOW.sub(lambda token: " " * len(token[0]) if token[0].lstrip().startswith("#")
                                            else token[0], value)
             if value.startswith(("[", "{")):
-                value = re.sub(refs.YAML_QUOTED.pattern + "|,", lambda token: " " if token[0] == "," else token[0], value)
+                value = re.sub(refs.YAML_QUOTED.pattern + r"|[][{},]",
+                               lambda token: " " if token[0] in "[]{}," else token[0], value)
             for number, found in document_urls(value, metadata=False).items():
                 targets.setdefault(start + number - 1, []).extend(found)
     return targets

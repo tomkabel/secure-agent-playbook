@@ -106,12 +106,12 @@ class RuleTest(unittest.TestCase):
 
     def test_advisory_collects_urls_in_yaml_sequences_and_multiline_values(self):
         self.write(PLAY, '---\nlinks: [https://owasp.org/first,https://owasp.org/second]\n'
-                   'sources:\n- https://owasp.org/list\nsource: >\n  https://owasp.org/folded\n'
+                   'mapping: {primary: https://owasp.org/mapping}\nsources:\n- https://owasp.org/list\nsource: >\n  https://owasp.org/folded\n'
                    'description: |\n  See https://owasp.org/description for details.\n'
                    '  <a href="https://owasp.org/metadata-link">Guide</a>\n  ```text\n'
                    '  https://owasp.org/example-only\n  ```\n---\n')
         urls, _, _ = links.cited(self.root)
-        for path in ("first", "second", "list", "folded", "description", "metadata-link"):
+        for path in ("first", "second", "mapping", "list", "folded", "description", "metadata-link"):
             self.assertIn(f"https://owasp.org/{path}", urls)
         self.assertNotIn("https://owasp.org/example-only", urls)
 
@@ -123,6 +123,19 @@ class RuleTest(unittest.TestCase):
         self.assertEqual(urls["https://owasp.org/metadata"], f"{PLAY}:2")
         self.assertIn("https://owasp.org/visible-text", urls)
         self.assertNotIn("https://owasp.org/embedded", urls)
+
+    def test_advisory_ignores_backticked_html_inside_a_raw_block(self):
+        self.write(PLAY, '<details>\n`<a href="https://owasp.org/example">Example</a>`\n'
+                   '<a href="https://owasp.org/real">Guide</a>\n</details>\n')
+        urls, _, _ = links.cited(self.root)
+        self.assertIn("https://owasp.org/real", urls)
+        self.assertNotIn("https://owasp.org/example", urls)
+
+    def test_advisory_handles_mixed_relative_and_http_html_url_lists(self):
+        self.write(PLAY, 'See <a href="https://owasp.org/guide" ping="../relative https://owasp.org/ping">Guide</a>.\n')
+        urls, _, _ = links.cited(self.root)
+        self.assertIn("https://owasp.org/ping", urls)
+        self.assertIn("https://owasp.org/guide", urls)
 
     def test_advisory_parses_inline_html_targets_without_tooltip_examples(self):
         self.write(PLAY, 'See <span title="Example `https://owasp.org/tooltip`">tip</span> and '

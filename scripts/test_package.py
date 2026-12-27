@@ -651,7 +651,7 @@ class PackageTest(unittest.TestCase):
 
     def test_standalone_front_matter_keeps_multiline_quoted_values_out_of_markdown(self):
         text = ('---\nname: demo\ndescription: "First line\n'
-                '<a href=manual.pdf>Example</a>"\n---\n# Demo\n')
+                '`<a href=manual.pdf>Example</a>`"\n---\n# Demo\n')
         with mock.patch.object(package.refs, "yaml", None):
             self.assertEqual(package.refs.anchors(text), {"demo"})
             self.assertEqual(package.refs.find_refs(text), [])
@@ -659,7 +659,7 @@ class PackageTest(unittest.TestCase):
     def test_standalone_front_matter_accepts_flow_values(self):
         text = ('---\n"name": demo\nallowed-tools: [Read, Grep]\nmetadata: {\n'
                 '  category: [examples, "other }"],\n  id: test\n}\n'
-                'description: |\n  <div>\n  <a href="manual.pdf">Example</a>\n---\n# Demo\n')
+                'description: |\n  <div>\n  `<a href="manual.pdf">Example</a>`\n---\n# Demo\n')
         with mock.patch.object(package.refs, "yaml", None):
             self.assertEqual(package.refs.anchors(text), {"demo"})
             self.assertEqual(package.refs.find_refs(text), [])
@@ -667,7 +667,7 @@ class PackageTest(unittest.TestCase):
     def test_indented_skill_description_keeps_explicit_path_dependencies(self):
         self.write(SKILL, '---\n  name: demo\n  description: |\n'
                    '    Read `../../references/from-description.md` before continuing.\n'
-                   '    <a href="manual.pdf">Example markup</a>\n---\n# Demo\n')
+                   '    `<a href="manual.pdf">Example markup</a>`\n---\n# Demo\n')
         self.write(f"{PLUGIN}/references/from-description.md", "# Guide\n")
         for parser in (package.refs.yaml, None):
             with self.subTest(parser=parser), mock.patch.object(package.refs, "yaml", parser):
@@ -690,9 +690,9 @@ class PackageTest(unittest.TestCase):
                    'summary: "Read [the summary guide](../../references/summary.md)."\n'
                    'description: |\n'
                    '  See [the guide](../../references/description-link.md).\n\n'
-                   '  <details>\n  Also read ../../references/description-path.md.\n  </details>\n'
+                   '  <details>\n  Also read ../../references/description-path.md.\n  <a href="../../references/metadata-html.md">Guide</a>\n  </details>\n'
                    '---\n# Demo\n')
-        for name in ("description-link", "description-path", "summary"):
+        for name in ("description-link", "description-path", "summary", "metadata-html"):
             self.write(f"{PLUGIN}/references/{name}.md", "# Guide\n")
         self.assertEqual(self.run_package(), (0, ""))
         files = self.read_zip("skills/demo.zip")
@@ -701,6 +701,8 @@ class PackageTest(unittest.TestCase):
         self.assertIn("[the summary guide](references/summary.md)", files["demo/SKILL.md"])
         self.assertIn("demo/references/description-path.md", files)
         self.assertIn("demo/references/summary.md", files)
+        self.assertIn("demo/references/metadata-html.md", files)
+        self.assertIn('href="references/metadata-html.md"', files["demo/SKILL.md"])
 
     def test_inline_url_masking_stops_before_adjacent_quoted_path(self):
         self.write(SKILL, '`["https://owasp.org/","../../references/adjacent.md"]`\n')
@@ -829,6 +831,11 @@ class PackageTest(unittest.TestCase):
                 files = self.read_zip("skills/demo.zip")
                 self.assertIn("demo/references/indented.md", files)
                 self.assertIn('href="references/indented.md"', files["demo/SKILL.md"])
+
+    def test_backticked_html_link_in_raw_block_is_not_required(self):
+        self.write(SKILL, FILES[SKILL] + '\n<details>\n'
+                   '`<a href="../../references/missing-example.md">Example</a>`\n</details>\n')
+        self.assertEqual(self.run_package(), (0, ""))
 
     def test_html_fence_mask_cannot_extend_past_its_container(self):
         self.write(SKILL, '> <div>\n> ```\n> </div>\n>\n'
