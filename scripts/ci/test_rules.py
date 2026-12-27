@@ -104,6 +104,13 @@ class RuleTest(unittest.TestCase):
         self.assertIn("https://owasp.org/large.png", urls)
         self.assertNotIn("https://owasp.org/example-path", urls)
 
+    def test_advisory_keeps_unquoted_html_query_values(self):
+        url = "https://owasp.org/guide?view=full&lang=en"
+        self.write(PLAY, f"<div><a href={url}>Guide</a></div>\n")
+        urls, _, _ = links.cited(self.root)
+        self.assertIn(url, urls)
+        self.assertNotIn("https://owasp.org/guide?view", urls)
+
     def test_advisory_collects_urls_from_top_level_yaml_flow_mapping(self):
         self.write(PLAY, '---\n{"name":"demo","docs.url":"See https://owasp.org/flow-metadata for guidance."}\n---\n')
         urls, _, _ = links.cited(self.root)

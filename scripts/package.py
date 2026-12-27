@@ -16,6 +16,7 @@ import re
 import shutil
 import sys
 import zipfile
+from bisect import bisect_right
 from html import escape
 from pathlib import Path
 from urllib.parse import quote, unquote
@@ -182,12 +183,12 @@ def upstream_url(source, text, target):
     return f"{url}#{anchor}" if anchor else url
 
 
-def rewrite(name, source, plugin, skill, staged, redirects=None):
+def rewrite(name, source, plugin, skill, staged, redirects, rebased):
     """The file's content, with links that point at the right place in the zip."""
     if source.suffix != ".md":
         return source.read_bytes()
     text = source.read_bytes().decode("utf-8")
-    replacements = []
+    replacements, paths = [], []
     here = posixpath.dirname(name) or "."
     by_source = {path: zipped for zipped, path in staged.items()}
     for ref in reversed(refs.find_refs(text)):
@@ -236,20 +237,38 @@ def rewrite(name, source, plugin, skill, staged, redirects=None):
             new = upstream_url(source, text, ref.target)
         if new and new != ref.target:
             replacements.append((ref, new))
-    rewritten = replace_targets(text, replacements)
+            if ref.kind == "path" and not refs.URI_SCHEME.match(new):
+                paths.append(ref)
+    paths.reverse()
+    rewritten = replace_targets(text, replacements, paths)
     if rewritten != text:
-        rewritten, changed = preserve_heading_anchors(text, rewritten)
-        if changed and redirects is not None:
+        rewritten, changed = preserve_heading_anchors(text, rewritten, paths)
+        if changed:
             redirects[name] = changed
+    if paths:
+        rebased[name] = paths
     return rewritten.encode("utf-8")
 
 
-def replace_targets(text, replacements):
+def replace_targets(text, replacements, paths):
     if not replacements:
         return text
     line_offsets = [0, *(match.end() for match in re.finditer("\n", text))]
-    parts, cursor = [], len(text)
-    for ref, new in replacements:
+    parts, cursor, shift = [], 0, 0
+    located = []
+    pending = iter(paths)
+    path = next(pending, None)
+
+    def keep_paths_before(end):
+        nonlocal path
+        while path is not None:
+            offset = line_offsets[path.line - 1] + path.start
+            if offset >= end:
+                break
+            located.append((offset + shift, path))
+            path = next(pending, None)
+
+    for ref, new in reversed(replacements):
         original = ref.raw_target if ref.raw_target is not None else ref.target
         first_line = ref.line - 1
         start = line_offsets[first_line] + ref.start
@@ -259,29 +278,41 @@ def replace_targets(text, replacements):
             end = start + len(original)
         if ref.raw_target is not None:
             new = escape(new).replace(" ", "&#32;").replace("\t", "&#9;")
-        parts.extend((text[end:cursor], new))
-        cursor = start
-    parts.append(text[:cursor])
-    return "".join(reversed(parts))
+        keep_paths_before(start)
+        if end > start and path is not None and (path.line, path.start) == (ref.line, ref.start):
+            located.append((start + shift, path._replace(target=new)))
+            path = next(pending, None)
+        parts.extend((text[cursor:start], new))
+        cursor = end
+        shift += len(new) - (end - start)
+    keep_paths_before(len(text))
+    parts.append(text[cursor:])
+    rewritten = "".join(parts)
+    if paths:
+        offsets = [0, *(match.end() for match in re.finditer("\n", rewritten))]
+        paths.clear()
+        for offset, ref in located:
+            line = bisect_right(offsets, offset)
+            paths.append(ref._replace(line=line, start=offset - offsets[line - 1]))
+    return rewritten
 
 
-def preserve_heading_anchors(original, rewritten):
+def preserve_heading_anchors(original, rewritten, paths):
     original_headings, rewritten_headings = [], []
     refs.anchors(original, original_headings)
     anchors = refs.anchors(rewritten, rewritten_headings)
     if len(original_headings) != len(rewritten_headings):
         return rewritten, {}
     redirects = {}
-    lines = rewritten.split("\n")
+    insertions = []
     for (_, _, old), (number, column, new) in zip(original_headings, rewritten_headings):
         if old == new:
             continue
         if old in anchors:
             redirects[old] = new
         else:
-            line = lines[number - 1]
-            lines[number - 1] = line[:column] + f' <a id="{escape(old)}"></a>' + line[column:]
-    return "\n".join(lines), redirects
+            insertions.append((refs.Ref(number, column, "", "path"), f' <a id="{escape(old)}"></a>'))
+    return replace_targets(rewritten, list(reversed(insertions)), paths), redirects
 
 
 def archive_path(name, target, rooted):
@@ -293,18 +324,27 @@ def archive_path(name, target, rooted):
     return "" if path == "." else path
 
 
-def redirect_heading_links(entries, redirects):
+def archive_refs(text, paths, **kwargs):
+    # Rebased inline paths can look exactly like paths in the user's checkout.
+    found = {(ref.line, ref.start): (ref, document_relative(ref)) for ref in refs.find_refs(text, **kwargs)}
+    found.update({(ref.line, ref.start): (ref, True) for ref in paths})
+    return [found[key] for key in sorted(found)]
+
+
+def redirect_heading_links(entries, redirects, rebased=None):
+    rebased = {} if rebased is None else rebased
     if not redirects:
         return
     documents = {name: content.decode("utf-8") for name, content in entries.items() if name.endswith(".md")}
     # Each pass consumes at least one fragment reference. Bound cyclic rewrites.
-    remaining = sum(len(refs.find_refs(text, archived=True)) for text in documents.values())
+    remaining = sum(len(archive_refs(text, rebased.get(name, []))) for name, text in documents.items())
     while redirects:
         pending = {}
         for name, text in documents.items():
             replacements = []
-            for ref in reversed(refs.find_refs(text, archived=True)):
-                rooted = ref.kind == "path" and not document_relative(ref)
+            paths = rebased.get(name, [])
+            for ref, relative in reversed(archive_refs(text, paths)):
+                rooted = ref.kind == "path" and not relative
                 path, separator, fragment = ref.partition_target(lambda literal: archive_path(name, literal, rooted) in entries)
                 if not fragment:
                     continue
@@ -316,8 +356,8 @@ def redirect_heading_links(entries, redirects):
                 remaining -= len(replacements)
                 if remaining < 0:
                     raise PackagingError("heading redirects did not stabilize")
-                rewritten = replace_targets(text, replacements)
-                rewritten, changed = preserve_heading_anchors(text, rewritten)
+                rewritten = replace_targets(text, replacements, paths)
+                rewritten, changed = preserve_heading_anchors(text, rewritten, paths)
                 if changed:
                     pending[name] = changed
                 documents[name] = rewritten
@@ -325,7 +365,7 @@ def redirect_heading_links(entries, redirects):
         redirects = pending
 
 
-def check_links(entries, *, staged=None, plugin=None):
+def check_links(entries, *, staged=None, plugin=None, rebased=None):
     """Every relative link in the staged tree must reach a staged file."""
     folders = {""}
     for name in entries:
@@ -348,10 +388,10 @@ def check_links(entries, *, staged=None, plugin=None):
 
         text = content.decode("utf-8")
         upstream_mastg = name.startswith("data/mastg/") and MASTG_SOURCE.search(text)
-        for ref in refs.find_refs(text, archive_has_path=archive_has_path, archived=True):
-            if name.startswith("data/") and data_path_is_implicit(ref):
+        paths = rebased.get(name, []) if rebased is not None else []
+        for ref, relative in archive_refs(text, paths, archive_has_path=archive_has_path):
+            if name.startswith("data/") and ref.kind == "path" and not relative:
                 continue
-            relative = document_relative(ref)
             rooted = ref.kind == "path" and not relative
             target, _, fragment = ref.partition_target(lambda path: archive_path(name, path, rooted) in entries)
             path = archive_path(name, ref.file_path(target), rooted)
@@ -382,13 +422,13 @@ def license_text(root):
 def build_skill(root, plugin, skill, out):
     check_contained(plugin, skill)
     staged = collect(plugin, skill)
-    redirects = {}
-    entries = {n: rewrite(n, p, plugin, skill, staged, redirects) for n, p in staged.items()}
-    redirect_heading_links(entries, redirects)
+    redirects, rebased = {}, {}
+    entries = {n: rewrite(n, p, plugin, skill, staged, redirects, rebased) for n, p in staged.items()}
+    redirect_heading_links(entries, redirects, rebased)
     if "LICENSE.md" in entries:
         raise PackagingError(f"{skill}: LICENSE.md is reserved for the repository license")
     entries["LICENSE.md"] = license_text(root)
-    check_links(entries, staged=staged, plugin=plugin)
+    check_links(entries, staged=staged, plugin=plugin, rebased=rebased)
     if len(entries) > LIMIT:
         raise PackagingError(
             f"{skill.name} stages {len(entries)} files, over the {LIMIT}-file upload limit"

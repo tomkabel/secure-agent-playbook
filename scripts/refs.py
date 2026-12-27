@@ -57,7 +57,7 @@ URL_ATTRIBUTES = {"action", "archive", "background", "cite", "classid", "codebas
                   "ping", "poster", "profile", "src", "srcset", "usemap", "xlink:href"}
 URL_LIST_ATTRIBUTES = {"archive", "itemtype", "ping"}
 ATTRIBUTE_ENTITY = re.compile(r"&(#(?:[xX][0-9a-fA-F]+|[0-9]+);?|[A-Za-z][A-Za-z0-9]*;?)")
-HTML_ATTR = re.compile(r"""\s+([^\s="'<>/`]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?""")
+HTML_ATTR = re.compile(r"""\s+([^\s="'<>/`]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+)))?""")
 REFERENCE_TITLE = r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\))"""
 LINK_DEFINITION = re.compile(
     r"""^[ \t]{0,3}\[(?!\^)(?:\\.|[^\[\]\\])+\]:[ \t]*(?:<[^<>]*>|\S+)"""
@@ -85,10 +85,7 @@ SPAN_PATH = re.compile(
 LINE_SPAN_PATH = re.compile(
     rf"(?<![^\s(\[\"'=])(?:\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}|(?:\.\./)*{FOLDERS}/{END})"
 )
-ARCHIVE_FRAGMENT_PATH = r"(?:\.\./|\./)*[\w.-]+(?:/[\w.-]+)+\.md#[\w./:%#-]+"
-ARCHIVE_SPAN_PATH = re.compile(SPAN_PATH.pattern + rf"|(?<![^\s(\[\"'=]){ARCHIVE_FRAGMENT_PATH}")
 PROSE_PATH = re.compile(rf"(?<![\w/.\-}}])(?:\.\./)*{FOLDERS}/[\w./<>*#-]*\.md(?![\w/-]|\.[\w])(?:#[\w./:%#-]+)?")
-ARCHIVE_PROSE_PATH = re.compile(PROSE_PATH.pattern + rf"|(?<![\w/.\-]){ARCHIVE_FRAGMENT_PATH}")
 VAR_PATH = re.compile(rf"\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}")
 PLACEHOLDER = re.compile(r"[<>*{]|##|XXX|\.\.\.")
 
@@ -172,11 +169,9 @@ def responsive_image_urls(raw):
 class HTMLLinks(HTMLParser):
     CDATA_CONTENT_ELEMENTS = HTMLParser.CDATA_CONTENT_ELEMENTS + ("iframe", "textarea", "title")
 
-    def __init__(self, block_lines, *, inline_urls=False, archived=False):
+    def __init__(self, block_lines, *, inline_urls=False):
         super().__init__(convert_charrefs=False)
         self.inline_urls = inline_urls
-        self.span_paths = ARCHIVE_SPAN_PATH if archived else SPAN_PATH
-        self.prose_paths = ARCHIVE_PROSE_PATH if archived else PROSE_PATH
         self.block_lines = block_lines
         self.container_prefixes = {}
         self.links = []
@@ -228,7 +223,7 @@ class HTMLLinks(HTMLParser):
         spans = list(SPAN.finditer(data))
         for span in spans:
             code = EXTERNAL_URL.sub(lambda match: " " * len(match[0]), span[2])
-            for match in self.span_paths.finditer(code):
+            for match in SPAN_PATH.finditer(code):
                 add_path(span.start(2) + match.start(), match[0])
         prose = mask_spans(data, spans)
         decoded, offsets = "".join(prose), None
@@ -242,7 +237,7 @@ class HTMLLinks(HTMLParser):
             if line in self.block_lines:
                 self.urls.append((line, match[0]))
             blank_range(prose, start, end)
-        for match in self.prose_paths.finditer("".join(prose)):
+        for match in PROSE_PATH.finditer("".join(prose)):
             add_path(match.start(), match[0])
 
     def handle_comment(self, data):
@@ -330,9 +325,9 @@ def mask_html_code_examples(source, block_lines):
     return "".join(masked)
 
 
-def scan_html(lines, inline_source=None, excluded=(), *, container_prefixes=None, inline_urls=False, archived=False):
+def scan_html(lines, inline_source=None, excluded=(), *, container_prefixes=None, inline_urls=False):
     block_lines = {number for number, _, block in lines if block == "html" and number not in excluded}
-    html = HTMLLinks(block_lines, inline_urls=inline_urls, archived=archived)
+    html = HTMLLinks(block_lines, inline_urls=inline_urls)
     html.container_prefixes = container_prefixes or {}
     source = []
     inline_lines = inline_source.split("\n") if inline_source is not None else None
@@ -686,7 +681,7 @@ def image_link(text, label_start):
     return (len(prefix) - len(prefix.rstrip("\\"))) % 2 == 0
 
 
-def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_metadata=False, archived=False):
+def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_metadata=False):
     text = text.replace("\r\n", "\n")
     contexts, prefixes = {}, {}
     lines = list(lines_outside_fences(text, heading_context=contexts, container_prefixes=prefixes))
@@ -721,7 +716,7 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
     html_source = list(masked)
     for start, end in image_labels:
         blank_range(html_source, start, end)
-    for ref in scan_html(lines, "".join(html_source), definitions, container_prefixes=prefixes, archived=archived).links:
+    for ref in scan_html(lines, "".join(html_source), definitions, container_prefixes=prefixes).links:
         links.setdefault(ref.line - 1, {})[ref.start] = ref
         if ref.raw_target is not None:
             start = offsets[ref.line - 1] + ref.start
@@ -749,9 +744,6 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
             end = offsets[index] + match.end()
             raw[start:end] = masked[start:end] = " " * len(match[0])
 
-    span_paths = ARCHIVE_SPAN_PATH if archived else SPAN_PATH
-    line_span_paths = ARCHIVE_SPAN_PATH if archived else LINE_SPAN_PATH
-    prose_paths = ARCHIVE_PROSE_PATH if archived else PROSE_PATH
     code_paths = {}
     for span in spans:
         code_lines = "".join(raw[span.start(2) : span.end(2)]).split("\n")
@@ -760,7 +752,7 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
             if quote:
                 code_lines[index] = " " * quote.end() + line[quote.end():]
         code = EXTERNAL_URL.sub(lambda url: " " * len(url[0]), "\n".join(code_lines))
-        for match in span_paths.finditer(code):
+        for match in SPAN_PATH.finditer(code):
             position = span.start(2) + match.start()
             index = bisect_right(offsets, position) - 1
             code_paths.setdefault(index, []).append((position - offsets[index], match[0]))
@@ -802,9 +794,9 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
             raw_line = "".join(raw[start : start + len(line)])
             for span in LINE_SPAN.finditer(raw_line):
                 code = EXTERNAL_URL.sub(lambda url: " " * len(url[0]), span[2])
-                for match in line_span_paths.finditer(code):
+                for match in LINE_SPAN_PATH.finditer(code):
                     add(span.start(2) + match.start(), match[0])
-            for match in prose_paths.finditer(masked_line):
+            for match in PROSE_PATH.finditer(masked_line):
                 add(match.start(), match[0])
         for match in VAR_PATH.finditer(line):
             if not any(first <= start + match.start() < end for first, end in ignored_html):
@@ -816,7 +808,7 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
     for _, first_line, values in metadata_values(text.split("\n")):
         value, _ = metadata_markdown(values)
         value_lines = value.split("\n")
-        for ref in find_refs(value, doc=doc, plugin=plugin, archive_has_path=archive_has_path, inside_metadata=True, archived=archived):
+        for ref in find_refs(value, doc=doc, plugin=plugin, archive_has_path=archive_has_path, inside_metadata=True):
             index = ref.line - 1
             if index >= len(values):
                 continue

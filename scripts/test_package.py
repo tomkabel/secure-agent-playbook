@@ -984,6 +984,34 @@ class PackageTest(unittest.TestCase):
         files = self.read_zip("skills/demo.zip")
         self.assertIn("`guides/manual.md#dataasvs-2`", files["demo/SKILL.md"])
 
+    def test_checkout_example_is_not_a_packaged_dependency(self):
+        self.write(SKILL, "Check `./docs/setup.md#environment` in the repository under review.\n")
+        self.assertEqual(self.run_package(), (0, ""))
+
+    def test_rebased_skill_fragments_redirect_without_touching_a_checkout_example(self):
+        self.write(SKILL, "# `${CLAUDE_PLUGIN_ROOT}/data/asvs/`\n\n# dataasvs-1\n\n# `data/asvs/`\n\n"
+                   "Checkout example: `SKILL.md#dataasvs`.\n"
+                   "Package reference: `${CLAUDE_PLUGIN_ROOT}/skills/demo/SKILL.md#dataasvs`.\n")
+        self.write(f"{PLUGIN}/skills/demo/references/index.md",
+                   "<div>Package reference: `${CLAUDE_PLUGIN_ROOT}/skills/demo/SKILL.md#dataasvs`.</div>\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("Checkout example: `SKILL.md#dataasvs`.", files["demo/SKILL.md"])
+        self.assertIn("Package reference: `SKILL.md#dataasvs-2`.", files["demo/SKILL.md"])
+        self.assertIn("Package reference: `../SKILL.md#dataasvs-2`.", files["demo/references/index.md"])
+
+    def test_rebased_filename_only_fragment_is_validated(self):
+        self.write(SKILL, "`${CLAUDE_PLUGIN_ROOT}/skills/demo/SKILL.md#missing`\n")
+        self.assert_fails("SKILL.md#missing (no heading)")
+
+    def test_rebased_unquoted_html_url_preserves_query(self):
+        self.write(SKILL, "<div><a href=../../references/guide.md?view=full#notes>Guide</a></div>\n")
+        self.write(f"{PLUGIN}/references/guide.md", "# Notes\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("href=references/guide.md?view=full#notes", self.read_zip("skills/demo.zip")["demo/SKILL.md"])
+        self.write(f"{PLUGIN}/references/guide.md", "# Other heading\n")
+        self.assert_fails("guide.md?view=full#notes (no heading)")
+
     def test_rebased_heading_template_keeps_the_original_anchor(self):
         self.write(SKILL, "# Guide `${CLAUDE_PLUGIN_ROOT}/data/asvs/VXXX.md`\n\n"
                    "[Jump](#guide-claude_plugin_rootdataasvsvxxxmd)\n")
