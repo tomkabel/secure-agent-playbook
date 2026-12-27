@@ -86,7 +86,7 @@ Sections: `../data/aisvs/C2.1.md`, `../data/aisvs/C2.2.md`. Trace every channel 
 | C2.1.3 L1 | Input trust boundaries, detector configuration and blocking paths | An input that could steer model behavior is treated as trusted or skips screening by an injection-detection ruleset or classifier, or the system fails to block a flagged input. |
 | C2.1.4 L1 | Context-window limits and over-limit handling | Inputs can exceed the context window, or an input over the token limit is handled without rejection. |
 | C2.1.5 L1 | Character allow-list and supported languages and uses | An input has no character allow-list, or the list admits characters unnecessary for the supported languages and use cases. |
-| C2.1.6 L2 | Instruction hierarchy and retrieval, tool and persistent context assembly | User instructions or other untrusted inputs can override system or developer instructions, including after processing user instructions. This includes priority gained through retrieval, tools or persistence across conversation turns. |
+| C2.1.6 L2 | Instruction hierarchy and retrieval, tool and persistent context assembly | User instructions or other untrusted inputs can override system or developer instructions, including after processing user instructions. An independent failure occurs when untrusted input gains instruction priority through retrieval, tools or persistence across conversation turns. |
 | C2.1.7 L2 | Tokenizer configuration and input processing | Reserved special tokens are left unencoded as literals or can enter the model context as special tokens. |
 | C2.1.8 L3 | Many-shot pattern detector and evaluation results | The system cannot detect many-shot jailbreaking patterns. |
 | C2.2.1 L1 | Prompt classifier categories, settings and enforcement paths | Any prompt skips scoring for violence, self-harm, hate or sexual content against configurable thresholds, or proceeds to the model context unsanitized when a threshold is exceeded. |
@@ -104,7 +104,7 @@ Sections: `../data/aisvs/C3.1.md`, `../data/aisvs/C3.2.md`, `../data/aisvs/C3.3.
 | C3.1.2 L2 | Authorized signers and model artifact signatures | A weight, configuration, tokenizer, base model, fine-tune, adapter, safety or policy model, or other model artifact lacks an authorized cryptographic signature. |
 | C3.1.3 L2 | Deployment admission policy and model loader | Model signatures go unverified at deployment admission or on load. |
 | C3.2.1 L1 | Pre-deployment CI and model test results | Before deployment the model lacks automated testing for input validation, safety evaluation or output sanitization. |
-| C3.2.2 L2 | Compressed artifact and safety and alignment results | After post-training quantization, the compressed artifact is approved for deployment or deployed before it is re-evaluated with the same safety and alignment test suite. |
+| C3.2.2 L2 | Compressed artifact and safety and alignment results | After post-training quantization, the compressed artifact is deployed before it is re-evaluated with the same safety and alignment test suite. |
 | C3.2.3 L3 | Provider model, version and routing records and evaluation results | Use continues after a provider model, version or routing change without a security re-evaluation. |
 | C3.3.1 L2 | Production deployment configuration | A production deployment lacks a rollout mechanism with automated rollback triggers. |
 | C3.3.2 L2 | Rollback configuration and restoration records | Rollback leaves any part of the model state unrestored. |
@@ -162,7 +162,7 @@ Sections: `../data/aisvs/C6.1.md`, `../data/aisvs/C6.2.md`.
 | Requirement | Inspect for evidence | Fail when |
 |---|---|---|
 | C6.1.1 L1 | Model import jobs and malicious code scan records | A model is imported before scanning for malicious code. |
-| C6.1.2 L1 | Download configuration and approved source list | Model weights, datasets or fine-tuning adapters come from an unapproved source. |
+| C6.1.2 L1 | Download configuration and approved source list | Model weights, datasets or fine-tuning adapters are downloaded from an unapproved source. |
 | C6.1.3 L2 | Third-party model inventory and integrity verification material | A third-party model artifact cannot be integrity-verified. |
 | C6.1.4 L2 | Promotion gates and behavioral acceptance results | A model is promoted to any non-development environment without passing the behavioral acceptance suite. |
 | C6.2.1 L1 | Published AI BOMs and version history | A model artifact lacks a published, machine-readable, version-controlled AI BOM listing datasets, weights, licenses and data-origin statements. |
@@ -202,7 +202,7 @@ Sections: `../data/aisvs/C8.1.md`, `../data/aisvs/C8.2.md`, `../data/aisvs/C8.3.
 | C8.2.1 L1 | Sensitive field detection and embedding ingestion | Sensitive fields are undetected before embedding or reach embedding without being masked, tokenized or dropped. |
 | C8.2.2 L2 | Vector clustering checks and production index admission | Vectors outside normal clustering patterns lack flagging or quarantine before production indexing. |
 | C8.2.3 L2 | Trusted memory write paths reachable from agent execution | A reachable component can write agent or tool output to trusted agent memory without explicit source validation. |
-| C8.2.4 L3 | Content screening and disposition before vectorization | Content crafted to manipulate retrieval goes undetected, or the system fails to reject or quarantine it before vectorization. |
+| C8.2.4 L3 | Content screening and disposition before vectorization | Before vectorization, the system fails to detect content crafted to manipulate retrieval or fails to reject or quarantine detected content. |
 | C8.2.5 L3 | Memory write-time checks and conflict alerts | New memory content is not checked for contradictions with stored content, or conflicts do not trigger alerts. |
 | C8.3.1 L2 | Vector expiry and retrieval filtering | Retrieval includes an expired vector. |
 | C8.3.2 L2 | Memory reset capability | Memory cannot be reset. |
@@ -232,7 +232,7 @@ For C9.2, apply trusted approval checkpoints to privileged, high-impact or hard-
 | C9.2.11 L3 | Approval and accumulated chain enforcement | Execution can exceed an approved chain without first obtaining new approval, or that approval fails to enforce the highest-impact reversibility classification over the cumulative chain. |
 | C9.3.1 L1 | Tool and plugin sandbox privileges and model separation | A tool or plugin lacks a least-privilege sandbox and is not otherwise isolated from model operations. |
 | C9.3.2 L1 | Tool output schema and validation | A tool output is not validated against its schema. |
-| C9.3.3 L2 | Tool manifests | A manifest omits required privileges, resource limits or output-validation requirements. |
+| C9.3.3 L2 | Tool manifests | A tool lacks a manifest, or its manifest omits required privileges, resource limits or output-validation requirements. |
 | C9.3.4 L2 | Runtime enforcement against tool manifests | The runtime does not enforce declared privileges, resource limits or output-validation requirements. |
 | C9.3.5 L2 | Architecture of untrusted data processing and tool-calling capabilities | A component processing untrusted data lacks isolation from tool-calling capabilities, or its compromise can trigger an unauthorized invocation. |
 | C9.3.6 L2 | Architecture of tool output processing and agent operations | Processing untrusted tool outputs is not architecturally separated from agent operations. |
