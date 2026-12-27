@@ -157,7 +157,7 @@ def rewrite(name, source, plugin, skill, staged):
     lines = text.split("\n")
     here = posixpath.dirname(name) or "."
     by_source = {path: zipped for zipped, path in staged.items()}
-    for ref in reversed(refs.find_refs(text, doc=source, plugin=plugin)):
+    for ref in reversed(refs.find_refs(text)):
         relative = ref.target.startswith(("../", "./")) or ref.target.startswith(refs.ROOT_VAR)
         if (ref.kind == "path" and not relative) or ref.target.startswith("#"):
             continue

@@ -163,6 +163,17 @@ class PackageTest(unittest.TestCase):
     def test_explicit_md_path_does_not_match_a_longer_extension(self):
         self.assertEqual(package.refs.find_refs("`./notes.md.bak`"), [])
 
+    def test_rewrite_updates_path_in_link_label_and_destination(self):
+        self.write(SKILL, FILES[SKILL] + "[`../../data/asvs/V1.1.md`](../../data/asvs/V1.1.md)\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("[`data/asvs/V1.1.md`](data/asvs/V1.1.md)",
+                      self.read_zip("skills/demo.zip")["demo/SKILL.md"])
+
+    def test_bracket_in_html_comment_does_not_hide_link(self):
+        self.write(PLAY, "# Procedure\n[Guide <!-- ] -->](other.md)\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/plays/other.md", self.read_zip("skills/demo.zip"))
+
     def test_escaped_bracket_does_not_hide_a_path_reference(self):
         self.write(PLAY, "# Procedure\n\n" + r"\[See `../data/asvs/README.md`](https://example.invalid)" + "\n")
         self.assertEqual(self.run_package(), (0, ""))

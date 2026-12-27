@@ -18,7 +18,7 @@ ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}/"
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 SPAN = re.compile(r"(`+)(.+?)\1")
 BRACKETS = re.compile(
-    r"""</?[A-Za-z](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>|\\[^\n]|[\[\]]|\n[ \t]*\n"""
+    r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>|\\[^\n]|[\[\]]|\n[ \t]*\n"""
 )
 LINK_DESTINATION = re.compile(r"\]\([ \t]*<?([^)<>\s]+)>?(?:[ \t]+\"[^\n\"]*\")?[ \t]*\)")
 FOLDERS = r"(?:plays|templates|data|references)"
