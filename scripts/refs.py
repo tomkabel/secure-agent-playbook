@@ -46,7 +46,7 @@ HTML_BLOCK = re.compile(
 )
 HTML_INLINE = r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"']|"[^"]*"|'[^']*')*>"""
 HTML_DESTINATIONS = {"a": ("href",), "area": ("href",), "audio": ("src",), "blockquote": ("cite",),
-                     "del": ("cite",), "embed": ("src",), "iframe": ("src",), "img": ("src", "srcset"),
+                     "del": ("cite",), "embed": ("src",), "form": ("action",), "iframe": ("src",), "img": ("src", "srcset"),
                      "ins": ("cite",), "link": ("href",), "object": ("data",), "q": ("cite",), "source": ("src", "srcset"),
                      "track": ("src",), "video": ("src", "poster")}
 URL_ATTRIBUTES = {"action", "archive", "background", "cite", "classid", "codebase", "data", "datasrc",
@@ -716,6 +716,7 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None):
             code_paths.setdefault(index, []).append((position - offsets[index], match[0]))
 
     refs = []
+    description = description_lines(text.split("\n"))
     for index, (number, line, fenced) in enumerate(lines):
         found = links.get(index, {})
         start = offsets[index]
@@ -756,6 +757,11 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None):
                     add(span.start(2) + match.start(), match[0])
             for match in PROSE_PATH.finditer(masked_line):
                 add(match.start(), match[0])
+        if number in description:
+            for span in LINE_SPAN.finditer(description[number]):
+                code = EXTERNAL_URL.sub(lambda url: " " * len(url[0]), span[2])
+                for match in LINE_SPAN_PATH.finditer(code):
+                    add(span.start(2) + match.start(), match[0])
         for match in VAR_PATH.finditer(line):
             if not any(first <= start + match.start() < end for first, end in ignored_html):
                 add(match.start(), match[0])
@@ -857,15 +863,30 @@ def flow_end(lines, index, value):
     return None
 
 
-YAML_KEY = re.compile(r"""(?:[\w-]+|"(?:\\.|[^"\\])*"|'(?:''|[^'])*')[ \t]*:[ \t]*(.*)""")
+YAML_KEY = re.compile(r"""(?P<name>[\w-]+|"(?:\\.|[^"\\])*"|'(?:''|[^'])*')[ \t]*:[ \t]*(?P<value>.*)""")
+
+
+def metadata_indent(lines):
+    for line in lines:
+        if line.strip() and not line.lstrip().startswith("#"):
+            return len(line) - len(line.lstrip(" "))
+    return 0
 
 
 def simple_yaml_mapping(lines):
+    indent = metadata_indent(lines)
     mapping = False
     index = 0
     while index < len(lines):
         line = lines[index]
-        if line.strip() and not line.startswith((" ", "\t", "#")):
+        if line.strip() and not line.lstrip().startswith("#"):
+            width = len(line) - len(line.lstrip(" "))
+            if width < indent:
+                return False
+            if width > indent:
+                index += 1
+                continue
+            line = line[indent:]
             sequence_item = line.startswith("- ")
             if sequence_item and not mapping:
                 return False
@@ -873,7 +894,7 @@ def simple_yaml_mapping(lines):
             key = YAML_KEY.fullmatch(value)
             if key:
                 mapping = True
-                value = key[1]
+                value = key["value"]
             elif not sequence_item:
                 return False
             if value.startswith(("[", "{")):
@@ -916,6 +937,36 @@ def front_matter(lines):
         # Standalone packaging recognizes the metadata structures used in bundled files.
         return number if simple_yaml_mapping(body) else 0
     return 0
+
+
+def description_lines(lines):
+    end = front_matter(lines)
+    if not end:
+        return {}
+    body = lines[1:end - 1]
+    indent = metadata_indent(body)
+    for index, line in enumerate(body):
+        key = YAML_KEY.fullmatch(line[indent:])
+        if not key or key["name"].strip("\"'") != "description":
+            continue
+        start = indent + key.start("value")
+        value = line[start:]
+        last = index
+        if value.startswith(('"', "'")):
+            source = "\n".join([value, *body[index + 1:]])
+            quoted = YAML_QUOTED.match(source)
+            if quoted:
+                last = index + source.count("\n", 0, quoted.end())
+        else:
+            for next_index in range(index + 1, len(body)):
+                candidate = body[next_index]
+                if candidate.strip() and not candidate.startswith(" " * (indent + 1)):
+                    break
+                last = next_index
+        result = {index + 2: " " * start + value}
+        result.update((number + 2, body[number]) for number in range(index + 1, last + 1))
+        return result
+    return {}
 
 
 def anchors(text):

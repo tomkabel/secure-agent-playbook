@@ -664,6 +664,26 @@ class PackageTest(unittest.TestCase):
             self.assertEqual(package.refs.anchors(text), {"demo"})
             self.assertEqual(package.refs.find_refs(text), [])
 
+    def test_indented_skill_description_keeps_explicit_path_dependencies(self):
+        self.write(SKILL, '---\n  name: demo\n  description: |\n'
+                   '    Read `../../references/from-description.md` before continuing.\n'
+                   '    <a href="manual.pdf">Example markup</a>\n---\n# Demo\n')
+        self.write(f"{PLUGIN}/references/from-description.md", "# Guide\n")
+        for parser in (package.refs.yaml, None):
+            with self.subTest(parser=parser), mock.patch.object(package.refs, "yaml", parser):
+                self.assertEqual(self.run_package(), (0, ""))
+                files = self.read_zip("skills/demo.zip")
+                self.assertIn("demo/references/from-description.md", files)
+                self.assertIn("`references/from-description.md`", files["demo/SKILL.md"])
+
+    def test_local_form_action_is_staged_and_rebased(self):
+        self.write(SKILL, '<form action="../../references/quickstart.md"></form>\n')
+        self.write(f"{PLUGIN}/references/quickstart.md", "# Quickstart\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/references/quickstart.md", files)
+        self.assertIn('action="references/quickstart.md"', files["demo/SKILL.md"])
+
     def test_front_matter_html_cannot_hide_the_first_body_link(self):
         self.write(SKILL, '---\nname: demo\ndescription: |\n  <div id="phantom">\n---\n'
                    '# Demo\n[Guide](../../references/after-front-matter.md)\n')
