@@ -198,6 +198,19 @@ class PackageTest(unittest.TestCase):
                 self.assertEqual(self.run_package(), (0, ""))
                 self.assertIn("demo/plays/other.md", self.read_zip("skills/demo.zip"))
 
+    def test_blockquote_and_crlf_boundaries_preserve_links(self):
+        for case in ("# Procedure\nLone `\n> [Sibling](other.md) `\n",
+                     "# Procedure\r\nLone `\r\n\r\n[Sibling](other.md) `\r\n"):
+            with self.subTest(case=case):
+                self.write(PLAY, case)
+                self.assertEqual(self.run_package(), (0, ""))
+                self.assertIn("demo/plays/other.md", self.read_zip("skills/demo.zip"))
+
+    def test_nonstarting_ordered_marker_inside_label_preserves_link(self):
+        self.write(PLAY, "# Procedure\n[Sibling\n2. continued](other.md)\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/plays/other.md", self.read_zip("skills/demo.zip"))
+
     def test_multiline_code_span_stages_hidden_path(self):
         self.write(PLAY, "# Procedure\n`\n../data/asvs/README.md\n`\n")
         self.assertEqual(self.run_package(), (0, ""))

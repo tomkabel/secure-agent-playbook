@@ -16,7 +16,8 @@ from urllib.parse import unquote
 
 ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}/"
 BLOCK_LINE = re.compile(r"^[ \t]{0,3}(?:#{1,6}(?:[ \t]|$)|(?:=+|-+|\*(?:[ \t]*\*){2,}|_(?:[ \t]*_){2,}|-(?:[ \t]*-){2,})[ \t]*$)")
-LIST_ITEM = re.compile(r"^(?:[ \t]*>[ \t]*)*[ \t]*(?:[-+*]|[0-9]{1,9}[.)])[ \t]+")
+LIST_ITEM = re.compile(r"^(?:[ \t]*>[ \t]*)*[ \t]*(?:[-+*]|([0-9]{1,9})[.)])[ \t]+")
+QUOTE_START = re.compile(r"^[ \t]{0,3}(?:>[ \t]*)+")
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 SPAN = re.compile(r"(?<![\\`])(?:\\\\)*(`+)(?!`)((?:[^\n]|\n(?![ \t]*\n))+?)(?<!`)\1(?!`)")
 BRACKETS = re.compile(
@@ -76,15 +77,29 @@ def markdown_links(text, start, end):
 
 
 def find_refs(text, *, doc=None, plugin=None):
+    text = text.replace("\r\n", "\n")
     lines = list(lines_outside_fences(text))
     masked_lines, offsets, cursor = [], [], 0
     boundaries = {0, len(text)}
+    paragraph_open, in_list, quote_depth = False, False, 0
     for _, line, fenced in lines:
         offsets.append(cursor)
+        quote = QUOTE_START.match(line)
+        depth = quote[0].count(">") if quote else 0
+        if depth != quote_depth:
+            boundaries.add(cursor)
+            paragraph_open, in_list, quote_depth = False, False, depth
+        item = LIST_ITEM.match(line)
         if fenced or BLOCK_LINE.match(line):
             boundaries.update((cursor, cursor + len(line) + 1))
-        elif LIST_ITEM.match(line):
+            paragraph_open, in_list = False, False
+        elif not line.strip():
+            paragraph_open = False
+        elif item and (in_list or not paragraph_open or item[1] in (None, "1")):
             boundaries.add(cursor)
+            paragraph_open, in_list = True, True
+        else:
+            paragraph_open = True
         cursor += len(line) + 1
         masked_lines.append(" " * len(line) if fenced else line)
     ordered = sorted(boundaries)
