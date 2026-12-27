@@ -766,7 +766,8 @@ class CommandLineTest(unittest.TestCase):
     def test_trigger_stop_preserves_a_terminal_error_split_across_reads(self):
         call = assistant("a", use("skill", "Skill", skill="code-security-skills:sca-audit"))
         terminal = final("fixture failure", subtype="error_during_execution", cost=.35, error=True)
-        code, report, _, _ = self.run_fake([call, terminal], "trigger", "--limit", "1", split_result=True)
+        with mock.patch.object(run, "TRIGGER_SETTLE", 5):
+            code, report, _, _ = self.run_fake([call, terminal], "trigger", "--limit", "1", split_result=True)
         self.assertEqual(code, 0)
         self.assertEqual(report["trigger"]["missing"], 1)
         self.assertEqual(report["trigger"]["cost_usd"], .35)
@@ -774,7 +775,8 @@ class CommandLineTest(unittest.TestCase):
     def test_trigger_stop_preserves_a_terminal_result_written_after_the_qualifying_event(self):
         call = assistant("a", use("skill", "Skill", skill="code-security-skills:sca-audit"))
         terminal = final("fixture failure", subtype="error_during_execution", cost=.35, error=True)
-        code, report, _, _ = self.run_fake([call, terminal], "trigger", "--limit", "1", separate_result=True)
+        with mock.patch.object(run, "TRIGGER_SETTLE", 5):
+            code, report, _, _ = self.run_fake([call, terminal], "trigger", "--limit", "1", separate_result=True)
         self.assertEqual(code, 0)
         self.assertEqual(report["trigger"]["missing"], 1)
         self.assertEqual(report["trigger"]["cost_usd"], .35)
@@ -894,7 +896,7 @@ class CommandLineTest(unittest.TestCase):
                                 {**settings(kind, args), "timeout": .1}),
               mock.patch.object(run.threading.Timer, "start"),
               mock.patch.object(run.threading.Timer, "join")):
-            code, report, _, _ = self.run_fake([final(answer(), cost=.35)], "detection",
+            code, report, _, _ = self.run_fake([final("The application enforces a usage limit.", cost=.35)], "detection",
                                                "--limit", "1", emit_delay=.25)
         self.assertEqual(code, 0)
         self.assertEqual(report["detection"]["missing"], 1)

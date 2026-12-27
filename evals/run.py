@@ -754,7 +754,8 @@ def run_trial(trial, cfg, args, plugins, auth, out):
         if incomplete:
             error = (error + " incomplete assistant evidence in trigger window").strip()
         if missing or failed:
-            error = " ".join(str(part).strip() for part in [error, result.get("result"), *errors, stderr] if part).strip()
+            terminal_error = result.get("result") if failed and not decided else None
+            error = " ".join(str(part).strip() for part in [error, terminal_error, *errors, stderr] if part).strip()
         fatal = missing and any(s in error.lower() for s in FATAL)
         terminal_output = usage_counters(result.get("usage")).get("output_tokens", 0)
         if (not missing or stop in LIMIT_STOPS or fatal or stream.usage or terminal_output
