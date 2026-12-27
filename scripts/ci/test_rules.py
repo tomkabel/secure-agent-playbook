@@ -84,6 +84,14 @@ class RuleTest(unittest.TestCase):
         for fragment in ("when to use", "folder name", "license"):
             self.assert_fails("R2", SKILL, fragment)
 
+    def test_r2_requires_both_licenses_for_the_aisvs_bundle(self):
+        path = f"{AI}/skills/ai-security-verification/SKILL.md"
+        frontmatter = SKILL_TEXT.replace("name: demo", "name: ai-security-verification")
+        self.write(path, frontmatter)
+        self.assert_fails("R2", path, "CC-BY-4.0 AND CC-BY-SA-4.0")
+        self.write(path, frontmatter.replace("CC-BY-4.0", "CC-BY-4.0 AND CC-BY-SA-4.0"))
+        self.assert_passes("R2")
+
     def test_r3_citations(self):
         self.assert_passes("R3")
         self.write(f"{CODE}/plays/orphan.md", "# Orphan\n")

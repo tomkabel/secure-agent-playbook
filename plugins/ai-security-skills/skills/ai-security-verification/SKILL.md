@@ -1,7 +1,7 @@
 ---
 name: ai-security-verification
 description: Load before opening files or answering when someone needs proof or a checklist of the controls an AI or ML system has, such as an AISVS check, a customer or auditor questionnaire on how the AI handles data, models, access and human oversight, or release sign-off requirement by requirement, even if AISVS is not named. Verifies against OWASP AISVS 1.01 at level 1, 2 or 3 with evidence; does not certify compliance. For a risk review of an LLM app use llm-risk-assess.
-license: CC-BY-4.0
+license: CC-BY-4.0 AND CC-BY-SA-4.0
 ---
 
 # AI Security Verification Standard (AISVS)

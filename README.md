@@ -93,4 +93,4 @@ Each plugin keeps its skills, plays, agents, templates, and bundled reference da
 
 ## License and attribution
 
-[Creative Commons Attribution 4.0 International](LICENSE.md). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for attribution to OWASP and other sources.
+The default license is [Creative Commons Attribution 4.0 International](LICENSE.md). The third-party notices list upstream licenses and identify the adapted AISVS play as CC BY-SA 4.0. [Third-Party Notices](THIRD_PARTY_NOTICES.md)
