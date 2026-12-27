@@ -245,6 +245,11 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/data/asvs/V1.1.md", self.read_zip("skills/demo.zip"))
 
+    def test_quoted_inline_backticks_are_not_a_fence_opener(self):
+        self.write(PLAY, "# Procedure\n> ```example```\n> [Sibling](other.md)\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/plays/other.md", self.read_zip("skills/demo.zip"))
+
     def test_multiline_code_span_stages_hidden_path(self):
         self.write(PLAY, "# Procedure\n`\n../data/asvs/README.md\n`\n")
         self.assertEqual(self.run_package(), (0, ""))

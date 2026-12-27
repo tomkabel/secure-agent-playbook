@@ -19,7 +19,7 @@ BLOCK_LINE = re.compile(r"^[ \t]{0,3}(?:#{1,6}(?:[ \t]|$)|(?:=+|-+|\*(?:[ \t]*\*
 LIST_ITEM = re.compile(r"^(?:[ \t]*>[ \t]*)*[ \t]*(?:[-+*]|([0-9]{1,9})[.)])[ \t]+")
 TABLE_ROW = re.compile(r"^[ \t]*\|.*\|[ \t]*$")
 QUOTE_START = re.compile(r"^[ \t]{0,3}(?:>[ \t]*)+")
-FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
+FENCE = re.compile(r"^\s*(`{3,}(?!`)|~{3,}(?!~))(.*)$")
 SPAN = re.compile(r"(?<![\\`])(?:\\\\)*(`+)(?!`)((?:[^\n]|\n(?![ \t]*\n))+?)(?<!`)\1(?!`)")
 HTML_INLINE = r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>"""
 BRACKETS = re.compile(HTML_INLINE + r"|\\[^\n]|[\[\]]|\n[ \t]*\n")
@@ -56,9 +56,10 @@ def lines_outside_fences(text):
             fence = None
         if fence:
             yield number, line, True
-            if match and depth == fence_depth and match[1][0] == fence[0] and len(match[1]) >= len(fence):
+            if (match and depth == fence_depth and match[1][0] == fence[0]
+                    and len(match[1]) >= len(fence) and not match[2].strip()):
                 fence = None
-        elif match:
+        elif match and (match[1][0] == "~" or "`" not in match[2]):
             fence, fence_depth = match[1], depth
             yield number, line, True
         else:
