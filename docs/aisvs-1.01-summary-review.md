@@ -4,8 +4,8 @@ This ledger compares every requirement in the [AI Security Verification play](..
 
 Regenerating the source with `scripts/extract_aisvs_sections.py` from the pinned commit produces 44 section files and an index identical byte for byte to both copies under `data/aisvs/` and `plugins/ai-security-skills/data/aisvs/`. Section links below point to the root copy. The source lists 213 active requirements, with 57 L1, 110 L2 and 46 L3. C10.2.6 is retired and excluded. The named baseline commit above has 98 per-requirement checklist rows, counted from table rows that begin with a requirement ID. The revised play pairs every requirement’s pinned wording with a separate inspection guide, so verdicts use the complete requirement. It also clarifies when a missing component may justify `N/A` and carries the C9.2 section's trusted approval guidance alongside the individual requirements.
 
-- **Corrected (145)** means the baseline warning omitted or changed a binding condition.
-- **Split (60)** means the grouped warning preserved the condition and now has its own row.
+- **Corrected (144)** means the baseline warning omitted or changed a binding condition.
+- **Split (61)** means the grouped warning preserved the condition and now has its own row.
 - **Retained (8)** means the individual warning preserved the condition and needed only wording or evidence edits.
 
 The failure conditions describe evidence that establishes an unmet requirement. Apply the play's `Not tested` rule when access or evidence is inconclusive. This ledger reviews summary wording and does not record results for a system.
@@ -51,7 +51,7 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 |---|---|---|---|---|
 | C3.1.1 | 1 | [C3.1](../data/aisvs/C3.1.md) | Retained | Already covers registry inventory of deployed artifacts and their origins. |
 | C3.1.2 | 2 | [C3.1](../data/aisvs/C3.1.md) | Split | Keeps signing by authorized entities distinct from signature checks. |
-| C3.1.3 | 2 | [C3.1](../data/aisvs/C3.1.md) | Corrected | Makes verification at both deployment admission and load unambiguous. |
+| C3.1.3 | 2 | [C3.1](../data/aisvs/C3.1.md) | Split | Keeps the baseline requirement for verification at both deployment admission and load. |
 | C3.2.1 | 1 | [C3.2](../data/aisvs/C3.2.md) | Split | Separates automated pre-deployment testing from change-specific evaluations. |
 | C3.2.2 | 2 | [C3.2](../data/aisvs/C3.2.md) | Corrected | Restores the post-training quantization trigger and pre-deployment timing. |
 | C3.2.3 | 3 | [C3.2](../data/aisvs/C3.2.md) | Split | Keeps every provider-change trigger and the before-continued-use timing. |
@@ -223,7 +223,7 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C10.4.10 | 2 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Restores endpoint binding of both consent and authorization, and gates any further interaction on user re-approval. |
 | C10.4.11 | 1 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Keeps the target of rejection precise: definitions with invalid annotations, one affected tool at a time. |
 | C10.4.12 | 2 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Requires server rejection after decoding encoded header values and comparing them with the body. |
-| C10.4.13 | 2 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Treats depth, element count and time bounds as examples rather than a required trio. |
+| C10.4.13 | 2 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Keeps the baseline examples of depth, size or time limits and accepts other effective resource bounds allowed by the requirement. |
 | C10.4.14 | 1 | [C10.4](../data/aisvs/C10.4.md) | Split | Preserves the network URI rule, opt-in default and address exclusions. |
 | C10.4.15 | 2 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Limits the failure condition to validation failures from unresolved external references. |
 | C10.4.16 | 2 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Restores enforcement by clients and intermediaries for private responses and the independent multi-round-trip ban. |

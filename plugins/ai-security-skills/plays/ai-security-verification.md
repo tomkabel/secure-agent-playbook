@@ -42,7 +42,7 @@ Give every requirement in scope exactly one status. These are AISVS verification
 
 | Status | When | Evidence to record |
 |---|---|---|
-| `Pass` | The control covers every path the requirement names | Enforcement point, deployed configuration, dated test or log output, primary artifact, or deployment-specific vendor record that substantiates the requirement |
+| `Pass` | The control covers every path the requirement names | Enforcement point, deployed configuration, dated test or log output identifying the evaluated model version or artifact when applicable, primary artifact, or deployment-specific vendor record that substantiates the requirement |
 | `Fail` | The control is absent, bypassable, or covers only some paths | The unprotected path (file:line or configuration), or the search that found no control |
 | `N/A` | The governed component or activity is absent, or the user explicitly excluded a requirement outside the organization’s control | The reason and what shows it |
 | `Not tested` | The evidence was not provided or could not be reached, or the check needs an unauthorized active test | What is missing and who can supply it |
