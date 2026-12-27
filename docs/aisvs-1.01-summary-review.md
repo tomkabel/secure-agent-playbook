@@ -4,8 +4,8 @@ This ledger compares every requirement in the [AI Security Verification play](..
 
 Regenerating the source with `scripts/extract_aisvs_sections.py` from the pinned commit produces 44 section files and an index identical byte for byte to both copies under `data/aisvs/` and `plugins/ai-security-skills/data/aisvs/`. Section links below point to the root copy. The source lists 213 active requirements, with 57 L1, 110 L2 and 46 L3. C10.2.6 is retired and excluded. The named baseline commit above has 98 per-requirement checklist rows, counted from table rows that begin with a requirement ID. The revised play pairs every requirement’s pinned wording with a separate inspection guide, so verdicts use the complete requirement. It also clarifies when a missing component may justify `N/A` and carries the C9.2 section's trusted approval guidance alongside the individual requirements.
 
-- **Corrected (149)** means the baseline warning omitted or changed a binding condition.
-- **Split (56)** means the grouped warning preserved the condition and now has its own row.
+- **Corrected (152)** means the baseline warning omitted or changed a binding condition.
+- **Split (53)** means the grouped warning preserved the condition and now has its own row.
 - **Retained (8)** means the individual warning preserved the condition and needed only wording or evidence edits.
 
 The failure conditions describe evidence that establishes an unmet requirement. Apply the play's `Not tested` rule when access or evidence is inconclusive. This ledger reviews summary wording and does not record results for a system.
@@ -58,7 +58,7 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C3.3.1 | 2 | [C3.3](../data/aisvs/C3.3.md) | Corrected | Restores production rollout mechanisms alongside automated rollback triggers. |
 | C3.3.2 | 2 | [C3.3](../data/aisvs/C3.3.md) | Corrected | Keeps complete model state in scope beyond named examples. |
 | C3.3.3 | 2 | [C3.3](../data/aisvs/C3.3.md) | Corrected | Restores runtime state isolation and limits the comparison to versions running in parallel. |
-| C3.4.1 | 1 | [C3.4](../data/aisvs/C3.4.md) | Split | Retains separation of AI-specific runtime components across environment boundaries. |
+| C3.4.1 | 1 | [C3.4](../data/aisvs/C3.4.md) | Corrected | Applies separation of AI-specific runtime components to every environment boundary. Development, staging and production are examples. |
 | C3.4.2 | 2 | [C3.4](../data/aisvs/C3.4.md) | Corrected | Includes fine-tuning and isolation of the environments, beyond one-way reachability of training jobs. |
 | C3.5.1 | 2 | [C3.5](../data/aisvs/C3.5.md) | Corrected | Restores all RLHF models and integrity verification before training use. |
 | C3.5.2 | 3 | [C3.5](../data/aisvs/C3.5.md) | Corrected | Restores automation, stage scope and reward-model over-optimization. |
@@ -80,7 +80,7 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C4.2.5 | 3 | [C4.2](../data/aisvs/C4.2.md) | Split | Retains both independent interconnect restrictions. |
 | C4.3.1 | 1 | [C4.3](../data/aisvs/C4.3.md) | Corrected | Restores strong authentication to central infrastructure beyond weak or shared credential examples. |
 | C4.3.2 | 2 | [C4.3](../data/aisvs/C4.3.md) | Corrected | Retains cryptographic signing at packaging and on-device signature or checksum validation. An authenticated source for the expected checksum is useful guidance and is outside the numbered requirement. |
-| C4.3.3 | 3 | [C4.3](../data/aisvs/C4.3.md) | Split | Keeps all three required isolation boundaries in the inference runtime. |
+| C4.3.3 | 3 | [C4.3](../data/aisvs/C4.3.md) | Corrected | Applies all three required runtime isolation boundaries to in-scope edge and distributed deployments, including runtimes that are not on a device. |
 | C4.3.4 | 3 | [C4.3](../data/aisvs/C4.3.md) | Corrected | Restores sensitive parameters and the local storage scope. |
 | C4.3.5 | 3 | [C4.3](../data/aisvs/C4.3.md) | Corrected | Restores coverage of packaged models and protection against direct extraction from the package or filesystem. |
 
@@ -94,7 +94,7 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C5.2.2 | 2 | [C5.2](../data/aisvs/C5.2.md) | Corrected | Covers end-user authorization at each retrieval and assembly stage even where a different control already exists. |
 | C5.2.3 | 2 | [C5.2](../data/aisvs/C5.2.md) | Corrected | Specifies that sensitive data retrieval uses a retrieval pipeline to prevent permanent storage in the model. |
 | C5.2.4 | 2 | [C5.2](../data/aisvs/C5.2.md) | Corrected | Restores the explicit post-inference filtering mechanism. |
-| C5.2.5 | 2 | [C5.2](../data/aisvs/C5.2.md) | Split | Keeps policy decision point isolation separate from AI resource controls. |
+| C5.2.5 | 2 | [C5.2](../data/aisvs/C5.2.md) | Corrected | Checks that the policy decision point is isolated from the agent, including control of its policy configuration, beyond checking where it runs. |
 | C5.2.6 | 3 | [C5.2](../data/aisvs/C5.2.md) | Retained | Preserves all three binding requirements and leaves recommended Zero Standing Privilege advisory. |
 | C5.2.7 | 3 | [C5.2](../data/aisvs/C5.2.md) | Corrected | Covers downstream resources broadly and treats the named resources as examples. |
 | C5.3.1 | 2 | [C5.3](../data/aisvs/C5.3.md) | Split | Distinguishes tenant isolation in shared model serving from isolation of shared compute. |
