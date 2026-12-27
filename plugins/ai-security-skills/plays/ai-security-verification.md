@@ -131,7 +131,7 @@ Sections: `../data/aisvs/C4.1.md`, `../data/aisvs/C4.2.md`, `../data/aisvs/C4.3.
 | C4.2.3 L3 | Hardware attestation configuration and workload records | An accelerator starts a workload without prior hardware-based integrity attestation. |
 | C4.2.4 L3 | Accelerator memory partitioning and job cleanup | Accelerator memory lacks partition-based isolation between workloads or is left unsanitized between jobs. |
 | C4.2.5 L3 | Accelerator topology and endpoint authentication policy | The interconnect permits unapproved topologies or unauthenticated endpoints. |
-| C4.3.1 L1 | Edge device authentication to central infrastructure | An edge AI device authenticates to central infrastructure without a strong mechanism. |
+| C4.3.1 L1 | Edge device authentication to central infrastructure | Central infrastructure accepts a connection from an edge AI device without verifying the device through a strong authentication mechanism. |
 | C4.3.2 L2 | Edge and mobile packaging signatures and runtime validation | A model deployed to edge or mobile devices is unsigned at packaging, or the on-device runtime proceeds to loading or inference without validating its signature or checksum. |
 | C4.3.3 L3 | Inference runtime policy | The on-device inference runtime fails to enforce process, memory or file access isolation. |
 | C4.3.4 L3 | Local weights and sensitive parameters, hardware-backed key use | Locally stored model weights or sensitive parameters lack encryption using a hardware-backed key store or secure enclave. |
@@ -144,7 +144,7 @@ Sections: `../data/aisvs/C5.1.md`, `../data/aisvs/C5.2.md`, `../data/aisvs/C5.3.
 | Requirement | Inspect for evidence | Fail when |
 |---|---|---|
 | C5.1.1 L3 | Identity-provider policy for deployment, weight export, training data access and production configuration changes | A high-risk AI operation lacks a step-up authentication requirement. |
-| C5.1.2 L3 | Agent token and authentication policy for federated or multi-system deployments | In a federated or multi-system deployment, an agent authenticates without a short-lived, minimally scoped, cryptographically signed token. |
+| C5.1.2 L3 | Agent token and authentication policy for federated or multi-system deployments | In a federated or multi-system deployment, a downstream system accepts an agent connection without authenticating it using a short-lived, minimally scoped, cryptographically signed token. |
 | C5.2.1 L2 | Policies for datasets, endpoints, vector collections, embedding indices and compute | An AI resource lacks explicit access allow-lists or default-deny enforcement. |
 | C5.2.2 L2 | Identity and authorization checks throughout retrieval and assembly | Any stage fails to enforce the end user's authorization context. |
 | C5.2.3 L2 | Sensitive data inventory and retrieval paths | Sensitive data is retrieved outside a retrieval pipeline or stored permanently in a model. |
@@ -182,7 +182,7 @@ Sections: `../data/aisvs/C7.1.md`, `../data/aisvs/C7.2.md`, `../data/aisvs/C7.3.
 | C7.2.2 L2 | Score threshold and automatic response handling | Below a defined confidence threshold, the application neither automatically blocks the answer nor switches to a fallback message, or no threshold exists. |
 | C7.2.3 L3 | High-risk response policy and checks | A response classified as high-risk by policy receives no additional verification. |
 | C7.3.1 L1 | Response classifier and blocking at all output paths | Any response skips automated classification, or content matching a defined harmful category is allowed through. |
-| C7.3.2 L2 | Output filters and response paths | A filter fails to detect and block a response disclosing system prompt content or backend data. |
+| C7.3.2 L2 | Output filters and response paths | An in-scope response path skips output filtering, or a filter fails to detect and block disclosure of system prompt content or backend data. |
 | C7.3.3 L2 | Output processing, rendering and outbound request policy | Model-generated output can trigger an outbound request. |
 | C7.3.4 L3 | Output checks for homoglyphs, formatting, metadata and structured fields | Model output is not checked for hidden, encoded or misleading content in the named representations. |
 | C7.4.1 L1 | RAG response attribution | A RAG response lacks attribution to source documents. |

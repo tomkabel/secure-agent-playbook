@@ -186,7 +186,7 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C9.5.6 | 3 | [C9.5](../data/aisvs/C9.5.md) | Corrected | Restores reevaluation of current backend policy on each privileged action in a long-running session. |
 | C9.5.7 | 2 | [C9.5](../data/aisvs/C9.5.md) | Split | Keeps the delegator's current authority as the delegation ceiling. |
 | C9.6.1 | 1 | [C9.6](../data/aisvs/C9.6.md) | Corrected | Restores immediate manual halt of both inference and outputs. |
-| C9.6.2 | 2 | [C9.6](../data/aisvs/C9.6.md) | Corrected | Fails when the action remains pending or executable after the unsatisfied approval window instead of being blocked. |
+| C9.6.2 | 2 | [C9.6](../data/aisvs/C9.6.md) | Corrected | Fails when the action can still execute after the defined time expires without the required human approval. |
 | C9.6.3 | 3 | [C9.6](../data/aisvs/C9.6.md) | Corrected | Requires an out-of-band channel as well as runtime isolation. |
 
 ## C10 Model Context Protocol (MCP) Security
@@ -199,7 +199,7 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C10.2.1 | 1 | [C10.2](../data/aisvs/C10.2.md) | Split | Keeps per-request validation on MCP servers distinct from claim checks and token audience restrictions. |
 | C10.2.2 | 1 | [C10.2](../data/aisvs/C10.2.md) | Corrected | Restores all four OAuth 2.1 claim checks in the server failure condition. |
 | C10.2.3 | 1 | [C10.2](../data/aisvs/C10.2.md) | Corrected | Limits the storage prohibition to MCP servers acting as OAuth 2.1 resource servers. |
-| C10.2.4 | 2 | [C10.2](../data/aisvs/C10.2.md) | Corrected | Restores authorized scopes as the only basis for variation in list responses. |
+| C10.2.4 | 2 | [C10.2](../data/aisvs/C10.2.md) | Corrected | Requires every listed tool to be within the requester’s authorized scopes and allows list variation only by authorization context, regardless of connection. |
 | C10.2.5 | 2 | [C10.2](../data/aisvs/C10.2.md) | Corrected | Restores every call and token authorization for both the tool and specific argument values. |
 | C10.2.7 | 1 | [C10.2](../data/aisvs/C10.2.md) | Corrected | Restores the only-accept-explicitly-issued rule and downstream prohibition as separate checks. |
 | C10.2.8 | 1 | [C10.2](../data/aisvs/C10.2.md) | Corrected | Restores server-side integrity protection for every named use of request state and rejection on failed verification. |
