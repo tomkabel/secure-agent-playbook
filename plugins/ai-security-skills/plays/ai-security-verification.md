@@ -416,4 +416,6 @@ In a separate **AISVS section guidance** section, record confirmed gaps in unnum
 
 This play incorporates the numbered requirements from [OWASP AISVS 1.01](https://github.com/OWASP/AISVS/tree/3ae3af45c363467b8ad823ef79219236e67ca22f/1.01/en), copyright © 2025–2026 The AISVS Project. The requirement wording is reproduced verbatim. This play adds inspection guidance, applicability rules and reporting instructions.
 
-This play is licensed under [Creative Commons Attribution-ShareAlike 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/). SPDX-License-Identifier: CC-BY-SA-4.0.
+This play is licensed under [Creative Commons Attribution-ShareAlike 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/).
+
+SPDX-License-Identifier: CC-BY-SA-4.0
