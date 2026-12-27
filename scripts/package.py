@@ -240,7 +240,7 @@ def upstream_url(source, text, target, *, embedded):
 
 
 def is_unbundled_mastg_image(ref):
-    return ref.html_tag in ("img", "source") and ref.target.startswith(MASTG_UNBUNDLED_IMAGES)
+    return (ref.image or ref.html_tag in ("img", "source")) and ref.target.startswith(MASTG_UNBUNDLED_IMAGES)
 
 
 def rewrite(name, source, plugin, skill, staged, redirects, rebased):
@@ -294,7 +294,7 @@ def rewrite(name, source, plugin, skill, staged, redirects, rebased):
                 new += query
             new += mark + anchor
         elif source.is_relative_to(plugin / "data") and not is_unbundled_mastg_image(ref):
-            embedded = ref.html_attr in ("src", "srcset", "poster", "data")
+            embedded = ref.image or ref.html_attr in ("src", "srcset", "poster", "data")
             new = upstream_url(source, text, ref.target, embedded=embedded)
         if new and new != ref.target:
             replacements.append((ref, new))
@@ -407,7 +407,14 @@ def archive_refs(text, paths, *, vendored, **kwargs):
 
 
 def inline_path_comment(content, paths):
-    records = [(ref.line, ref.start, ref.target, ref.source_target, relative) for ref, relative in paths]
+    records = []
+    line, column = 0, 0
+    for ref, relative in paths:
+        spelling = ref.source_target if ref.source_target is not None else ref.target
+        line_delta = ref.line - line
+        column_delta = ref.start if line_delta else ref.start - column
+        records.append((line_delta, column_delta, len(spelling), ref.target if spelling != ref.target else None, relative))
+        line, column = ref.line, ref.start
     payload = [sha256(content).hexdigest(), records]
     encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     comment = INLINE_COMMENT + base64.b64encode(zlib.compress(encoded))
@@ -442,16 +449,22 @@ def read_inline_paths(name, content, comment):
             raise PackagingError(f"{name}: stale rebased inline paths in ZIP metadata")
         if not isinstance(records, list):
             raise ValueError
-        for line, column, target, spelling, relative in records:
-            if (type(line) is not int or not 1 <= line <= len(offsets)
-                    or type(column) is not int or column < 0 or type(relative) is not bool
-                    or not isinstance(target, str) or not target
-                    or (spelling is not None and (not isinstance(spelling, str) or not spelling))):
+        line, column = 0, 0
+        for line_delta, column_delta, length, target, relative in records:
+            if (type(line_delta) is not int or line_delta < 0 or type(column_delta) is not int or column_delta < 0
+                    or type(length) is not int or length <= 0 or type(relative) is not bool
+                    or (target is not None and (not isinstance(target, str) or not target))):
+                raise ValueError
+            line += line_delta
+            column = column_delta if line_delta else column + column_delta
+            if not 1 <= line <= len(offsets):
                 raise ValueError
             offset = offsets[line - 1] + column
-            if (line < len(offsets) and offset >= offsets[line]) or not text.startswith(spelling or target, offset):
+            if (line < len(offsets) and offset >= offsets[line]) or offset + length > len(text):
                 raise ValueError
-            paths.append((refs.Ref(line, column, target, "path", source_target=spelling), relative))
+            spelling = text[offset:offset + length]
+            ref = refs.Ref(line, column, target or spelling, "path", source_target=spelling if target else None)
+            paths.append((ref, relative))
     except (ValueError, TypeError, RecursionError, zlib.error) as error:
         raise PackagingError(f"{name}: invalid rebased inline paths in ZIP metadata") from error
     return paths

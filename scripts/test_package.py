@@ -215,6 +215,15 @@ class PackageTest(unittest.TestCase):
         self.assertIn('srcset="https://raw.githubusercontent.com/OWASP/mastg/v1/tests/assets/example.webp 2x"',
                       files["demo/data/mastg/MASTG-TEST-0001.md"])
 
+    def test_mastg_markdown_images_use_raw_content_for_inline_and_defined_sources(self):
+        asset = '![One][diagram] and ![Two](../../assets/second.png).\n\n[diagram]: ../../assets/first.png\n'
+        source = f"{PLUGIN}/data/mastg/MASTG-TEST-0001.md"
+        self.write(source, FILES[source] + "\n" + asset)
+        self.assertEqual(self.run_package(), (0, ""))
+        content = self.read_zip("skills/demo.zip")["demo/data/mastg/MASTG-TEST-0001.md"]
+        self.assertIn("[diagram]: https://raw.githubusercontent.com/OWASP/mastg/v1/tests/assets/first.png", content)
+        self.assertIn("![Two](https://raw.githubusercontent.com/OWASP/mastg/v1/tests/assets/second.png)", content)
+
     def test_unbundled_mastg_screenshot_keeps_its_upstream_relative_spelling(self):
         source = f"{PLUGIN}/data/mastg/MASTG-TEST-0001.md"
         image = '<img src="Images/Chapters/fixture/Screenshot.png" />'
@@ -1284,6 +1293,14 @@ class PackageTest(unittest.TestCase):
         self.assertIn("[also](references/reading%20notes.md?mode=full#reading-notes)", files["demo/SKILL.md"])
         self.assertEqual(load_zip.skill_errors(self.root / "dist/skills/demo.zip", "demo"), [])
 
+    def test_unused_definition_does_not_validate_a_path_like_destination(self):
+        self.write(SKILL, "[Guide](../../references/manual.md)\n\n"
+                   "[retired]: ../../references/manual.md#retired-section\n")
+        self.write(f"{PLUGIN}/references/manual.md", "# Manual\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("[retired]: ../../references/manual.md#retired-section",
+                      self.read_zip("skills/demo.zip")["demo/SKILL.md"])
+
     def test_fenced_definition_cannot_shadow_a_live_markdown_reference(self):
         self.write(SKILL, "Read [guide].\n\n```md\n[guide]: example.md\n```\n\n"
                    "[guide]: ../../references/manual.md\n")
@@ -1400,7 +1417,7 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(load_zip.skill_errors(archive_path, "demo"), [])
 
     def test_archive_metadata_handles_many_inline_path_occurrences(self):
-        self.write(SKILL, "`${CLAUDE_PLUGIN_ROOT}/plays/demo.md#procedure`\n" * 1500)
+        self.write(SKILL, "`${CLAUDE_PLUGIN_ROOT}/plays/demo.md`\n" * 22000)
         self.assertEqual(self.run_package(), (0, ""))
         archive_path = self.root / "dist/skills/demo.zip"
         with zipfile.ZipFile(archive_path) as archive:

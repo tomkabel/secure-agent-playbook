@@ -105,6 +105,7 @@ class Ref(NamedTuple):
     source_target: Optional[str] = None  # physical spelling before YAML or HTML decoding
     yaml_quote: Optional[str] = None
     html_text: bool = False
+    image: bool = False
 
     def path_component(self, target):
         return target.partition("?")[0] if self.kind == "link" else target
@@ -811,9 +812,11 @@ def reference_uses(source, original, blocks, definitions):
     source = "".join(visible)
     for start, end in blocks:
         for opening, _, close, label in reference_spans(source, original, start, end, links):
-            used[label] = links[label]
             if image_link(original, opening):
                 images.append((opening, close))
+                used[label] = links[label]._replace(image=True)
+            else:
+                used.setdefault(label, links[label])
     return list(used.values()), images
 
 
@@ -823,6 +826,12 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
     lines = list(lines_outside_fences(text, heading_context=contexts, container_prefixes=prefixes))
     lines = mask_html_examples(text, lines)
     offsets, blocks, source, _, definitions = inline_regions(lines, len(text), contexts, prefixes)
+    if definitions:
+        visible = list(source)
+        for number in definitions:
+            offset = offsets[number - 1]
+            blank_range(visible, offset, offset + len(lines[number - 1][1]))
+        source = "".join(visible)
     spans = inline_spans(source, blocks)
     raw = list(text)
     masked = mask_spans(source, spans)
@@ -837,13 +846,14 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
     destinations = (link for start, end in blocks for link in markdown_links(source, start, end))
     for label_start, match in destinations:
         target = match[1].rstrip(".:")
+        image = image_link(text, label_start)
         if target and not URI_SCHEME.match(match[1]):
             line_index = bisect_right(offsets, match.start(1)) - 1
             start = match.start(1) - offsets[line_index]
-            links.setdefault(line_index, {})[start] = Ref(line_index + 1, start, target, "link")
+            links.setdefault(line_index, {})[start] = Ref(line_index + 1, start, target, "link", image=image)
             display = text[label_start + 1 : match.start()].strip().strip("`").strip()
             labels.append((label_start, match.start(), target, display))
-        if image_link(text, label_start):
+        if image:
             image_labels.append((label_start, match.start()))
         # Keep independent paths in the label and mask the destination.
         blank_range(raw, match.start(), match.end())
@@ -906,6 +916,9 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
     refs = []
     for index, (number, line, fenced) in enumerate(lines):
         found = links.get(index, {})
+        if number in definitions:
+            refs.extend(found[key] for key in sorted(found))
+            continue
         start = offsets[index]
         masked_line = "".join(masked[start : start + len(line)])
 
