@@ -358,7 +358,7 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                     while (remaining := deadline - time.monotonic()) > 0:
                         if not selector.select(min(remaining, 0.25)):
                             # A detached descendant can keep stdout open after the launcher exits.
-                            if stream.result is not None and process.poll() is not None:
+                            if process.poll() is not None:
                                 break
                             continue
                         chunk = process.stdout.read1(65536)

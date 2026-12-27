@@ -578,6 +578,14 @@ class CommandLineTest(unittest.TestCase):
                 self.assertEqual(report["trigger"]["missing"], 1)
                 self.assertEqual(report["trigger"]["cost_usd"], .35)
 
+    def test_unterminated_result_survives_when_a_descendant_holds_stdout(self):
+        started = time.monotonic()
+        code, report, _, _ = self.run_fake([final(answer(), cost=.35)], "detection", "--limit", "1",
+                                           hold_stdout=True, final_newline=False)
+        self.assertLess(time.monotonic() - started, 4)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["detection"]["cost_usd"], .35)
+
     def test_a_qualifying_call_latches_stop_even_when_next_turn_shares_read(self):
         call = assistant("a", use("skill", "Skill", skill="code-security-skills:sca-audit"))
         next_turn = json.dumps({"type": "stream_event", "event": {
