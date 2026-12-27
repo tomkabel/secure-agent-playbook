@@ -157,6 +157,21 @@ class TranscriptTest(unittest.TestCase):
         stop = json.dumps({"type": "stream_event", "event": {"type": "message_stop"}})
         self.assertTrue(read([start, call, stop]).should_stop(False, PLUGINS))
 
+    def test_anonymous_reply_after_a_matched_stream_keeps_its_own_charge(self):
+        start = json.dumps({"type": "stream_event", "event": {"type": "message_start",
+            "message": {"id": "a", "usage": {"input_tokens": 1000}}}})
+        stop = json.dumps({"type": "stream_event", "event": {"type": "message_stop"}})
+        stream = read([start, assistant("a", output=100), stop, assistant(None, output=100)])
+        self.assertEqual(stream.cost(), (.006, True))
+        self.assertEqual(stream.unknown_turn, 2)
+
+    def test_terminal_usage_cannot_close_an_open_messages_estimate(self):
+        start = json.dumps({"type": "stream_event", "event": {"type": "message_start",
+            "message": {"id": "b", "usage": {"input_tokens": 1000}}}})
+        result = json.dumps({"type": "result", "usage": {"input_tokens": 1000, "output_tokens": 10}})
+        stream = read([assistant("a"), start, result])
+        self.assertTrue(stream.usage_incomplete())
+
     def test_recovering_a_stream_id_does_not_hide_an_unidentified_assistant_reply(self):
         start = json.dumps({"type": "stream_event", "event": {"type": "message_start", "message": {}}})
         lost = assistant(None, use("skill", "Skill", skill="code-security-skills:sca-audit"))

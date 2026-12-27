@@ -65,7 +65,7 @@ When the CLI gives no cost, the runner prices any reported tokens with the `clau
 
 ### Trigger
 
-A trial is one query, sent unchanged. Only calls to an evaluated skill in the first three turns count. In regular mode, a qualifying call ends the trial after accounting for the message. In follow mode, a qualifying call keeps the trial running until a later turn successfully reads a play or reference, or a trial limit is reached. A trial with no qualifying call ends at the CLI result or the start of the first turn beyond the scoring window, whichever comes first. If the reader has already received the terminal CLI result, it gives a foreground launcher up to the trial timeout to finish cleanup.
+A trial is one query, sent unchanged. Only calls to an evaluated skill in the first three turns count. In regular mode, a qualifying call ends the trial after accounting for the message. In follow mode, a qualifying call keeps the trial running until a later turn successfully reads a play or reference, or a trial limit is reached. A trial with no qualifying call ends at the CLI result or the start of the first turn beyond the scoring window, whichever comes first. If the reader receives a terminal CLI result before requesting termination, it gives the foreground launcher up to the trial timeout to finish cleanup. After a stop or timeout sends `SIGTERM`, the launcher has up to ten seconds to finish.
 
 `expected` lists the acceptable skills; `[]` means that none should load. A trial succeeds if the first skill called from these plugins is in `expected`, or, when `expected` is empty, if none is called.
 

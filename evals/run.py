@@ -144,6 +144,7 @@ class Transcript:
         self.anonymous_first_unknown = False
         self.anonymous_had_assistant = False
         self.active_stream_id = None
+        self.active_stream_matched = False
         self.latest_started_turn = 0
         self.unidentified_open = False
         self.earlier_open_usage = False
@@ -170,6 +171,7 @@ class Transcript:
                 if self.anonymous_usage is not None:
                     self.unidentified_streams.append(self.anonymous_usage)
                     self.anonymous_usage = None
+                self.active_stream_matched = False
                 self.unidentified_open = not isinstance(ident, str) or not ident
                 if self.unidentified_open:
                     self.active_stream_id = self.open = None
@@ -204,11 +206,12 @@ class Transcript:
             ident = message.get("id")
             usage = usage_counters(message.get("usage"))
             if not isinstance(ident, str) or not ident:
-                active = self.active_stream_id
+                active = self.active_stream_id if self.open or not self.active_stream_matched else None
                 if self.unknown_turn is None:
                     self.unknown_turn = list(self.usage).index(active) + 1 if active else len(self.usage) + 1
                 if active:
                     self.usage[active] = merge_usage(self.usage[active], usage)
+                    self.active_stream_matched = True
                 elif self.anonymous_usage is not None:
                     self.anonymous_usage = merge_usage(self.anonymous_usage, usage)
                     self.anonymous_had_assistant = True
@@ -224,6 +227,8 @@ class Transcript:
                 if self.anonymous_first_unknown and not self.anonymous_had_assistant:
                     self.unknown_turn = None
             self.usage[ident] = merge_usage(self.usage.get(ident, {}), usage)
+            if ident == self.active_stream_id:
+                self.active_stream_matched = True
             turn = list(self.usage).index(ident) + 1
             content = message.get("content")
             if not isinstance(content, list):
@@ -318,13 +323,14 @@ class Transcript:
     def usage_incomplete(self):
         terminal = usage_counters((self.result or {}).get("usage"))
         required = {"input_tokens", "output_tokens"}
+        if self.open is not None or self.unidentified_open:
+            return True
         if required <= terminal.keys():
             return False
         usage = [*self.usage.values(), *self.unidentified_streams]
         usage.extend(counters for counters in (self.anonymous_usage, self.unidentified_usage)
                      if counters is not None)
-        return (self.open is not None or self.unidentified_open or self.earlier_open_usage
-                or not usage or any(not required <= counters.keys() for counters in usage))
+        return self.earlier_open_usage or not usage or any(not required <= counters.keys() for counters in usage)
 
     def cost(self):
         """(USD or None, estimated). Prefer the CLI's cost, then price its usage."""
