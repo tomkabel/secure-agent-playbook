@@ -2,11 +2,11 @@
 
 This ledger compares every requirement in the [AI Security Verification play](../plugins/ai-security-skills/plays/ai-security-verification.md) at baseline `2e82655c1d306db745a3e9ca354a276d5247315b` against the [OWASP AISVS 1.01 English source](https://github.com/OWASP/AISVS/tree/3ae3af45c363467b8ad823ef79219236e67ca22f/1.01/en). The change list for [issue #26](https://github.com/tomkabel/secure-agent-playbook/issues/26) is in the verdict and correction columns.
 
-Regenerating the source with `scripts/extract_aisvs_sections.py` from the pinned commit produces 44 section files and an index identical byte for byte to both copies under `data/aisvs/` and `plugins/ai-security-skills/data/aisvs/`. Section links below point to the root copy. The source lists 213 active requirements, with 57 L1, 110 L2 and 46 L3. C10.2.6 is retired and excluded. The named baseline commit above has 98 per-requirement checklist rows, counted from table rows that begin with a requirement ID. The revised play gives each requirement its own inspection and failure condition. It also clarifies when a missing component may justify `N/A` and carries the C9.2 section's trusted approval guidance alongside the individual requirements.
+Regenerating the source with `scripts/extract_aisvs_sections.py` from the pinned commit produces 44 section files and an index identical byte for byte to both copies under `data/aisvs/` and `plugins/ai-security-skills/data/aisvs/`. Section links below point to the root copy. The source lists 213 active requirements, with 57 L1, 110 L2 and 46 L3. C10.2.6 is retired and excluded. The named baseline commit above has 98 per-requirement checklist rows, counted from table rows that begin with a requirement ID. The revised play pairs every requirement’s pinned wording with a separate inspection guide, so verdicts use the complete requirement. It also clarifies when a missing component may justify `N/A` and carries the C9.2 section's trusted approval guidance alongside the individual requirements.
 
-- **Corrected (137)** means the baseline warning omitted or changed a binding condition.
-- **Split (67)** means the grouped warning preserved the condition and now has its own row.
-- **Retained (9)** means the individual warning preserved the condition and needed only wording or evidence edits.
+- **Corrected (145)** means the baseline warning omitted or changed a binding condition.
+- **Split (60)** means the grouped warning preserved the condition and now has its own row.
+- **Retained (8)** means the individual warning preserved the condition and needed only wording or evidence edits.
 
 The failure conditions describe evidence that establishes an unmet requirement. Apply the play's `Not tested` rule when access or evidence is inconclusive. This ledger reviews summary wording and does not record results for a system.
 
@@ -79,8 +79,8 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C4.2.4 | 3 | [C4.2](../data/aisvs/C4.2.md) | Corrected | Restores isolation between workloads as well as partitioning and job-to-job sanitization. |
 | C4.2.5 | 3 | [C4.2](../data/aisvs/C4.2.md) | Split | Retains both independent interconnect restrictions. |
 | C4.3.1 | 1 | [C4.3](../data/aisvs/C4.3.md) | Corrected | Restores strong authentication to central infrastructure beyond weak or shared credential examples. |
-| C4.3.2 | 2 | [C4.3](../data/aisvs/C4.3.md) | Corrected | Retains cryptographic signing at packaging and on-device verification using a signature or an authenticated expected checksum. |
-| C4.3.3 | 3 | [C4.3](../data/aisvs/C4.3.md) | Split | Keeps the three required on-device inference isolation boundaries. |
+| C4.3.2 | 2 | [C4.3](../data/aisvs/C4.3.md) | Corrected | Retains cryptographic signing at packaging and on-device validation of a signature or checksum before loading or inference. |
+| C4.3.3 | 3 | [C4.3](../data/aisvs/C4.3.md) | Split | Keeps all three required isolation boundaries in the inference runtime. |
 | C4.3.4 | 3 | [C4.3](../data/aisvs/C4.3.md) | Corrected | Restores sensitive parameters and the local storage scope. |
 | C4.3.5 | 3 | [C4.3](../data/aisvs/C4.3.md) | Corrected | Restores coverage of packaged models and protection against direct extraction from the package or filesystem. |
 
@@ -145,7 +145,7 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C8.2.5 | 3 | [C8.2](../data/aisvs/C8.2.md) | Corrected | Restores checks of new writes against stored content as well as conflict alerts. |
 | C8.3.1 | 2 | [C8.3](../data/aisvs/C8.3.md) | Split | Keeps expired vectors distinct from retained quarantined content. |
 | C8.3.2 | 2 | [C8.3](../data/aisvs/C8.3.md) | Split | Keeps resetability distinct from filtering and quarantine. |
-| C8.3.3 | 3 | [C8.3](../data/aisvs/C8.3.md) | Split | Preserves both retention and exclusion from every retrieval path. |
+| C8.3.3 | 3 | [C8.3](../data/aisvs/C8.3.md) | Corrected | Preserves both retention and exclusion from every retrieval path. |
 
 ## C9 Orchestration & Agentic Security
 
@@ -157,7 +157,7 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C9.2.1 | 1 | [C9.2](../data/aisvs/C9.2.md) | Corrected | Restores explicit human approval and the agent runtime's duty to block pending verification. |
 | C9.2.2 | 2 | [C9.2](../data/aisvs/C9.2.md) | Corrected | Restores complete canonicalized parameters and distinguishes unsafe transformations from canonicalization. |
 | C9.2.3 | 2 | [C9.2](../data/aisvs/C9.2.md) | Split | Keeps trusted reversibility classification for each high-impact action as a separate requirement. |
-| C9.2.4 | 2 | [C9.2](../data/aisvs/C9.2.md) | Corrected | Preserves runtime enforcement alternatives and applies the section’s trusted-approval checkpoint and C9.2.1 where applicable. |
+| C9.2.4 | 2 | [C9.2](../data/aisvs/C9.2.md) | Corrected | Preserves the three runtime enforcement alternatives. The play records trusted approval separately under the section guidance and C9.2.1. |
 | C9.2.5 | 2 | [C9.2](../data/aisvs/C9.2.md) | Corrected | Restores runtime enforcement and protection of self-modification boundaries from change or evasion by the agent. |
 | C9.2.6 | 2 | [C9.2](../data/aisvs/C9.2.md) | Corrected | Restores planned actions, pre-execution timing and deterministic gate as independent of AI review. |
 | C9.2.7 | 2 | [C9.2](../data/aisvs/C9.2.md) | Corrected | Extends review protection to adversarial manipulation, including prompt injection. |
@@ -173,15 +173,15 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C9.3.6 | 2 | [C9.3](../data/aisvs/C9.3.md) | Corrected | Restores architectural separation of untrusted tool output processing from agent operations beyond tool calls. |
 | C9.3.7 | 2 | [C9.3](../data/aisvs/C9.3.md) | Split | Keeps verification of all external resources named by the model before installation or invocation. |
 | C9.3.8 | 3 | [C9.3](../data/aisvs/C9.3.md) | Split | Keeps automatic containment of affected tools distinct from policy enforcement. |
-| C9.3.9 | 2 | [C9.3](../data/aisvs/C9.3.md) | Split | Keeps the boundary on agent-writable state and object names in reachable services. |
+| C9.3.9 | 2 | [C9.3](../data/aisvs/C9.3.md) | Corrected | Keeps the boundary on agent-writable state and object names in reachable services. |
 | C9.4.1 | 2 | [C9.4](../data/aisvs/C9.4.md) | Corrected | Restores downstream authentication as a first-class principal. |
 | C9.4.2 | 2 | [C9.4](../data/aisvs/C9.4.md) | Split | Keeps cryptographic chain binding of actions distinct from instance identity. |
 | C9.4.3 | 3 | [C9.4](../data/aisvs/C9.4.md) | Corrected | Requires actual rotation on a schedule as well as the schedule itself. |
-| C9.4.4 | 3 | [C9.4](../data/aisvs/C9.4.md) | Split | Keeps integrity protection specific to state persisted between invocations. |
+| C9.4.4 | 3 | [C9.4](../data/aisvs/C9.4.md) | Corrected | Keeps integrity protection specific to state persisted between invocations. |
 | C9.5.1 | 2 | [C9.5](../data/aisvs/C9.5.md) | Corrected | Restores fine-grained runtime authorization over both allowed tools and allowed parameter values. |
-| C9.5.2 | 2 | [C9.5](../data/aisvs/C9.5.md) | Split | Keeps this token requirement tied to acting on a user's behalf and checking every downstream call. |
+| C9.5.2 | 2 | [C9.5](../data/aisvs/C9.5.md) | Corrected | Keeps this token requirement tied to acting on a user's behalf and checking every downstream call. |
 | C9.5.3 | 2 | [C9.5](../data/aisvs/C9.5.md) | Corrected | Restores mandatory application or policy-engine enforcement of all decisions. |
-| C9.5.4 | 2 | [C9.5](../data/aisvs/C9.5.md) | Retained | Already keeps runtime credentials out of every model-visible surface, including tool parameters. |
+| C9.5.4 | 2 | [C9.5](../data/aisvs/C9.5.md) | Corrected | Already keeps runtime credentials out of every model-visible surface, including tool parameters. |
 | C9.5.5 | 2 | [C9.5](../data/aisvs/C9.5.md) | Corrected | Requires explicit authorization for inter-agent task delegation beyond instances of completely open delegation. |
 | C9.5.6 | 3 | [C9.5](../data/aisvs/C9.5.md) | Corrected | Restores reevaluation of current backend policy on each privileged action in a long-running session. |
 | C9.5.7 | 2 | [C9.5](../data/aisvs/C9.5.md) | Split | Keeps the delegator's current authority as the delegation ceiling. |
@@ -217,7 +217,7 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C10.4.4 | 2 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Restores strict schema enforcement on every MCP server. |
 | C10.4.5 | 2 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Restores enforcement of the maximum on all MCP transports. |
 | C10.4.6 | 2 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Restores server signing with the nonce and timestamp for client detection, without imposing client rejection as a separate obligation. |
-| C10.4.7 | 2 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Requires explicit consent and effective cancellation during local-server installation. |
+| C10.4.7 | 2 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Restores the explicit consent dialogue and cancellation options upon local-server installation. |
 | C10.4.8 | 3 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Restores snapshots, every tool-definition change and re-approval before invocation. |
 | C10.4.9 | 2 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Limits the rule to MCP proxies with a shared upstream OAuth client identity. |
 | C10.4.10 | 2 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Restores endpoint binding of both consent and authorization, and gates any further interaction on user re-approval. |
@@ -229,7 +229,7 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C10.4.16 | 2 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Restores enforcement by clients and intermediaries for private responses and the independent multi-round-trip ban. |
 | C10.4.17 | 2 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Restores the server duty to mark cacheable user-specific or authorization-filtered results as private. |
 | C10.4.18 | 2 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Restores the payment credential prohibition in form mode and same-user completion in URL mode. |
-| C10.4.19 | 1 | [C10.4](../data/aisvs/C10.4.md) | Split | Keeps URL content and pre-authentication restrictions separate from same-user binding. |
+| C10.4.19 | 1 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Keeps URL content and pre-authentication restrictions separate from same-user binding. |
 | C10.4.20 | 2 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Restores explicit consent and full URL display before opening, plus the metadata prefetch prohibition. |
 | C10.4.21 | 2 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Restores protection of the user's input as well as page contents from both observers. |
 
@@ -243,13 +243,13 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C11.1.4 | 2 | [C11.1](../data/aisvs/C11.1.md) | Corrected | Distinguishes model hardening from alignment training, without making a specific artifact the control. |
 | C11.1.5 | 3 | [C11.1](../data/aisvs/C11.1.md) | Corrected | Restores automated harmful-content rate measurement and threshold-based regression flags. |
 | C11.1.6 | 2 | [C11.1](../data/aisvs/C11.1.md) | Corrected | Requires reporting comparable results for the same tasks and scoring with no attack applied. |
-| C11.2.1 | 1 | [C11.2](../data/aisvs/C11.2.md) | Split | Keeps direct disclosure of model-inferred sensitive attributes distinct from rate limiting. |
+| C11.2.1 | 1 | [C11.2](../data/aisvs/C11.2.md) | Corrected | Keeps direct disclosure of model-inferred sensitive attributes distinct from rate limiting. |
 | C11.2.2 | 1 | [C11.2](../data/aisvs/C11.2.md) | Split | Keeps both rate limits tied to the extraction threat model. |
 | C11.2.3 | 2 | [C11.2](../data/aisvs/C11.2.md) | Corrected | Restores output calibration as the required means of reducing overconfidence. |
 | C11.2.4 | 2 | [C11.2](../data/aisvs/C11.2.md) | Corrected | Restores differentially private optimization specifically during sensitive-data training. |
 | C11.2.5 | 3 | [C11.2](../data/aisvs/C11.2.md) | Corrected | Requires simulation evidence on evaluated data as well as the random-guessing comparison. |
 | C11.3.1 | 1 | [C11.3](../data/aisvs/C11.3.md) | Corrected | Requires query-pattern analysis as input to the detector. |
-| C11.3.2 | 2 | [C11.3](../data/aisvs/C11.3.md) | Split | Preserves both the backend boundary for raw outputs and extraction-risk calibration. |
+| C11.3.2 | 2 | [C11.3](../data/aisvs/C11.3.md) | Corrected | Preserves both the backend boundary for raw outputs and extraction-risk calibration. |
 | C11.3.3 | 3 | [C11.3](../data/aisvs/C11.3.md) | Corrected | Restores required watermarking or fingerprinting and the unauthorized-copy scope. |
 | C11.3.4 | 3 | [C11.3](../data/aisvs/C11.3.md) | Split | Keeps response measures specific to detected suspected extraction. |
 | C11.3.5 | 2 | [C11.3](../data/aisvs/C11.3.md) | Corrected | Restores untrusted caller scope, server-approved defaults and rejection of out-of-policy values. |
