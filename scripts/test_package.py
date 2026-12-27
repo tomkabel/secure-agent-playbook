@@ -128,13 +128,15 @@ class PackageTest(unittest.TestCase):
         self.assert_fails("invalid start byte")
 
     def test_a_masvs_cross_reference_cannot_empty_an_explicit_mastg_catalogue(self):
-        self.write(SKILL, "[Catalogue](../../data/mastg/)\n")
+        self.write(SKILL, "[Catalogue](../../data/mastg/) [Index](../../data/mastg/README.md)\n")
+        self.write(f"{PLUGIN}/data/mastg/README.md", "# Catalogue index\n")
         self.write(f"{PLUGIN}/data/mastg/MASTG-TEST-0001.md", "[Control](../masvs/MASVS-A.md)\n")
         self.write(f"{PLUGIN}/data/masvs/MASVS-A.md", "MASTG-TEST-9999\n")
         self.assertEqual(self.run_package(), (0, ""))
         files = self.read_zip("skills/demo.zip")
         self.assertIn("demo/data/mastg/MASTG-TEST-0001.md", files)
         self.assertIn("demo/data/mastg/MASTG-TEST-0002.md", files)
+        self.assertIn("demo/data/mastg/README.md", files)
         self.assertIn("[Catalogue](data/mastg/)", files["demo/SKILL.md"])
 
     def test_unreadable_masvs_selector_does_not_break_a_pruned_branch(self):
@@ -1285,6 +1287,17 @@ class PackageTest(unittest.TestCase):
         skill = self.read_zip("skills/demo.zip")["demo/SKILL.md"]
         self.assertIn('[Original heading](#dataasvs-2-section)', skill)
         self.assertIn('# `data/asvs/` <a id="dataasvs-2-section"></a>', skill)
+        self.assertEqual(load_zip.skill_errors(self.root / "dist/skills/demo.zip", "demo"), [])
+
+    def test_heading_rewrite_keeps_an_existing_glossary_link_unambiguous(self):
+        self.write(SKILL, "# Open `${CLAUDE_PLUGIN_ROOT}/data/asvs/VXXX.md`\n\n"
+                   '[Glossary](#open-dataasvsvxxxmd)\n\n<a id="open-dataasvsvxxxmd"></a>\n'
+                   "## Glossary\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        skill = self.read_zip("skills/demo.zip")["demo/SKILL.md"]
+        self.assertIn('[Glossary](#open-dataasvsvxxxmd-explicit)', skill)
+        self.assertIn('<a id="open-dataasvsvxxxmd-explicit"></a>\n## Glossary', skill)
+        self.assertNotIn('<a id="open-dataasvsvxxxmd">', skill)
         self.assertEqual(load_zip.skill_errors(self.root / "dist/skills/demo.zip", "demo"), [])
 
     def test_redirect_in_heading_preserves_another_documents_anchor(self):

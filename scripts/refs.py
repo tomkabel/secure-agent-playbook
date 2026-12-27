@@ -210,7 +210,7 @@ class HTMLLinks(HTMLParser):
         self.container_prefixes = {}
         self.links = []
         self.urls = []
-        self.ids = set()
+        self.ids = {}
         self.literal_tags = []
         self.literal_start = None
         self.literal_ranges = []
@@ -350,7 +350,8 @@ class HTMLLinks(HTMLParser):
                     piece[self.container_prefixes.get(line + offset, 0):] for offset, piece in enumerate(pieces[1:], 1))])
                 target = decode_attribute(target)
                 if name in ("id", "name"):
-                    self.ids.add(target)
+                    self.ids.setdefault(target, []).append(
+                        Ref(line, column, target, "path", raw_target=raw, html_tag=tag, html_attr=name))
                     continue
                 if name in URL_LIST_ATTRIBUTES:
                     for url in target.split():
@@ -869,12 +870,12 @@ def reference_uses(source, original, blocks, definitions):
     return list(used.values()), images
 
 
-def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_metadata=False):
-    text = text.replace("\r\n", "\n")
+@lru_cache(maxsize=512)
+def markdown_syntax(text, _yaml_parser):
     contexts, prefixes = {}, {}
     lines = list(lines_outside_fences(text, heading_context=contexts, container_prefixes=prefixes))
     lines = mask_html_examples(text, lines)
-    offsets, blocks, source, _, definitions = inline_regions(lines, len(text), contexts, prefixes)
+    offsets, blocks, source, table_lines, definitions = inline_regions(lines, len(text), contexts, prefixes)
     if definitions:
         visible = list(source)
         for number in definitions:
@@ -882,6 +883,12 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
             blank_range(visible, offset, offset + len(lines[number - 1][1]))
         source = "".join(visible)
     spans = inline_spans(source, blocks)
+    return contexts, prefixes, lines, offsets, blocks, source, table_lines, definitions, spans
+
+
+def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_metadata=False):
+    text = text.replace("\r\n", "\n")
+    _, prefixes, lines, offsets, blocks, source, _, definitions, spans = markdown_syntax(text, yaml)
     raw = list(text)
     masked = mask_spans(source, spans)
     source = "".join(masked)
@@ -1468,17 +1475,15 @@ def mask_link_markup(source, blocks, destinations=None, *, image_labels=()):
 
 def anchors(text, headings=None, *, explicit_ids=None):
     text = text.replace("\r\n", "\n")
-    contexts, prefixes = {}, {}
-    lines = list(lines_outside_fences(text, heading_context=contexts, container_prefixes=prefixes))
-    lines = mask_html_examples(text, lines)
-    _, blocks, source, table_lines, definitions = inline_regions(lines, len(text), contexts, prefixes)
-    source = "".join(mask_spans(source, inline_spans(source, blocks)))
+    contexts, prefixes, lines, _, blocks, source, table_lines, definitions, spans = markdown_syntax(text, yaml)
+    source = "".join(mask_spans(source, spans))
     _, images = reference_uses(source, text, blocks, definitions)
     masked = mask_link_markup(source, blocks, image_labels=images)
     seen, used = {}, set()
-    result = scan_html(lines, "".join(masked), definitions, container_prefixes=prefixes).ids
+    explicit = scan_html(lines, "".join(masked), definitions, container_prefixes=prefixes).ids
     if explicit_ids is not None:
-        explicit_ids.update(result)
+        explicit_ids.update(explicit)
+    result = set(explicit)
     links = named_references(definitions)
     paragraph = []
     previous_container = None
@@ -1519,7 +1524,12 @@ def anchors(text, headings=None, *, explicit_ids=None):
     return result
 
 
+@lru_cache(maxsize=512)
+def anchor_names(text, _yaml_parser):
+    return frozenset(anchors(text))
+
+
 def has_anchor(text, fragment):
     """Check a Markdown heading fragment, allowing the standard top-of-page link."""
     anchor = unquote(fragment)
-    return anchor.lower() == "top" or anchor in anchors(text)
+    return anchor.lower() == "top" or anchor in anchor_names(text, yaml)

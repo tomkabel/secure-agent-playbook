@@ -32,6 +32,7 @@ LICENSES = ("LICENSE.md", "THIRD_PARTY_NOTICES.md")
 SKIP_NAMES = {"CLAUDE.md", ".DS_Store"}
 INLINE_COMMENT = b"sap-inline-paths-v1\n"
 MASTG_SOURCE = re.compile(r"^upstream_path:\s*(\S+)", re.M)
+MASTG_TEST_ID = re.compile(r"MASTG-TEST-\d+")
 MASTG_UNBUNDLED_IMAGES = "Images/Chapters/"
 MASTG_URL = "https://github.com/OWASP/mastg/blob/{tag}/{path}"
 MASTG_RAW_URL = "https://raw.githubusercontent.com/OWASP/mastg/{tag}/{path}"
@@ -216,12 +217,14 @@ def prune_mastg(staged, keep, selectors):
         except (OSError, UnicodeError):
             # Collection reports unreadable selectors only if the archive retains them.
             continue
-        listed.update(re.findall(r"MASTG-TEST-\d+", text))
+        listed.update(MASTG_TEST_ID.findall(text))
     retained_tests = {name for name, path in staged.items()
-                      if name.startswith("data/mastg/") and (path.stem in listed or path in keep)}
+                      if name.startswith("data/mastg/") and MASTG_TEST_ID.fullmatch(path.stem)
+                      and (path.stem in listed or path in keep)}
     if not retained_tests:
         return staged  # An inapplicable selector cannot empty a requested catalogue.
-    return {name: path for name, path in staged.items() if not name.startswith("data/mastg/") or name in retained_tests}
+    return {name: path for name, path in staged.items()
+            if not name.startswith("data/mastg/") or name in retained_tests or path in keep}
 
 
 def upstream_url(source, text, target, *, embedded):
@@ -379,30 +382,42 @@ def replace_targets(text, replacements, paths):
 
 def preserve_heading_anchors(original, rewritten, paths):
     original_headings, rewritten_headings = [], []
-    explicit_ids = set()
+    explicit_ids = {}
     refs.anchors(original, original_headings)
     anchors = refs.anchors(rewritten, rewritten_headings, explicit_ids=explicit_ids)
     if len(original_headings) != len(rewritten_headings):
         return rewritten, {}
-    redirects = {}
-    insertions = []
+    redirects, replacements = {}, []
+    original_slugs = {slug for _, _, slug in original_headings}
+
+    def unique_alias(base):
+        alias, suffix = base, 1
+        while alias in anchors:
+            alias = f"{base}-{suffix}"
+            suffix += 1
+        anchors.add(alias)
+        return alias
+
     for (_, _, old), (number, column, new) in zip(original_headings, rewritten_headings):
         if old == new:
             continue
-        alias = old
+        if new in explicit_ids and new not in original_slugs:
+            for ref in explicit_ids[new]:
+                alias = unique_alias(f"{new}-explicit")
+                redirects.setdefault(new, alias)
+                replacements.append((ref, alias))
         if old in anchors:
             if new not in explicit_ids:
                 redirects[old] = new
                 continue
-            alias = f"{new}-section"
-            suffix = 1
-            while alias in anchors:
-                alias = f"{new}-section-{suffix}"
-                suffix += 1
+            alias = unique_alias(f"{new}-section")
             redirects[old] = alias
-        anchors.add(alias)
-        insertions.append((refs.Ref(number, column, "", "path"), f' <a id="{escape(alias)}"></a>'))
-    return replace_targets(rewritten, list(reversed(insertions)), paths), redirects
+        else:
+            alias = old
+            anchors.add(alias)
+        replacements.append((refs.Ref(number, column, "", "path"), f' <a id="{escape(alias)}"></a>'))
+    replacements.sort(key=lambda item: (item[0].line, item[0].start), reverse=True)
+    return replace_targets(rewritten, replacements, paths), redirects
 
 
 def archive_path(name, target, rooted):
