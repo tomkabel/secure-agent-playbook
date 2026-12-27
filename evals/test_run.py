@@ -122,6 +122,20 @@ class TranscriptTest(unittest.TestCase):
         self.assertIsNone(read([assistant("a", unknown, known)]).trigger_skill(PLUGINS))
         self.assertEqual(read([assistant("a", known, unknown)]).trigger_skill(PLUGINS), "sca-audit")
 
+    def test_untyped_block_or_unreadable_envelope_blocks_later_same_turn_skill(self):
+        known = use("known", "Skill", skill="code-security-skills:sca-audit")
+        invalid_envelope = json.dumps({"type": "assistant", "message": {"id": "a", "content": None}})
+        for first in (assistant("a", {"id": "unknown"}), invalid_envelope):
+            with self.subTest(first=first):
+                stream = read([first, assistant("a", known)])
+                self.assertIsNone(stream.trigger_skill(PLUGINS))
+                self.assertFalse(stream.trigger_window_complete(1))
+
+    def test_first_terminal_record_owns_the_result_and_charge(self):
+        stream = read([final(answer(), cost=.35), final("", subtype="error_max_budget_usd", cost=.80)])
+        self.assertEqual(stream.result["subtype"], "success")
+        self.assertEqual(stream.cost(), (.35, False))
+
     def test_a_trial_stops_only_when_the_message_is_priced(self):
         def event(**part):
             return json.dumps({"type": "stream_event", "event": part})
@@ -1200,13 +1214,16 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(report["detection"]["cost_usd"], 0)
         self.assertEqual(report["detection"]["missing"], 1)
 
-    def test_launcher_exit_reaps_helpers_remaining_in_the_trial_group(self):
-        with mock.patch.object(run.os, "killpg", wraps=os.killpg) as killpg:
-            code, report, _, _ = self.run_fake([final(answer())], "detection", "--limit", "1",
-                                               hold_stdout=True, detached=False)
-        self.assertEqual(code, 0)
-        self.assertEqual(report["detection"]["trials"], 1)
-        self.assertTrue(any(call.args[1] == signal.SIGKILL for call in killpg.call_args_list))
+    def test_launcher_exit_reaps_helpers_and_commits_the_final_record(self):
+        for final_newline in (True, False):
+            with (self.subTest(final_newline=final_newline),
+                  mock.patch.object(run.os, "killpg", wraps=run.os.killpg) as killpg):
+                code, report, _, _ = self.run_fake([final(answer(), cost=.35)], "detection", "--limit", "1",
+                                                   hold_stdout=True, detached=False, final_newline=final_newline)
+            self.assertEqual(code, 0)
+            self.assertEqual(report["detection"]["trials"], 1)
+            self.assertEqual(report["detection"]["cost_usd"], .35)
+            self.assertTrue(any(call.args[1] == signal.SIGKILL for call in killpg.call_args_list))
 
     def test_a_qualifying_call_latches_stop_even_when_next_turn_shares_read(self):
         call = assistant("a", use("skill", "Skill", skill="code-security-skills:sca-audit"))

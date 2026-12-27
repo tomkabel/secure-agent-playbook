@@ -197,7 +197,9 @@ class Transcript:
 
     def note_malformed_protocol(self):
         self.malformed_protocol = True
-        turn = max(1, len(self.usage), self.latest_started_turn)
+        self.note_evidence_gap(max(1, len(self.usage), self.latest_started_turn))
+
+    def note_evidence_gap(self, turn):
         self.malformed_turns.add(turn)
         self.tools.append({"id": None, "name": None, "input": {}, "turn": turn})
 
@@ -301,18 +303,23 @@ class Transcript:
             turn = list(self.usage).index(ident) + 1
             content = message.get("content")
             if not isinstance(content, list):
-                self.malformed_turns.add(turn)
+                self.note_evidence_gap(turn)
                 return True
             self.completed_turns.add(turn)
             if any(not isinstance(block, (str, dict)) for block in content):
                 self.malformed_turns.add(turn)
             for block in content:
-                if isinstance(block, dict) and block.get("type") == "tool_use":
+                if not isinstance(block, dict):
+                    continue
+                block_type = block.get("type")
+                if not isinstance(block_type, str) or not block_type.strip():
+                    self.note_evidence_gap(turn)
+                    continue
+                if block_type == "tool_use":
                     tool_id = block.get("id")
                     name = block.get("name")
                     if not isinstance(name, str) or not name.strip():
-                        self.malformed_turns.add(turn)
-                        self.tools.append({"id": None, "name": None, "input": {}, "turn": turn})
+                        self.note_evidence_gap(turn)
                         continue
                     if not isinstance(tool_id, str) or not tool_id:
                         if name != "Skill":
@@ -331,7 +338,7 @@ class Transcript:
                     tool_id = block.get("tool_use_id")
                     if isinstance(tool_id, str) and tool_id:
                         self.ok.add(tool_id)
-        elif kind == "result":
+        elif kind == "result" and self.result is None:
             self.result = event
         return True
 
@@ -656,6 +663,7 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                     pending_record_at = None
                     pending_result = False
                     stream_closed = False
+                    helpers_killed = False
                     final_reads = 0
                     while True:
                         remaining = deadline - time.monotonic()
@@ -680,7 +688,12 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                             else:
                                 poll_timeout = min(poll_timeout, settle)
                         if not selector.select(max(0, min(remaining, poll_timeout))):
-                            # A detached descendant can keep stdout open after the launcher exits.
+                            if launcher_exited and not helpers_killed:
+                                # Reap same-group writers before deciding whether EOF is missing.
+                                kill(signal.SIGKILL)
+                                helpers_killed = True
+                                deadline = max(deadline, time.monotonic() + .25)
+                                continue
                             if launcher_exited or remaining <= 0:
                                 break
                             continue
