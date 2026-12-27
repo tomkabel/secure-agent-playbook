@@ -196,7 +196,7 @@ Sections: `../data/aisvs/C8.1.md`, `../data/aisvs/C8.2.md`, `../data/aisvs/C8.3.
 
 | Requirement | Inspect for evidence | Fail when |
 |---|---|---|
-| C8.1.1 L1 | Vector identifier and namespace construction | Identifiers or namespaces fail to ensure uniqueness per tenant or allow cross-tenant collisions. |
+| C8.1.1 L1 | Vector identifier and namespace construction | The effective vector key, formed by the identifier and its namespace together, is not unique within a tenant or can collide across tenants. |
 | C8.1.2 L2 | Document metadata write and update permissions | Document metadata tags can change after the first write. |
 | C8.1.3 L2 | Scope enforcement on retrieval operations | A retrieval operation can omit or widen the scope constraints. |
 | C8.2.1 L1 | Sensitive field detection and embedding ingestion | Sensitive fields are undetected before embedding or reach embedding without being masked, tokenized or dropped. |
@@ -347,7 +347,7 @@ Sections: `../data/aisvs/C12.1.md`, `../data/aisvs/C12.2.md`, `../data/aisvs/C12
 | C12.3.3 L2 | Hallucination rate time-series metrics | Hallucination rates are not tracked as continuous time-series metrics that support trend and sustained degradation analysis. |
 | C12.3.4 L3 | Behavior monitoring rules and drift baselines | Monitoring does not distinguish unexplained behavioral shifts from gradual, expected operational drift. |
 | C12.4.1 L2 | Autonomous action trigger logic and assessments | An autonomous action trigger lacks proactive behavior-pattern analysis, security evaluation or threat-landscape assessment. |
-| C12.4.2 L2 | Audit log for security-critical proactive actions | A security-critical proactive action is unaudited, or its entry lacks approver identity, timestamp, action parameters or decision outcomes. |
+| C12.4.2 L2 | Audit log for security-critical proactive actions | A security-critical proactive action lacks a reliably attributable audit trail that records the approver identity, timestamp, action parameters and decision outcomes. These fields may be captured in reliably correlated records. |
 | C12.4.3 L2 | Kill-switch and override audit records | A kill-switch activation or override command is unlogged. |
 | C12.5.1 L1 | Dataset lineage records | Lineage omits a dataset or component, or any transformation, augmentation or merge. |
 | C12.5.2 L1 | Labeling activity logs | A labeling activity is unlogged. |
