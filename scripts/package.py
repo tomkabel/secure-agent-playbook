@@ -34,6 +34,7 @@ INLINE_COMMENT = b"sap-inline-paths-v1\n"
 MASTG_SOURCE = re.compile(r"^upstream_path:\s*(\S+)", re.M)
 MASTG_UNBUNDLED_IMAGES = "Images/Chapters/"
 MASTG_URL = "https://github.com/OWASP/mastg/blob/{tag}/{path}"
+MASTG_IMAGE_URL = "https://raw.githubusercontent.com/OWASP/mastg/{tag}/{path}"
 
 
 class PackagingError(Exception):
@@ -223,7 +224,7 @@ def prune_mastg(staged, keep, selectors):
     }
 
 
-def upstream_url(source, text, target):
+def upstream_url(source, text, target, *, image):
     """MASTG test files link to pages of their repository that are not bundled."""
     match = MASTG_SOURCE.search(text)
     if not match or "mastg" not in source.parts:
@@ -233,7 +234,8 @@ def upstream_url(source, text, target):
     path = posixpath.normpath(posixpath.join(posixpath.dirname(match[1]), path))
     if path.startswith(".."):
         return None
-    url = MASTG_URL.format(tag=tag[1] if tag else "master", path=path)
+    template = MASTG_IMAGE_URL if image else MASTG_URL
+    url = template.format(tag=tag[1] if tag else "master", path=path)
     return f"{url}#{anchor}" if anchor else url
 
 
@@ -289,7 +291,7 @@ def rewrite(name, source, plugin, skill, staged, redirects, rebased):
             new += mark + anchor
         elif source.is_relative_to(plugin / "data") and (
                 ref.html_tag != "img" or not ref.target.startswith(MASTG_UNBUNDLED_IMAGES)):
-            new = upstream_url(source, text, ref.target)
+            new = upstream_url(source, text, ref.target, image=ref.html_tag == "img")
         if new and new != ref.target:
             replacements.append((ref, new))
             if ref.kind == "path" and not refs.URI_SCHEME.match(new):

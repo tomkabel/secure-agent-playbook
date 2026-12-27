@@ -77,8 +77,8 @@ def document_urls(text):
     targets = {}
     for offset, target in url_positions(text):
         targets.setdefault(bisect_right(offsets, offset), []).append(target)
-    for _, start, values in refs.metadata_values(text.split("\n")):
-        for value, decoded, positions in refs.metadata_documents(values):
+    for start, values, indent in refs.metadata_values(text.split("\n")):
+        for value, decoded, positions in refs.metadata_documents(values, indent):
             raw_lines = [0, *(match.end() for match in re.finditer("\n", value))]
             for offset, target in url_positions(decoded):
                 raw = positions[offset][0] if positions else offset

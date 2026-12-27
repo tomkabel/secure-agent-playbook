@@ -209,7 +209,7 @@ class PackageTest(unittest.TestCase):
         self.write(source, FILES[source] + "\n" + asset)
         self.assertEqual(self.run_package(), (0, ""))
         files = self.read_zip("skills/demo.zip")
-        self.assertIn('src="https://github.com/OWASP/mastg/blob/v1/tests/assets/example.png"',
+        self.assertIn('src="https://raw.githubusercontent.com/OWASP/mastg/v1/tests/assets/example.png"',
                       files["demo/data/mastg/MASTG-TEST-0001.md"])
 
     def test_unbundled_mastg_screenshot_keeps_its_upstream_relative_spelling(self):
@@ -834,6 +834,16 @@ class PackageTest(unittest.TestCase):
         files = self.read_zip("skills/demo.zip")
         self.assertIn("demo/references/reading notes.md", files)
         self.assertIn('href="references/reading%20notes.md"', files["demo/SKILL.md"])
+
+    def test_explicit_yaml_indent_keeps_html_examples_as_code(self):
+        for indicator in ("|2", ">2", "|-2", ">2-"):
+            headers = (f'description: {indicator}\n      <img src="example.png">\n',
+                       f'metadata:\n  guide: {indicator}\n        <img src="example.png">\n')
+            for header in headers:
+                for parser in (package.refs.yaml, None):
+                    with self.subTest(header=header, parser=parser), mock.patch.object(package.refs, "yaml", parser):
+                        self.write(SKILL, f"---\nname: demo\n{header}---\n")
+                        self.assertEqual(self.run_package(), (0, ""))
 
     def test_metadata_comments_do_not_supply_links(self):
         self.write(SKILL, '---\nname: demo\ndescription: Review. # <a href="missing.md">Example</a>\n'

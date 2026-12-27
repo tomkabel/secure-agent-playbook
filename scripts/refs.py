@@ -888,8 +888,8 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
     if inside_metadata:
         return refs
     by_position = {(ref.line, ref.start): ref for ref in refs}
-    for _, first_line, values in metadata_values(text.split("\n")):
-        for value, decoded, positions in metadata_documents(values):
+    for first_line, values, indent in metadata_values(text.split("\n")):
+        for value, decoded, positions in metadata_documents(values, indent):
             value_lines = value.split("\n")
             offsets = [0, *(match.end() for match in re.finditer("\n", value))]
             decoded_offsets = [0, *(match.end() for match in re.finditer("\n", decoded))]
@@ -1120,7 +1120,7 @@ def metadata_values(lines):
 def yaml_block_values(body, first_line):
     flow = flow_mapping_start(body)
     if flow is not None:
-        yield "", first_line + flow, body[flow:]
+        yield first_line + flow, body[flow:], 0
         return
     indent = metadata_indent(body)
     index = 0
@@ -1132,7 +1132,7 @@ def yaml_block_values(body, first_line):
         key = YAML_KEY.fullmatch(line[prefix:]) or YAML_EXPLICIT_VALUE.fullmatch(content)
         if not key and not sequence:
             if line.strip() and not line.lstrip().startswith(("#", "? ")):
-                yield "", first_line + index, [line]
+                yield first_line + index, [line], indent
             index += 1
             continue
         start = prefix + key.start("value") if key else prefix
@@ -1156,15 +1156,20 @@ def yaml_block_values(body, first_line):
         if last > index and (not value or value.startswith("#")):
             yield from yaml_block_values(body[index + 1:last + 1], first_line + index + 1)
         else:
-            name = key.groupdict().get("name", "").strip().strip("\"'") if key else ""
-            yield name, first_line + index, [" " * start + value, *body[index + 1:last + 1]]
+            scalar_indent = prefix if key else indent
+            yield first_line + index, [" " * start + value, *body[index + 1:last + 1]], scalar_indent
         index = last + 1
 
 
-def metadata_documents(values):
+def metadata_documents(values, indent):
     first = values[0].lstrip()
-    block_scalar = bool(re.fullmatch(r"[|>][+\-0-9]*(?:[ \t]+#.*)?", first))
-    body = textwrap.dedent("\n".join(values[1:]))
+    block_scalar = re.fullmatch(r"[|>](?P<indicators>[+\-0-9]*)(?:[ \t]+#.*)?", first)
+    explicit = re.search(r"[1-9]", block_scalar["indicators"]) if block_scalar else None
+    if explicit:
+        width = indent + int(explicit[0])
+        body = "\n".join(line[width:] for line in values[1:])
+    else:
+        body = textwrap.dedent("\n".join(values[1:]))
     if block_scalar:
         value = "\n" + body
         if first.startswith(">"):
