@@ -543,6 +543,14 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(report["trigger"]["cost_usd"], .35)
         self.assertIn("fixture execution failed", row["error"])
 
+    def test_turn_limit_with_missing_assistant_content_is_not_a_score(self):
+        malformed = json.dumps({"type": "assistant", "message": {"id": "lost", "content": None}})
+        terminal = final("", subtype="error_max_turns", cost=.01, error=True)
+        code, report, _, _ = self.run_fake([malformed, assistant("second"), assistant("third"), terminal],
+                                          "trigger", "--limit", "1")
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["missing"], 1)
+
     def test_malformed_result_subtype_retains_the_charge(self):
         code, report, _, _ = self.run_fake([final("", subtype=[], cost=.05, error=True)], "detection", "--limit", "1")
         self.assertEqual(code, 0)

@@ -202,8 +202,9 @@ class Transcript:
                         found.append(f"{plugin.name}/{rel}")
         return found
 
-    def trigger_window_complete(self):
-        return all(turn in self.completed_turns for turn in range(1, TRIGGER_WINDOW + 1))
+    def trigger_window_complete(self, turn_limit=TRIGGER_WINDOW):
+        last_turn = min(turn_limit, TRIGGER_WINDOW)
+        return all(turn in self.completed_turns for turn in range(1, last_turn + 1))
 
     def should_stop(self, follow, plugins):
         """Whether a trigger trial has shown everything it is scored on."""
@@ -400,7 +401,7 @@ def run_trial(trial, cfg, args, plugins, auth, out):
         opened = stream.opened(plugins, after_skill=call if follow else None)
         if decided and trigger:
             if stop == "error_max_turns":
-                decided = bool(stream.completed_turns)
+                decided = call is not None or stream.trigger_window_complete(cfg.get("max_turns", TRIGGER_WINDOW))
             elif call is None:
                 decided = stream.trigger_window_complete()
             else:
