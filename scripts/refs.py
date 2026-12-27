@@ -31,7 +31,7 @@ HTML_BLOCK = re.compile(
     r"dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|"
     r"h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|"
     r"ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|"
-    r"title|tr|track|ul)(?=[\s/>]|$)", re.I,
+    r"title|tr|track|ul)(?=[\s>]|/>|$)", re.I,
 )
 HTML_INLINE = r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>"""
 BRACKETS = re.compile(HTML_INLINE + r"|\\[^\n]|[\[\]]|\n[ \t]*\n")
@@ -57,6 +57,12 @@ class Ref(NamedTuple):
     start: int  # column of the target within the line
     target: str  # as written, anchor included
     kind: str  # "link" or "path"
+
+    def partition_target(self):
+        path, mark, fragment = self.target.partition("#")
+        if self.kind == "path" and fragment.startswith("#"):
+            return self.target, "", ""
+        return path, mark, fragment
 
 
 def leading_columns(text, prefix=""):
@@ -92,20 +98,24 @@ def lines_outside_fences(text):
                                    or (depth == block_depth and content.strip() and content_column < inner_indent)):
             fence, raw_end = None, None
         item = None
+        lazy = False
         marker_end = 0
         block_line = BLOCK_LINE.match(content.lstrip())
         if not fence and not raw_end:
-            list_indents = {level: indent for level, indent in list_indents.items() if level <= depth}
+            stripped = content.strip()
+            if stripped == "-" and not (paragraph_open and previous_depth == depth):
+                block_line = None
+            lazy = (paragraph_open and depth <= previous_depth and not block_line
+                    and not PLAIN_LIST_ITEM.match(content) and not FENCE.match(content)
+                    and not HTML_RAW.match(stripped) and not HTML_BLOCK.match(stripped))
+            if not lazy:
+                list_indents = {level: indent for level, indent in list_indents.items() if level <= depth}
             if quote:
                 outer = list_indents.get(0, [])
                 while outer and column < outer[-1]:
                     outer.pop()
             stack = list_indents.setdefault(depth, [])
             previous_indent = list_indent(depth)
-            stripped = content.strip()
-            lazy = (paragraph_open and previous_depth == depth and not block_line
-                    and not PLAIN_LIST_ITEM.match(content) and not FENCE.match(content)
-                    and not HTML_RAW.match(stripped) and not HTML_BLOCK.match(stripped))
             if stripped and not lazy:
                 while stack and content_column < stack[-1]:
                     stack.pop()
@@ -187,7 +197,8 @@ def lines_outside_fences(text):
             paragraph_open = bool(block_content.strip()) and (
                 relative_indent >= 4 or not BLOCK_LINE.match(block_content.lstrip()))
             yield number, line, False
-        previous_depth = depth
+        if not lazy or not paragraph_open:
+            previous_depth = opener_depth
 
 
 def markdown_links(text, start, end):
@@ -329,7 +340,7 @@ def find_refs(text, *, doc=None, plugin=None):
                 return
             ref = Ref(number, column, target, "path")
             position = start + column
-            if doc is not None and placeholder_start(ref.target) is None and any(
+            if doc is not None and placeholder_start(ref.partition_target()[0]) is None and any(
                     first < position < last and placeholder_start(destination) is None
                     and (display == ref.target == destination
                          or resolve(doc, plugin, ref) == resolve(doc, plugin, Ref(number, column, destination, "link")))
@@ -374,7 +385,7 @@ def resolve(doc, plugin, ref):
     A placeholder such as data/masvs/MASVS-<GROUP>.md resolves to the folder
     in front of it. A bare anchor resolves to the document itself.
     """
-    target = ref.target.split("#", 1)[0] if ref.kind == "link" else ref.target
+    target, _, _ = ref.partition_target()
     if not target:
         return Path(doc)
     cut = placeholder_start(target)

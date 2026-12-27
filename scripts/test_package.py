@@ -472,6 +472,32 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
 
+    def test_block_containers_keep_linked_files_visible(self):
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        for setup in (
+            "-\n    ",
+            "- Setup\n  > Quote\nlazy continuation\n\n    ",
+            "<details/guide.md>\n",
+        ):
+            with self.subTest(setup=setup):
+                self.write(PLAY, "# Procedure\n\n" + setup + "[Guide](../references/guide.md)\n")
+                self.assertEqual(self.run_package(), (0, ""))
+                self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
+    def test_dash_distinguishes_empty_list_item_from_setext_heading(self):
+        self.write(PLAY, "# Procedure\n\n-\n    ```text\n  [Literal](example.md)\n  ```\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.write(PLAY, "# Procedure\n\nUnderlined heading\n-\n\n    [Literal](example.md)\n")
+        self.assertEqual(self.run_package(), (0, ""))
+
+    def test_inline_data_path_rebases_and_preserves_fragment(self):
+        self.write(SKILL, FILES[SKILL] + "`../../data/asvs/V1.1.md#section`\n")
+        self.write(f"{PLUGIN}/data/asvs/V1.1.md", "`../../data/asvs/V1.1.md#section`\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("`data/asvs/V1.1.md#section`", files["demo/SKILL.md"])
+        self.assertIn("`../asvs/V1.1.md#section`", files["demo/data/asvs/V1.1.md"])
+
     def test_large_list_marker_gap_is_code_indent_inside_the_item(self):
         self.write(PLAY, "# Procedure\n\n10.     [Example](example.md)\n\n"
                    "    [Guide](../references/guide.md)\n")
