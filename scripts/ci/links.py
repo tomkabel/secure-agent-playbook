@@ -3,10 +3,10 @@
 
     links.py [--root DIR] [--delay SECONDS]
 
-Writes a Markdown report to stdout. Upstream data files are not scanned, and
-neither are code blocks and code spans: they hold attack payloads and example
-targets that must not be requested. The requests carry no repository or user
-details beyond the cited URL or ID.
+Writes a Markdown report to stdout. Upstream data files, Markdown code blocks,
+inline code spans and HTML pre/code elements are excluded. URLs inside code
+examples stay excluded even when the example uses clickable HTML markup.
+Requests carry no repository or user details beyond the cited URL or ID.
 """
 import argparse
 import http.client

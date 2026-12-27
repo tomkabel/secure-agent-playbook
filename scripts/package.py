@@ -17,6 +17,7 @@ import re
 import shutil
 import sys
 import zipfile
+import zlib
 from bisect import bisect_right
 from hashlib import sha256
 from html import escape
@@ -387,7 +388,8 @@ def archive_refs(name, text, paths, **kwargs):
 def inline_path_comment(content, paths):
     records = [(ref.line, ref.start, ref.target, ref.source_target, relative) for ref, relative in paths]
     payload = [sha256(content).hexdigest(), records]
-    comment = INLINE_COMMENT + json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    comment = INLINE_COMMENT + zlib.compress(encoded)
     if len(comment) > 65535:
         raise PackagingError("too many rebased inline paths for a ZIP member comment")
     return comment
@@ -400,7 +402,11 @@ def read_inline_paths(name, content, comment):
     offsets = [0, *(match.end() for match in re.finditer("\n", text))]
     paths = []
     try:
-        fingerprint, records = json.loads(comment[len(INLINE_COMMENT):])
+        decoder = zlib.decompressobj()
+        encoded = decoder.decompress(comment[len(INLINE_COMMENT):], 32 * len(content) + 1024)
+        if not decoder.eof or decoder.unused_data:
+            raise ValueError
+        fingerprint, records = json.loads(encoded)
         if fingerprint != sha256(content).hexdigest():
             raise PackagingError(f"{name}: stale rebased inline paths in ZIP metadata")
         if not isinstance(records, list):
@@ -415,7 +421,7 @@ def read_inline_paths(name, content, comment):
             if (line < len(offsets) and offset >= offsets[line]) or not text.startswith(spelling or target, offset):
                 raise ValueError
             paths.append((refs.Ref(line, column, target, "path", source_target=spelling), relative))
-    except (ValueError, TypeError, RecursionError) as error:
+    except (ValueError, TypeError, RecursionError, zlib.error) as error:
         raise PackagingError(f"{name}: invalid rebased inline paths in ZIP metadata") from error
     return paths
 

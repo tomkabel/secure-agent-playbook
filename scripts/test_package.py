@@ -1185,6 +1185,14 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIn("guides/guide.md#setup (no heading)", errors[0])
 
+    def test_archive_metadata_handles_many_inline_path_occurrences(self):
+        self.write(SKILL, "`${CLAUDE_PLUGIN_ROOT}/plays/demo.md#procedure`\n" * 1500)
+        self.assertEqual(self.run_package(), (0, ""))
+        archive_path = self.root / "dist/skills/demo.zip"
+        with zipfile.ZipFile(archive_path) as archive:
+            self.assertLess(len(archive.infolist()), package.LIMIT)
+        self.assertEqual(load_zip.skill_errors(archive_path, "demo"), [])
+
     def test_archive_checker_rejects_stale_inline_path_metadata(self):
         self.write(SKILL, "Guide: `${CLAUDE_PLUGIN_ROOT}/skills/demo/guides/guide.md#setup`.\n")
         self.write(f"{PLUGIN}/skills/demo/guides/guide.md", "# Setup\n")
