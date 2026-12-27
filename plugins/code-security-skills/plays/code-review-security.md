@@ -47,7 +47,7 @@ Record the tool, version, ruleset and exit code. If no scanner ran, write "SAST 
 
 ### 3. Systematic review by weakness class
 
-Work through the groups in this order. If an ASVS level is given, open the cited `data/asvs/V<section>.md` files, check each requirement up to that level (third column) and list the results under Coverage. In each, a finding needs the file and line of the flaw and the control you looked for and did not find. Where applicable, include the path from attacker-controlled input or an unauthenticated caller. Also report victim-data leaks without either condition when you show the data flow across a trust boundary and how the leaked data can be accessed, such as passwords written to accessible logs. The CWE in a heading names the group; tag each finding with the most specific CWE.
+Work through the groups in this order. If an ASVS level is given, open the cited `../data/asvs/V<section>.md` files, check each requirement up to that level (third column) and list the results under Coverage. In each, a finding needs the file and line of the flaw and the control you looked for and did not find. Where applicable, include the path from attacker-controlled input or an unauthenticated caller. Also report victim-data leaks without either condition when you show the data flow across a trust boundary and how the leaked data can be accessed, such as passwords written to accessible logs. The CWE in a heading names the group; tag each finding with the most specific CWE.
 
 #### A. Injection (A03:2021, CWE-74)
 
@@ -247,7 +247,7 @@ The target and values are fictitious.
 ## References
 
 - OWASP Top 10 (2021)
-- OWASP ASVS v5.0, bundled in `data/asvs/V<section>.md`
+- OWASP ASVS v5.0, bundled in `../data/asvs/V<section>.md`
 - OWASP Code Review Guide
 - OWASP Cheat Sheet Series
 - [OpenCRE](https://www.opencre.org)

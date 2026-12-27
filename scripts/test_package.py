@@ -23,7 +23,8 @@ FILES = {
     f"{PLUGIN}/skills/demo/references/index.md": "[one](../../../data/asvs/V1.1.md)\n",
     PLAY: ("# Procedure\n\n[other](other.md) [shared](../references/shared.md) "
            "[skill](../skills/demo/SKILL.md)\n"),
-    f"{PLUGIN}/plays/other.md": "[template](../templates/finding.md) `data/mastg/`\n",
+    f"{PLUGIN}/plays/other.md": ("[template](../templates/finding.md) "
+                                 "`../data/mastg/MASTG-TEST-####.md`\n"),
     f"{PLUGIN}/plays/unused.md": "unused\n",
     f"{PLUGIN}/references/shared.md": "`data/masvs/MASVS-<GROUP>.md`\n",
     f"{PLUGIN}/references/linked.md": "[back](../plays/demo.md#procedure)\n",
@@ -74,6 +75,7 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(files["demo/references/linked.md"], "[back](../plays/demo.md#procedure)\n")
         self.assertEqual(files["demo/references/index.md"], "[one](../data/asvs/V1.1.md)\n")
         self.assertIn("[skill](../SKILL.md)", files["demo/plays/demo.md"])
+        self.assertIn("`../data/mastg/MASTG-TEST-####.md`", files["demo/plays/other.md"])
         self.assertIn("(https://github.com/OWASP/mastg/blob/v1/Document/a.md#b)",
                       files["demo/data/mastg/MASTG-TEST-0001.md"])
         self.assertEqual(files["demo/LICENSE.md"], "license\n\nnotices\n")

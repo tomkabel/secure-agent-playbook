@@ -107,7 +107,7 @@ Run these optional tools when they are available. Record the command and result,
 | Integrity (S3.2.3.2) | Input handling at boundaries (S4.4.1), query construction, fields taken from requests (S4.4.1.1), origin of server-owned state (S4.4.1.2), transactions and concurrency, protection of code, configuration and stored or downloaded data | Client input sets state the server owns or reaches an interpreter unparameterized, data can be lost or corrupted (partial writes, races), or code, configuration or stored data can be altered without detection | The path from input to sink, or the unguarded write |
 | Resilience (S3.2.3.3) | Exception handling, resource disposal, behavior when a dependency fails | An error is swallowed, leaks internals, leaves partial state or fails open | The handler, file:line |
 
-Measurement ideas per attribute are in `data/fiasse/SA.*.md` (Appendix A).
+Measurement ideas per attribute are in `../data/fiasse/SA.*.md` (Appendix A).
 
 ### 5. Tag the weaknesses
 
@@ -152,4 +152,4 @@ Use the report shape in the "Output format" section of the `securability-enginee
 - [Pattern tags](../references/securability-patterns.md)
 - [templates/finding.md](../templates/finding.md)
 - [FIASSE v1.0.4](https://github.com/OWASP/FIASSE/blob/v1.0.4/docs/securable_framework.md)
-- `data/fiasse/` for attribute definitions and Appendix A measures
+- `../data/fiasse/` for attribute definitions and Appendix A measures
