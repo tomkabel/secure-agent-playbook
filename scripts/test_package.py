@@ -465,6 +465,20 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
 
+    def test_indented_heading_marker_in_a_paragraph_does_not_hide_links(self):
+        self.write(PLAY, "# Procedure\n\nRead the notes below.\n"
+                   "    # ordinary paragraph text\n    [Guide](../references/guide.md)\n")
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
+    def test_large_list_marker_gap_is_code_indent_inside_the_item(self):
+        self.write(PLAY, "# Procedure\n\n10.     [Example](example.md)\n\n"
+                   "    [Guide](../references/guide.md)\n")
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
     def test_nested_list_markers_on_one_line_keep_a_later_link_visible(self):
         self.write(PLAY, "# Procedure\n\n- - - Setup\n\n      [Guide](../references/guide.md)\n")
         self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")

@@ -20,7 +20,7 @@ LIST_ITEM = re.compile(r"^(?:[ \t]*>[ \t]*)*[ \t]*(?:[-+*]|([0-9]{1,9})[.)])(?:[
 FOOTNOTE_DEF = re.compile(r"^[ \t]*\[\^[^]\n]+\]:")
 TABLE_PIPE = re.compile(r"(?<!\\)(?:\\\\)*\|")
 TABLE_DELIMITER = re.compile(r"^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$")
-PLAIN_LIST_ITEM = re.compile(r"^[ \t]*(?:[-+*]|([0-9]{1,9})[.)])(?:[ \t]+|$)")
+PLAIN_LIST_ITEM = re.compile(r"^[ \t]*(?:[-+*]|([0-9]{1,9})[.)])([ \t]+|$)")
 QUOTE_START = re.compile(r"^[ \t]{0,3}>[ \t]?(?:[ \t]{0,3}>[ \t]?)*")
 FENCE = re.compile(r"^\s*(`{3,}(?!`)|~{3,}(?!~))(.*)$")
 SPAN = re.compile(r"(?<![\\`])(?:\\\\)*(?:\\`)?(`+)(?!`)((?:[^\n]|\n(?![ \t]*\n))+?)(?<!`)\1(?!`)")
@@ -117,10 +117,17 @@ def lines_outside_fences(text):
             if item:
                 nested = item
                 while nested:
+                    gap_start = marker_end + nested.start(2)
                     marker_end += nested.end()
-                    marker = (quote_prefix + content[:marker_end]).expandtabs(4)
-                    width = len(marker) - len(quote_prefix.expandtabs(4))
-                    stack.append(width + (not marker.endswith(" ")))
+                    prefix_width = len(quote_prefix.expandtabs(4))
+                    before_gap = len((quote_prefix + content[:gap_start]).expandtabs(4)) - prefix_width
+                    after_gap = len((quote_prefix + content[:marker_end]).expandtabs(4)) - prefix_width
+                    if after_gap - before_gap > 4:
+                        # Extra separator spaces belong to indented code in the item.
+                        marker_end = gap_start + 1
+                        stack.append(before_gap + 1)
+                        break
+                    stack.append(max(before_gap + 1, after_gap))
                     remainder = content[marker_end:]
                     nested = None if BLOCK_LINE.fullmatch(remainder) else PLAIN_LIST_ITEM.match(remainder)
             elif content_column - list_indent(depth) < 4 and FOOTNOTE_DEF.match(content):
@@ -136,7 +143,7 @@ def lines_outside_fences(text):
         else:
             relative_indent = content_column - list_indent(depth)
         if not fence and not raw_end and (
-                (relative_indent >= 4 and (indented_code or not paragraph_open))
+                (relative_indent >= 4 and (indented_code or not paragraph_open or item is not None))
                 or (indented_code and not content.strip() and previous_depth == depth)):
             indented_code, paragraph_open, previous_depth = True, False, depth
             yield number, line, True
@@ -177,7 +184,8 @@ def lines_outside_fences(text):
             block_nested_indents = tuple(list_indent(i) for i in range(1, opener_depth))
             yield number, line, True
         else:
-            paragraph_open = bool(block_content.strip()) and not BLOCK_LINE.match(block_content.lstrip())
+            paragraph_open = bool(block_content.strip()) and (
+                relative_indent >= 4 or not BLOCK_LINE.match(block_content.lstrip()))
             yield number, line, False
         previous_depth = depth
 
