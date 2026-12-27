@@ -685,6 +685,22 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/required.md", self.read_zip("skills/demo.zip"))
 
+    def test_flow_mapping_and_punctuated_metadata_keys_preserve_local_links(self):
+        self.write(f"{PLUGIN}/references/metadata-guide.md", "# Guide\n")
+        headers = (
+            '{"name": "demo", "description": "Read [Guide](../../references/metadata-guide.md)."}',
+            'name: demo\ndocs.url: "Read [Guide](../../references/metadata-guide.md)."',
+            'name: demo\n? description\n: Read [Guide](../../references/metadata-guide.md).',
+        )
+        for header in headers:
+            for parser in (package.refs.yaml, None):
+                with self.subTest(header=header, parser=parser), mock.patch.object(package.refs, "yaml", parser):
+                    self.write(SKILL, f"---\n{header}\n---\n# Demo\n")
+                    self.assertEqual(self.run_package(), (0, ""))
+                    files = self.read_zip("skills/demo.zip")
+                    self.assertIn("demo/references/metadata-guide.md", files)
+                    self.assertIn("[Guide](references/metadata-guide.md)", files["demo/SKILL.md"])
+
     def test_metadata_keeps_markdown_links_and_visible_html_paths(self):
         self.write(SKILL, '---\nname: demo\n'
                    'summary: "Read [the summary guide](../../references/summary.md)."\n'
@@ -959,6 +975,14 @@ class PackageTest(unittest.TestCase):
                    "SKILL.md": b"[Jump](GuideXXX.md#newpath)\n"}
         package.redirect_heading_links(entries, {"GuideXXX.md": {"newpath": "newpath-1"}})
         self.assertEqual(entries["SKILL.md"], b"[Jump](GuideXXX.md#newpath-1)\n")
+
+    def test_rebased_inline_fragment_outside_bundle_folders_keeps_its_target(self):
+        self.write(SKILL, "`${CLAUDE_PLUGIN_ROOT}/skills/demo/guides/manual.md#dataasvs`\n")
+        self.write(f"{PLUGIN}/skills/demo/guides/manual.md",
+                   "# `${CLAUDE_PLUGIN_ROOT}/data/asvs/`\n\n# dataasvs-1\n\n# `data/asvs/`\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("`guides/manual.md#dataasvs-2`", files["demo/SKILL.md"])
 
     def test_rebased_heading_template_keeps_the_original_anchor(self):
         self.write(SKILL, "# Guide `${CLAUDE_PLUGIN_ROOT}/data/asvs/VXXX.md`\n\n"

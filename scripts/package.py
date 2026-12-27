@@ -298,12 +298,12 @@ def redirect_heading_links(entries, redirects):
         return
     documents = {name: content.decode("utf-8") for name, content in entries.items() if name.endswith(".md")}
     # Each pass consumes at least one fragment reference. Bound cyclic rewrites.
-    remaining = sum(len(refs.find_refs(text)) for text in documents.values())
+    remaining = sum(len(refs.find_refs(text, archived=True)) for text in documents.values())
     while redirects:
         pending = {}
         for name, text in documents.items():
             replacements = []
-            for ref in reversed(refs.find_refs(text)):
+            for ref in reversed(refs.find_refs(text, archived=True)):
                 rooted = ref.kind == "path" and not document_relative(ref)
                 path, separator, fragment = ref.partition_target(lambda literal: archive_path(name, literal, rooted) in entries)
                 if not fragment:
@@ -348,7 +348,7 @@ def check_links(entries, *, staged=None, plugin=None):
 
         text = content.decode("utf-8")
         upstream_mastg = name.startswith("data/mastg/") and MASTG_SOURCE.search(text)
-        for ref in refs.find_refs(text, archive_has_path=archive_has_path):
+        for ref in refs.find_refs(text, archive_has_path=archive_has_path, archived=True):
             if name.startswith("data/") and data_path_is_implicit(ref):
                 continue
             relative = document_relative(ref)
