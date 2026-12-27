@@ -377,7 +377,7 @@ def run_trial(trial, cfg, args, plugins, auth, out):
         if missing or failed:
             error = " ".join(str(part).strip() for part in [result.get("result"), *errors, stderr] if part).strip()
         fatal = missing and any(s in error.lower() for s in FATAL)
-        if not missing or fatal or stream.usage or cost or number == 3:
+        if not missing or stop in LIMIT_STOPS or fatal or stream.usage or cost or number == 3:
             break
         time.sleep(args.retry_wait)
     return {"key": trial["key"], "unit": trial["unit"], "k": trial["k"], "named": trial.get("named"),

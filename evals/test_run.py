@@ -450,6 +450,16 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(report["trigger"]["trials"], 1)
 
+    def test_zero_cost_limit_does_not_retry_with_the_same_cap(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            terminal = final("", subtype="error_max_budget_usd", cost=0, error=True)
+            code, report, _, _ = self.run_fake([terminal], "trigger", "--limit", "1", out=out)
+            [row] = run.read_jsonl(out / "trigger.jsonl")
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["missing"], 1)
+        self.assertEqual(row["attempts"], 1)
+
     def test_malformed_result_subtype_retains_the_charge(self):
         code, report, _, _ = self.run_fake([final("", subtype=[], cost=.05, error=True)], "detection", "--limit", "1")
         self.assertEqual(code, 0)
