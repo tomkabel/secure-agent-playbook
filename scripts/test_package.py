@@ -262,6 +262,19 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/data/asvs/README.md", self.read_zip("skills/demo.zip"))
 
+    def test_thematic_break_does_not_set_list_indentation_for_fences(self):
+        self.write(PLAY, "# Procedure\n\n- - -\n\n  ```text\n"
+                   " [example](not-shipped.md)\n  ```\n\n[Guide](../references/guide.md)\n")
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
+    def test_backticks_in_raw_html_do_not_hide_a_following_markdown_reference(self):
+        self.write(PLAY, "# Procedure\n\n<pre>\nliteral `\n</pre>\n\n"
+                   "**../data/asvs/V1.1.md** and a literal `\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/data/asvs/V1.1.md", self.read_zip("skills/demo.zip"))
+
     def test_outdented_quote_ends_a_fenced_example_in_a_list(self):
         self.write(PLAY, "# Procedure\n\n- Example\n  > ```text\n  > Example contents\n> [Guide](../references/guide.md)\n")
         self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")

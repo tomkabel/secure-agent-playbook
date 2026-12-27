@@ -24,6 +24,7 @@ QUOTE_START = re.compile(r"^[ \t]{0,3}>[ \t]?(?:[ \t]{0,3}>[ \t]?)*")
 FENCE = re.compile(r"^\s*(`{3,}(?!`)|~{3,}(?!~))(.*)$")
 SPAN = re.compile(r"(?<![\\`])(?:\\\\)*(?:\\`)?(`+)(?!`)((?:[^\n]|\n(?![ \t]*\n))+?)(?<!`)\1(?!`)")
 EXTERNAL_URL = re.compile(r"<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]+>|\b(?:https?|ftp)://[^<>\s`|)]+", re.I)
+HTML_RAW = re.compile(r"^[ \t]{0,3}<(pre|script|style|textarea)(?=[ \t>]|$)", re.I)
 HTML_INLINE = r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>"""
 BRACKETS = re.compile(HTML_INLINE + r"|\\[^\n]|[\[\]]|\n[ \t]*\n")
 LINE_SPAN = re.compile(r"(`+)(.+?)\1")
@@ -53,6 +54,7 @@ def lines_outside_fences(text):
     """Yield (line number, line, inside a fence)."""
     fence, fence_depth, outer_indent, inner_indent = None, 0, 0, 0
     list_indents = {}
+    raw_end, raw_depth = None, 0
     for number, line in enumerate(text.split("\n"), 1):
         quote = QUOTE_START.match(line)
         depth = quote[0].count(">") if quote else 0
@@ -68,10 +70,20 @@ def lines_outside_fences(text):
             if quote and column < list_indents.get(0, 0):
                 list_indents.pop(0, None)
             item = PLAIN_LIST_ITEM.match(content)
-            if item:
+            if item and not BLOCK_LINE.match(content.lstrip()):
                 list_indents[depth] = len(item[0].expandtabs(4))
             elif content.strip() and content_column < list_indents.get(depth, 0):
                 list_indents.pop(depth)
+        if raw_end and depth < raw_depth:
+            raw_end = None
+        raw_start = HTML_RAW.match(content) if not fence and not raw_end else None
+        if raw_start:
+            raw_end, raw_depth = re.compile(r"</" + raw_start[1] + r"\s*>", re.I), depth
+        if raw_end:
+            yield number, line, True
+            if raw_end.search(content):
+                raw_end = None
+            continue
         # A quote marker consumes one optional whitespace character. Four
         # remaining leading columns indicate indented code inside the quote.
         indent = len(content) - len(content.lstrip(" \t"))
@@ -200,9 +212,11 @@ def find_refs(text, *, doc=None, plugin=None):
     for span in spans:
         code = "".join(raw[span.start(2) : span.end(2)])
         standalone = STANDALONE_RELATIVE_PATH.fullmatch(code)
-        matches = ((standalone.start(1), standalone[1].split(".md#", 1)[0] + ".md"
-                    if ".md#" in standalone[1] else standalone[1]),) if standalone else (
-            (match.start(), match[0]) for match in SPAN_PATH.finditer(code))
+        if standalone:
+            path = re.sub(r"(?<=\.md)#.*$", "", standalone[1])
+            matches = ((standalone.start(1), path),)
+        else:
+            matches = ((match.start(), match[0]) for match in SPAN_PATH.finditer(code))
         for column, target in matches:
             position = span.start(2) + column
             index = bisect_right(offsets, position) - 1
