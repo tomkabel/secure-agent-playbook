@@ -11,6 +11,7 @@ A skill zip holds SKILL.md, the skill's own files, every play, reference file
 and template reachable from them, and the data sets they cite, at the same
 paths relative to the plugin. Links are rewritten to match.
 """
+import base64
 import json
 import posixpath
 import re
@@ -403,7 +404,7 @@ def inline_path_comment(content, paths):
     records = [(ref.line, ref.start, ref.target, ref.source_target, relative) for ref, relative in paths]
     payload = [sha256(content).hexdigest(), records]
     encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    comment = INLINE_COMMENT + zlib.compress(encoded)
+    comment = INLINE_COMMENT + base64.b64encode(zlib.compress(encoded))
     if len(comment) > 65535:
         raise PackagingError("too many rebased inline paths for a ZIP member comment")
     return comment
@@ -426,7 +427,8 @@ def read_inline_paths(name, content, comment):
     paths = []
     try:
         decoder = zlib.decompressobj()
-        encoded = decoder.decompress(comment[len(INLINE_COMMENT):], 32 * len(content) + 1024)
+        compressed = base64.b64decode(comment[len(INLINE_COMMENT):], validate=True)
+        encoded = decoder.decompress(compressed, 32 * len(content) + 1024)
         if not decoder.eof or decoder.unused_data:
             raise ValueError
         fingerprint, records = json.loads(encoded)

@@ -1095,6 +1095,16 @@ class PackageTest(unittest.TestCase):
         self.assertIn("demo/references/badge.png", self.read_zip("skills/demo.zip"))
         self.assertFalse(package.refs.has_anchor('![See <span id="notes">Notes</span>](badge.png)', "notes"))
 
+    def test_reference_image_description_does_not_create_an_anchor(self):
+        alternative = '<span id="notes">Notes</span>'
+        for image, label in ((f"![{alternative}][diagram]", "diagram"),
+                             (f"![{alternative}][]", alternative),
+                             (f"![{alternative}]", alternative)):
+            with self.subTest(image=image):
+                content = f"{image}\n\n[{label}]: badge.png\n"
+                self.assertFalse(package.refs.has_anchor(content, "notes"))
+        self.assertTrue(package.refs.has_anchor(f"![{alternative}][undefined]\n", "notes"))
+
     def test_inline_html_id_in_wrapped_code_is_not_an_anchor(self):
         self.write(PLAY, "# Procedure\n\n[Guide](../references/guide.md#sample)\n")
         self.write(f"{PLUGIN}/references/guide.md", 'Example `\n<span id="sample">text</span>\n`.\n')
@@ -1249,6 +1259,17 @@ class PackageTest(unittest.TestCase):
             errors = load_zip.skill_errors(modified, "demo")
             self.assertEqual(len(errors), 1)
             self.assertIn("missing or inconsistent inline path index", errors[0])
+
+    def test_archive_comments_are_utf8_for_a_non_ascii_member_name(self):
+        item = f"{PLUGIN}/skills/demo/Café.md"
+        self.write(item, "`${CLAUDE_PLUGIN_ROOT}/plays/demo.md#procedure`\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        archive_path = self.root / "dist/skills/demo.zip"
+        with zipfile.ZipFile(archive_path) as archive:
+            info = archive.getinfo("demo/Café.md")
+            self.assertTrue(info.flag_bits & 0x800)
+            self.assertTrue(info.comment.decode("utf-8").startswith("sap-inline-paths-v1"))
+        self.assertEqual(load_zip.skill_errors(archive_path, "demo"), [])
 
     def test_archive_metadata_handles_many_inline_path_occurrences(self):
         self.write(SKILL, "`${CLAUDE_PLUGIN_ROOT}/plays/demo.md#procedure`\n" * 1500)

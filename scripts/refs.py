@@ -61,7 +61,7 @@ ATTRIBUTE_ENTITY = re.compile(r"&(#(?:[xX][0-9a-fA-F]+|[0-9]+);?|[A-Za-z][A-Za-z
 HTML_ATTR = re.compile(r"""\s+([^\s="'<>/`]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+)))?""")
 REFERENCE_TITLE = r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\))"""
 LINK_DEFINITION = re.compile(
-    r"""^[ \t]{0,3}\[(?!\^)(?:\\.|[^\[\]\\])+\]:[ \t]*(?:<[^<>]*>|\S+)"""
+    r"""^[ \t]{0,3}\[(?!\^)(?P<label>(?:\\.|[^\[\]\\])+)\]:[ \t]*(?:<[^<>]*>|\S+)"""
     rf"(?:[ \t]+(?P<title>{REFERENCE_TITLE}))?[ \t]*$"
 )
 REFERENCE_TITLE_LINE = re.compile(rf"[ \t]*{REFERENCE_TITLE}[ \t]*$")
@@ -724,6 +724,43 @@ def image_link(text, label_start):
     return (len(prefix) - len(prefix.rstrip("\\"))) % 2 == 0
 
 
+REFERENCE_USE = re.compile(r"\[((?:\\.|[^\[\]\\])*)\]")
+
+
+def reference_image_labels(source, original, blocks, lines, definitions):
+    labels = set()
+
+    def normalized(label):
+        return " ".join(label.casefold().split())
+
+    for number in definitions:
+        _, line, _ = lines[number - 1]
+        match = LINK_DEFINITION.fullmatch(QUOTE_START.sub("", line))
+        if match:
+            labels.add(normalized(match["label"]))
+    if not labels:
+        return []
+    images = []
+    for start, end in blocks:
+        brackets = []
+        for token in BRACKETS.finditer(source, start, end):
+            if token[0] == "[":
+                brackets.append(token.start())
+            elif token[0] == "]" and brackets:
+                opening = brackets.pop()
+                if not image_link(original, opening) or LINK_DESTINATION.match(source, token.start(), end):
+                    continue
+                suffix = REFERENCE_USE.match(source, token.end(), end)
+                label = original[suffix.start(1):suffix.end(1)] if suffix and suffix[1] else ""
+                if not label:
+                    label = original[opening + 1:token.start()]
+                if normalized(label) in labels:
+                    images.append((opening, suffix.end() if suffix else token.end()))
+            elif token[0].startswith("\n"):
+                brackets.clear()
+    return images
+
+
 def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_metadata=False):
     text = text.replace("\r\n", "\n")
     contexts, prefixes = {}, {}
@@ -736,7 +773,8 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
     source = "".join(masked)
 
     links, labels = {}, []
-    image_labels, ignored_html = [], []
+    image_labels = reference_image_labels(source, text, blocks, lines, definitions)
+    ignored_html = []
     destinations = (link for start, end in blocks for link in markdown_links(source, start, end))
     for label_start, match in destinations:
         target = match[1].rstrip(".:")
@@ -748,14 +786,15 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
             labels.append((label_start, match.start(), target, display))
         if image_link(text, label_start):
             image_labels.append((label_start, match.start()))
-            for tag in HTML_TOKEN.finditer(source, label_start, match.start()):
-                ignored_html.append(tag.span())
-                blank_range(raw, *tag.span())
-                blank_range(masked, *tag.span())
         # Keep independent paths in the label and mask the destination.
         blank_range(raw, match.start(), match.end())
         blank_range(masked, match.start(), match.end())
 
+    for start, end in image_labels:
+        for tag in HTML_TOKEN.finditer(source, start, end):
+            ignored_html.append(tag.span())
+            blank_range(raw, *tag.span())
+            blank_range(masked, *tag.span())
     html_source = list(masked)
     for start, end in image_labels:
         blank_range(html_source, start, end)
@@ -1245,8 +1284,10 @@ def decode_metadata(value):
     return decoded, positions
 
 
-def mask_link_markup(source, blocks, destinations=None):
+def mask_link_markup(source, blocks, destinations=None, *, image_labels=()):
     masked = list(source)
+    for start, end in image_labels:
+        blank_range(masked, start, end)
     for start, end in blocks:
         for label_start, match in markdown_links(source, start, end):
             if destinations is not None:
@@ -1263,7 +1304,8 @@ def anchors(text, headings=None):
     lines = mask_html_examples(text, lines)
     _, blocks, source, table_lines, definitions = inline_regions(lines, len(text), contexts)
     source = "".join(mask_spans(source, inline_spans(source, blocks)))
-    masked = mask_link_markup(source, blocks)
+    images = reference_image_labels(source, text, blocks, lines, definitions)
+    masked = mask_link_markup(source, blocks, image_labels=images)
     seen, used = {}, set()
     result = scan_html(lines, "".join(masked), definitions, container_prefixes=prefixes).ids
     paragraph = []
