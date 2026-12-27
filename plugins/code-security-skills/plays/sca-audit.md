@@ -110,7 +110,7 @@ Compare the inventory with **every input file**, including referenced requiremen
 
 Use `https://registry.npmjs.org/` by default. For a private registry, obtain explicit approval for its exact HTTPS base URL and record it in `private_registry_approved`. Obtain separate approval to send confidential dependency names and versions to the selected registry, including runtime details in the user-agent header and the full dependency tree and additional metadata if the installed client can use Quick Audit. Apply both gates before starting npm.
 
-Run under an operator-controlled network policy that allows outbound registry traffic only to the approved HTTPS origin (scheme, host and port). If the approved private registry has a base path, the policy must also limit requests to that path and its descendants. Verify the policy covers npm and any subprocesses, proxies and every redirect hop. If the policy is missing or unverified, list npm audit under **Not Checked**. A registry flag sets the initial destination. The network policy enforces the boundary.
+Run under an operator-controlled network policy that allows outbound registry traffic only to the approved HTTPS origin (scheme, host and port). If the approved private registry has a base path, the policy must also limit requests to that path and its descendants. Verify the policy covers npm and any subprocesses, proxies and every redirect hop. If the policy is missing or unverified, list npm audit under **Not Checked**. A registry flag sets the initial destination. The network policy enforces the boundary. The recipe uses direct or transparently proxied connectivity. If the registry requires an explicit forward proxy in npm configuration or the environment, record this recipe as **Not Checked**.
 
 Use Bash for the setup and the npm audit block below. Leave the OSV report in `osv_report`. Create a separate private destination for npm with `out=$(mktemp)`. Set `project` to the absolute directory containing the inputs to audit. For confidential inputs, first copy the manifest and build’s effective lockfile together into a fresh owner-only directory outside the live checkout. Reconcile and approve the copies as a pair. Point `project` at that stable private snapshot and keep it unchanged through the audit. Set `npm_bin` to an absolute path in a trusted npm installation (including its built-in npmrc), and `trusted` and `confidential` to the verified `true` or `false` values. Set `npm_node_dir` to the absolute trusted directory containing the matching `node` executable if it is outside `/usr/bin`. The recipe puts that directory first on its clean PATH. If a shrinkwrap exists, confirm which lockfile the build consumes and set `npm_lockfile` to that filename, even when only the shrinkwrap is present. If the build consumes neither file, record npm audit under Not Checked. npm 11 and earlier give shrinkwrap precedence. npm 12 uses package-lock.json. The recipe copies a selected shrinkwrap to the equivalent package-lock.json format in staging. Check the trusted npm client’s version before enabling network access. The staging recipe requires Node.js 8 or newer. Use npm 7 or newer with a version 2 or 3 lockfile, and require a client that supports the selected lockfile format. npm 6 is supported only for version 1. Record incompatible combinations under **Not Checked**. Treat `confidential` as true if any data the selected npm client may transmit is confidential, including data sent only on fallback. If confidentiality is unknown, leave it unset and skip npm. After staging and reconciling the private snapshot, obtain approval for those exact copies, the selected client’s disclosure and the registry before setting `metadata_approved=true`. Run the block in that same shell. It consumes the approval setting even when the audit is skipped or fails. Set `registry` and `private_registry_approved` for the approved private registry. Set `egress_origin` to the normalized authorized origin (lowercase hostname and no default port or trailing slash) only after verifying the network policy above, including any approved base-path restriction. The script checks the recorded origin. The operator-controlled policy enforces both origin and path on actual requests.
 
@@ -182,10 +182,8 @@ if (
     incomplete 'invalid manifest or workspace declarations'
   workspace_paths=$(jq -rs --argjson count "$workspace_count" '
     def installed: test("(^|/)node_modules/");
-    def workspace: test("^[A-Za-z0-9_@-][A-Za-z0-9_.@-]*(/[A-Za-z0-9_@-][A-Za-z0-9_.@-]*)*$")
-      and (split("/") | all(.[]; . != "node_modules"))
-      and (split("/")[0] as $top | ["package.json","package-lock.json","audit.json","audit.stderr",
-        "user.npmrc","global.npmrc","registry-ca.pem","cache"] | index($top) == null);
+    def workspace: (test("[\u0000-\u001f\u007f]") | not)
+      and (split("/") | all(.[]; . != "" and . != "." and . != ".." and . != "node_modules"));
     if length != 1 then error("invalid lockfile") else .[0] |
       if .lockfileVersion == 1 and $count == 0 then
         if all(recurse(.dependencies[]?); all(.version?, .resolved?; strings | startswith("file:") | not))
@@ -204,26 +202,30 @@ if (
         then $paths[] else error("unsupported workspace or local dependency") end
       else error("unsupported lockfile") end end
     ' package-lock.json) || incomplete 'invalid input or unsupported workspace, local dependency or lockfile layout'
+  audit_root=$stage
   workspace_args=(--workspaces=false)
   if (( workspace_count )); then
     [ "${workspace_snapshot_verified:-}" = true ] || incomplete 'workspace snapshot unverified'
     workspace_args=(--workspaces=true --include-workspace-root=true)
+    audit_root=$stage/project
+    mkdir -- "$audit_root" && mv -- package.json package-lock.json "$audit_root/" ||
+      incomplete 'cannot stage workspace root'
     while IFS= read -r workspace; do
       directory=$(cd -P -- "$project/$workspace" && pwd -P) || incomplete 'workspace path inaccessible'
       file=$directory/package.json
       [[ $directory = "$project/$workspace" && -f $file && ! -L $file ]] ||
         incomplete 'workspace manifest must be regular and within the snapshot'
-      mkdir -p -- "$workspace" &&
-        cp -- "$file" "$workspace/package.json" &&
-        cmp -s -- "$file" "$workspace/package.json" || incomplete 'cannot stage workspace manifest'
+      mkdir -p -- "$audit_root/$workspace" &&
+        cp -- "$file" "$audit_root/$workspace/package.json" &&
+        cmp -s -- "$file" "$audit_root/$workspace/package.json" || incomplete 'cannot stage workspace manifest'
     done <<< "$workspace_paths"
   fi
   registry_base="$registry_origin${registry_path%/}/"
-  env -i "$node_dir/node" - "$registry_base" <<'NODE' || incomplete 'cannot reconcile dependency versions and origins'
+  env -i "$node_dir/node" - "$registry_base" "$audit_root" <<'NODE' || incomplete 'cannot reconcile dependency versions and origins'
 const fs = require('fs')
 const URL = require('url').URL
 const path = require('path').posix
-const readJSON = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
+const readJSON = file => JSON.parse(fs.readFileSync(path.join(process.argv[3], file), 'utf8').replace(/^\uFEFF/, ''))
 const lock = readJSON('package-lock.json')
 const registry = new URL(process.argv[2])
 const root = readJSON('package.json')
@@ -297,7 +299,7 @@ for (const [install, entry] of packages) {
   if (reason) console.log(JSON.stringify({not_checked: legacyPaths.get(install) || install, reason}))
 }
 NODE
-  lock_version=$(jq -er '.lockfileVersion' package-lock.json) || incomplete 'cannot read lockfile version'
+  lock_version=$(jq -er '.lockfileVersion' "$audit_root/package-lock.json") || incomplete 'cannot read lockfile version'
   touch user.npmrc global.npmrc || incomplete 'cannot create clean config files'
   if [ -n "${npm_token_file:-}" ]; then
     set +x
@@ -325,10 +327,10 @@ NODE
     ca_args=(--cafile="$stage/registry-ca.pem")
   fi
   status=0
-  env -i PATH="$node_dir:/usr/bin:/bin" HOME="$stage" TMPDIR="$stage" \
-    "$npm_bin" audit --prefix="$stage" "${workspace_args[@]}" --package-lock-only --ignore-scripts --json --audit-level=info \
+  (cd -- "$audit_root" && env -i PATH="$node_dir:/usr/bin:/bin" HOME="$stage" TMPDIR="$stage" \
+    "$npm_bin" audit --prefix="$audit_root" "${workspace_args[@]}" --package-lock-only --ignore-scripts --json --audit-level=info \
     --registry="$registry" --strict-ssl=true "${ca_args[@]}" --userconfig="$stage/user.npmrc" --globalconfig="$stage/global.npmrc" \
-    --cache="$stage/cache" --no-update-notifier --fetch-retries=0 \
+    --cache="$stage/cache" --no-update-notifier --fetch-retries=0) \
     > audit.json 2> audit.stderr || status=$?
   if [ -s audit.stderr ]; then
     diagnostics=$(mktemp "${out}.stderr.XXXXXXXX") || incomplete 'cannot create private diagnostics'
