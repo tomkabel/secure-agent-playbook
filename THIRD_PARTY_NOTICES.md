@@ -39,7 +39,7 @@ The following OWASP standards are referenced throughout this project:
 | [OWASP WSTG](https://owasp.org/www-project-web-security-testing-guide/) | CC BY-SA 4.0 | Testing methodology references |
 | [OWASP MASVS v2.1.0](https://github.com/OWASP/masvs) | CC BY-SA 4.0 | Mobile control files in `plugins/code-security-skills/data/masvs/` (mobile code review) |
 | [OWASP MASTG](https://github.com/OWASP/mastg) | CC BY-SA 4.0 | Per-test recipes in `plugins/code-security-skills/data/mastg/` (mobile code review) |
-| [OWASP AISVS](https://github.com/OWASP/AISVS) | CC BY-SA 4.0 | Version 1.01, commit `3ae3af45c363467b8ad823ef79219236e67ca22f`, split into section files with added frontmatter: `data/aisvs/` and `plugins/ai-security-skills/data/aisvs/`; the adapted `plugins/ai-security-skills/plays/ai-security-verification.md` is licensed as a whole under CC BY-SA 4.0 |
+| [OWASP AISVS](https://github.com/OWASP/AISVS) | CC BY-SA 4.0 | Version 1.01, commit `3ae3af45c363467b8ad823ef79219236e67ca22f`, split into section files with added frontmatter: `data/aisvs/` and `plugins/ai-security-skills/data/aisvs/`; the adapted AI Security Verification play is licensed as a whole under CC BY-SA 4.0. The play is under `plugins/ai-security-skills/plays/` in the repository and under `plays/` from the plugin or standalone skill root |
 | [OWASP FIASSE v1.0.4](https://github.com/OWASP/FIASSE/blob/v1.0.4/docs/securable_framework.md) | CC BY-SA 4.0 | Code attribute and securable principle references (see also `plugins/code-security-skills/data/fiasse/`) |
 
 ## SecCodePrompts
