@@ -377,6 +377,8 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                                     and cfg["kind"] == "trigger" and time.monotonic() < timeout_at):
                                 want_stop = stream.should_stop(cfg["follow"], plugins)
                         pending = bytearray(lines[-1])
+                        # A CLI result already in hand ends scoring. Allow the foreground
+                        # launcher its normal cleanup time, bounded by the trial timeout.
                         if want_stop and stream.result is None:
                             stopped = True
                             kill()
@@ -784,12 +786,14 @@ def build_report(out):
             section = grade_detection(rows, cases, keys, config["k"])
             planned = len(cases) * config["k"]
         spend = sum(r["cost"] for r in every)
+        scored_spend = spend if config.get("accounting_version") == ACCOUNTING_VERSION else sum(
+            r["cost"] for r in rows)
         section.update(planned=planned, missing=len(latest) - len(rows),
                        cost_usd=round(spend, 4),
                        cost_estimated_trials=len({r["key"] for r in every if r["estimated"]}),
                        cost_unknown_attempts=(sum(r["cost_unknown_attempts"] for r in every)
                                               if all("cost_unknown_attempts" in r for r in every) else None),
-                       mean_cost_usd=round(spend / len(rows), 4) if rows else None,
+                       mean_cost_usd=round(scored_spend / len(rows), 4) if rows else None,
                        mean_seconds=round(sum(r["seconds"] for r in rows) / len(rows), 1) if rows else None)
         report[kind] = section
     return report
