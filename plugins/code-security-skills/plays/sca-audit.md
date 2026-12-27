@@ -309,13 +309,17 @@ For npm 6 reports, read each advisory’s URL and affected and patched versions 
   if ! jq -es --argjson status "$pip_status" '
       length == 1 and (.[0] | (has("error") | not) and
       (.dependencies | type == "array" and all(.[]; (.name | type == "string") and
-        ((.vulns | type == "array") or (.skip_reason | type == "string")))) and
+        ((.vulns | type == "array" and all(.[];
+          (.id | type == "string" and length > 0) and
+          (.aliases | type == "array" and all(.[]; type == "string")) and
+          (.fix_versions | type == "array" and all(.[]; type == "string"))))
+          or (.skip_reason | type == "string")))) and
       $status == (if any(.dependencies[]; (.vulns // [] | length > 0)) then 1 else 0 end))
     ' "$pip_report" >/dev/null; then
     printf 'pip-audit incomplete (exit %s). Record this scope under Not Checked.\n' "$pip_status" >&2
     exit 1
   fi
-  jq -r '.dependencies[] | .name as $n | .version as $v | .vulns[]? | [$n, $v, .id, (.aliases|join(",")), (.fix_versions|join(","))] | @tsv' "$pip_report"
+  jq -r '.dependencies[] | .name as $n | .version as $v | .vulns[]? | [$n, $v, .id, (.aliases|join(",")), (.fix_versions|join(","))] | @tsv' "$pip_report" || { printf 'Cannot render pip-audit findings.\n' >&2; exit 1; }
   jq -r '.dependencies[] | select(.skip_reason) | [.name, .skip_reason] | @tsv' "$pip_report"    # not audited
 )
 ```
