@@ -79,7 +79,8 @@ def data_path_is_implicit(ref):
 
 def collect(plugin, skill):
     """Return {path in zip: source file} for everything the skill reaches."""
-    staged, datasets, expanded, direct = {}, set(), set(), set()
+    staged, datasets, expanded = {}, {}, {}
+    direct = set()
     queue, enqueued = [], set()
 
     def stage(source, *, discover=True):
@@ -119,8 +120,8 @@ def collect(plugin, skill):
                     raise PackagingError(f"{where} is not in {plugin}")
                 parts = target.relative_to(plugin).parts
                 if parts[:1] == ("data",):
-                    if len(parts) > 1 and (target.is_dir() or target.suffix == ".md"):
-                        datasets.add(parts[1])
+                    if len(parts) > 1:
+                        datasets[parts[1]] = target.is_dir() or datasets.get(parts[1], False)
                     if target.is_file():
                         direct.add(target)
                         stage(target, discover=False)
@@ -129,17 +130,19 @@ def collect(plugin, skill):
                 elif parts and parts[0] in ("plays", "templates", "references"):
                     for path in shipped_files(target):
                         stage(path)
-        for name in sorted(datasets - expanded):
+        for name in sorted(datasets.keys() - expanded.keys()):
             folder = plugin / "data" / name
             if folder.is_file():
                 stage(folder, discover=False)
+                expanded[name] = True
                 continue
             found = [p for p in shipped_files(folder) if p.suffix == ".md" and p.name != "README.md"]
-            if not found:
-                raise PackagingError(f"{skill.name}: data/{name} holds no files")
+            expanded[name] = bool(found)
             for path in found:
                 stage(path, discover=False)
-        expanded.update(datasets)
+        for name, required in datasets.items():
+            if required and not expanded[name]:
+                raise PackagingError(f"{skill.name}: data/{name} holds no files")
         selected = prune_mastg(staged, direct)
         for path in selected.values():
             enqueue(path)

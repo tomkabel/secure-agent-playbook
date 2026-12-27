@@ -189,10 +189,9 @@ class HTMLLinks(HTMLParser):
             return " " * len(match[0])
 
         for span in SPAN.finditer(data):
-            if "\n" in span[0]:
-                continue
             code = EXTERNAL_URL.sub(lambda match: " " * len(match[0]), span[2])
-            for match in SPAN_PATH.finditer(code):
+            pattern = PROSE_PATH if "\n" in span[0] else SPAN_PATH
+            for match in pattern.finditer(code):
                 add_path(span.start(2) + match.start(), match[0])
         prose = "".join(mask_spans(data, SPAN.finditer(data)))
         prose = EXTERNAL_URL.sub(mask_url, prose)
@@ -434,7 +433,9 @@ def lines_outside_fences(text, *, heading_context=None, container_prefixes=None,
             paragraph_open = bool(block_content.strip()) and (
                 relative_indent >= 4 or not BLOCK_LINE.match(block_content.lstrip()))
             if heading_context is not None:
-                heading_context[number] = (block_content, opener_depth, list_indent(opener_depth), relative_indent, bool(item))
+                heading_depth = previous_depth if lazy else opener_depth
+                heading_context[number] = (block_content, heading_depth, list_indent(heading_depth),
+                                           relative_indent, bool(item))
             yield number, line, None
         if not lazy or not paragraph_open:
             previous_depth = opener_depth

@@ -81,12 +81,28 @@ class PackageTest(unittest.TestCase):
                       files["demo/data/mastg/MASTG-TEST-0001.md"])
         self.assertEqual(files["demo/LICENSE.md"], "license\n\nnotices\n")
 
+    def test_data_manifest_reference_includes_the_dataset_chapters(self):
+        self.write(SKILL, "[Manifest](../../data/guide/index.json)\n")
+        self.write(f"{PLUGIN}/data/guide/index.json", '{"chapter": "chapter.md"}\n')
+        self.write(f"{PLUGIN}/data/guide/chapter.md", "# Chapter\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/data/guide/index.json", files)
+        self.assertIn("demo/data/guide/chapter.md", files)
+
     def test_bundled_data_html_link_stages_local_dependency(self):
         source = f"{PLUGIN}/data/asvs/V1.1.md"
         self.write(source, '<details>\n<a href="../../references/from-data.md">Guide</a>\n</details>\n')
         self.write(f"{PLUGIN}/references/from-data.md", "# Guide\n")
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/from-data.md", self.read_zip("skills/demo.zip"))
+
+    def test_wrapped_html_path_reference_is_staged_and_rebased(self):
+        self.write(SKILL, "<section>\n`\n../../data/asvs/V1.1.md\n`\n</section>\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/data/asvs/V1.1.md", files)
+        self.assertIn("\ndata/asvs/V1.1.md\n", files["demo/SKILL.md"])
 
     def test_visible_html_code_span_can_reference_a_data_directory(self):
         self.write(PLAY, "# Procedure\n\n<details>\nSee `../data/extra/`.\n</details>\n")
@@ -813,7 +829,7 @@ class PackageTest(unittest.TestCase):
                 self.assertFalse(package.refs.has_anchor(text, "notes"))
 
     def test_setext_heading_keeps_text_within_list_and_quote_containers(self):
-        for text in ("- Release\n  notes\n  ---\n", "> Release\n> notes\n> ---\n"):
+        for text in ("- Release\n  notes\n  ---\n", "> Release\n> notes\n> ---\n", "> Release\nnotes\n> ---\n"):
             with self.subTest(text=text):
                 self.assertEqual(package.refs.anchors(text), {"release-notes"})
 
