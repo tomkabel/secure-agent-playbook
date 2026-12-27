@@ -111,7 +111,7 @@ def collect(plugin, skill):
                     raise PackagingError(f"{where} is not in {plugin}")
                 parts = target.relative_to(plugin).parts
                 if parts[:1] == ("data",):
-                    if len(parts) > 1:
+                    if len(parts) > 1 and (target.is_dir() or target.suffix == ".md"):
                         datasets.add(parts[1])
                     if target.is_file():
                         direct.add(target)

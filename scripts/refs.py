@@ -11,6 +11,7 @@ import os
 import re
 from bisect import bisect_right
 from html import unescape
+from html.entities import html5
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import NamedTuple, Optional
@@ -43,8 +44,10 @@ HTML_BLOCK = re.compile(
     r"title|tr|track|ul)(?=[\s>]|/>|$)", re.I,
 )
 HTML_INLINE = r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>"""
-HTML_DESTINATIONS = {"a": ("href",), "audio": ("src",), "iframe": ("src",), "img": ("src",),
+HTML_DESTINATIONS = {"a": ("href",), "audio": ("src",), "blockquote": ("cite",), "del": ("cite",),
+                     "iframe": ("src",), "img": ("src",), "ins": ("cite",), "q": ("cite",),
                      "source": ("src",), "track": ("src",), "video": ("src", "poster")}
+ATTRIBUTE_ENTITY = re.compile(r"&(#(?:[xX][0-9a-fA-F]+|[0-9]+);?|[A-Za-z][A-Za-z0-9]*;?)")
 HTML_ATTR = re.compile(r"""\s+([^\s="'<>/`]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?""")
 REFERENCE_TITLE = r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\))"""
 LINK_DEFINITION = re.compile(
@@ -99,11 +102,23 @@ class Ref(NamedTuple):
 
 
 
+def decode_attribute(target):
+    def replace(match):
+        entity = match[1]
+        if entity.startswith("#"):
+            return unescape(match[0])
+        if not entity.endswith(";") and target[match.end():match.end() + 1] == "=":
+            return match[0]
+        return html5.get(entity, match[0])
+
+    return ATTRIBUTE_ENTITY.sub(replace, target)
+
+
 class HTMLLinks(HTMLParser):
     CDATA_CONTENT_ELEMENTS = HTMLParser.CDATA_CONTENT_ELEMENTS + ("iframe", "textarea", "title")
 
-    def __init__(self, block_lines):
-        super().__init__(convert_charrefs=False)
+    def __init__(self, block_lines, *, convert_charrefs=False):
+        super().__init__(convert_charrefs=convert_charrefs)
         self.block_lines = block_lines
         self.quote_prefixes = {}
         self.links = []
@@ -169,7 +184,7 @@ class HTMLLinks(HTMLParser):
                 pieces = raw.split("\n")
                 target = pieces[0] + "".join(
                     piece[self.quote_prefixes.get(line + offset, 0):] for offset, piece in enumerate(pieces[1:], 1))
-                target = unescape(target).replace("\r", "").replace("\n", "").replace("\t", "").strip()
+                target = decode_attribute(target).replace("\r", "").replace("\n", "").replace("\t", "").strip()
                 if not target or target.startswith("//"):
                     continue
                 if URI_SCHEME.match(target):
@@ -181,8 +196,9 @@ class HTMLLinks(HTMLParser):
                 break
 
 
-def scan_html(lines, inline_source=None, excluded=()):
-    html = HTMLLinks({number for number, _, block in lines if block == "html" and number not in excluded})
+def scan_html(lines, inline_source=None, excluded=(), *, convert_charrefs=False):
+    block_lines = {number for number, _, block in lines if block == "html" and number not in excluded}
+    html = HTMLLinks(block_lines, convert_charrefs=convert_charrefs)
     source = []
     inline_lines = inline_source.split("\n") if inline_source is not None else None
     for number, line, block in lines:
@@ -206,7 +222,25 @@ def leading_columns(text, prefix=""):
     return len((prefix + margin).expandtabs(4)) - len(prefix.expandtabs(4))
 
 
-def lines_outside_fences(text, *, heading_context=None):
+def consume_list_markers(content, prefix, stack, marker):
+    end = 0
+    prefix_width = len(prefix.expandtabs(4))
+    while marker:
+        gap_start = end + marker.start(2)
+        end += marker.end()
+        before_gap = len((prefix + content[:gap_start]).expandtabs(4)) - prefix_width
+        after_gap = len((prefix + content[:end]).expandtabs(4)) - prefix_width
+        if after_gap - before_gap > 4:
+            # Extra separator spaces belong to indented code in the item.
+            stack.append(before_gap + 1)
+            return gap_start + 1
+        stack.append(max(before_gap + 1, after_gap))
+        remainder = content[end:]
+        marker = None if BLOCK_LINE.fullmatch(remainder) else PLAIN_LIST_ITEM.match(remainder)
+    return end
+
+
+def lines_outside_fences(text, *, heading_context=None, recognize_html=True):
     """Yield (line number, line, block type), with None for ordinary Markdown."""
     fence, raw_end = None, None
     html_block = False
@@ -267,21 +301,7 @@ def lines_outside_fences(text, *, heading_context=None):
                     and (not content[item.end():].strip() or (item[1] is not None and int(item[1]) != 1))):
                 item = None
             if item:
-                nested = item
-                while nested:
-                    gap_start = marker_end + nested.start(2)
-                    marker_end += nested.end()
-                    prefix_width = len(quote_prefix.expandtabs(4))
-                    before_gap = len((quote_prefix + content[:gap_start]).expandtabs(4)) - prefix_width
-                    after_gap = len((quote_prefix + content[:marker_end]).expandtabs(4)) - prefix_width
-                    if after_gap - before_gap > 4:
-                        # Extra separator spaces belong to indented code in the item.
-                        marker_end = gap_start + 1
-                        stack.append(before_gap + 1)
-                        break
-                    stack.append(max(before_gap + 1, after_gap))
-                    remainder = content[marker_end:]
-                    nested = None if BLOCK_LINE.fullmatch(remainder) else PLAIN_LIST_ITEM.match(remainder)
+                marker_end = consume_list_markers(content, quote_prefix, stack, item)
             elif content_column - list_indent(depth) < 4 and FOOTNOTE_DEF.match(content):
                 stack.append(content_column + 4)
         block_content = content[marker_end:]
@@ -289,6 +309,12 @@ def lines_outside_fences(text, *, heading_context=None):
         if item and (inner_quote := QUOTE_START.match(block_content)):
             opener_depth += inner_quote[0].count(">")
             block_content = block_content[inner_quote.end():]
+            prefix = line[:len(line) - len(block_content)]
+            if leading_columns(block_content, prefix) < 4 and not BLOCK_LINE.fullmatch(block_content):
+                inner_item = PLAIN_LIST_ITEM.match(block_content)
+                if inner_item:
+                    inner_stack = list_indents.setdefault(opener_depth, [])
+                    block_content = block_content[consume_list_markers(block_content, prefix, inner_stack, inner_item):]
         if item:
             prefix = line[:len(line) - len(block_content)]
             relative_indent = leading_columns(block_content, prefix)
@@ -301,7 +327,7 @@ def lines_outside_fences(text, *, heading_context=None):
             yield number, line, "literal"
             continue
         indented_code = False
-        if not fence and not raw_end and relative_indent < 4:
+        if recognize_html and not fence and not raw_end and relative_indent < 4:
             html = block_content.lstrip(" \t")
             raw_start = HTML_RAW.match(html)
             if raw_start:
@@ -342,7 +368,7 @@ def lines_outside_fences(text, *, heading_context=None):
             paragraph_open = bool(block_content.strip()) and (
                 relative_indent >= 4 or not BLOCK_LINE.match(block_content.lstrip()))
             if heading_context is not None:
-                heading_context[number] = (block_content, opener_depth, list_indent(depth), relative_indent, bool(item))
+                heading_context[number] = (block_content, opener_depth, list_indent(opener_depth), relative_indent, bool(item))
             yield number, line, None
         if not lazy or not paragraph_open:
             previous_depth = opener_depth

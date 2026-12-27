@@ -509,6 +509,12 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
 
+    def test_list_opening_inside_a_quoted_list_item_keeps_its_indent(self):
+        self.write(PLAY, "# Procedure\n\n- > 10. Setup\n  >\n  >        [Guide](../references/guide.md)\n")
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
     def test_block_containers_keep_linked_files_visible(self):
         self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
         for setup in (
@@ -661,6 +667,20 @@ class PackageTest(unittest.TestCase):
         files = self.read_zip("skills/demo.zip")
         self.assertIn("demo/references/visible.md", files)
         self.assertIn("See references/visible.md for details.", files["demo/SKILL.md"])
+
+    def test_legacy_html_entity_prefix_in_attribute_is_kept_literal(self):
+        self.write(SKILL, FILES[SKILL] + '\n<a href="../../references/R&notebook.md">Guide</a>\n')
+        self.write(f"{PLUGIN}/references/R&notebook.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/references/R&notebook.md", files)
+        self.assertIn('href="references/R&amp;notebook.md"', files["demo/SKILL.md"])
+
+    def test_data_image_does_not_require_a_markdown_dataset(self):
+        self.write(PLAY, '# Procedure\n\n<img src="../data/diagrams/overview.png">\n')
+        self.write(f"{PLUGIN}/data/diagrams/overview.png", "image bytes")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/data/diagrams/overview.png", self.read_zip("skills/demo.zip"))
 
     def test_html_url_path_is_decoded_for_lookup_and_encoded_in_the_archive(self):
         self.write(SKILL, FILES[SKILL] + '\n<details>\n'

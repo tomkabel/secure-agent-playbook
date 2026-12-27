@@ -80,6 +80,15 @@ class RuleTest(unittest.TestCase):
         self.assertIn("https://owasp.org/poster.png", urls)
         self.assertNotIn("https://owasp.org/literal", urls)
 
+    def test_advisory_keeps_html_queries_and_citations_and_skips_nested_fences(self):
+        self.write(PLAY, '<details>\nhttps://owasp.org/guide?view=full&lang=en\n'
+                   '<blockquote cite="https://owasp.org/citation">Quote</blockquote>\n'
+                   '```text\nhttps://owasp.org/example-path\n\n```\n</details>\n')
+        urls, _, _ = links.cited(self.root)
+        self.assertIn("https://owasp.org/guide?view=full&lang=en", urls)
+        self.assertIn("https://owasp.org/citation", urls)
+        self.assertNotIn("https://owasp.org/example-path", urls)
+
     def test_advisory_urls_skip_preformatted_html_example_text(self):
         self.write(PLAY, '<details>\n<a href="https://owasp.org/guide">Guide</a>\n'
                    '<pre>```text\nhttps://owasp.org/literal\n```</pre>\n</details>\n')
