@@ -127,6 +127,16 @@ class PackageTest(unittest.TestCase):
         self.write(SKILL, "[Test](../../data/mastg/MASTG-TEST-0002.md)\n")
         self.assert_fails("invalid start byte")
 
+    def test_unreadable_masvs_selector_does_not_break_a_pruned_branch(self):
+        self.write(SKILL, "`${CLAUDE_PLUGIN_ROOT}/data/mastg/`\n")
+        self.write(f"{PLUGIN}/data/mastg/MASTG-TEST-0002.md", "[Control](../masvs/MASVS-A.md)\n")
+        invalid = self.root / PLUGIN / "data/masvs/unreadable.md"
+        invalid.write_bytes(b"\xff")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertNotIn("demo/data/masvs/unreadable.md", self.read_zip("skills/demo.zip"))
+        self.write(SKILL, "[Control](../../data/masvs/MASVS-A.md)\n")
+        self.assert_fails("invalid start byte")
+
     def test_provisional_mastg_test_cannot_block_build_through_another_skill(self):
         self.write(SKILL, "`${CLAUDE_PLUGIN_ROOT}/data/mastg/`\n")
         self.write(f"{PLUGIN}/data/mastg/MASTG-TEST-0001.md", "[Control](../masvs/MASVS-A.md)\n")
@@ -192,6 +202,15 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         with zipfile.ZipFile(self.root / "dist/skills/demo.zip") as archive:
             self.assertEqual(archive.read("demo/data/masvs/overview.png"), data)
+
+    def test_mastg_image_outside_the_screenshot_directory_uses_the_pinned_upstream_url(self):
+        asset = '<img src="../../assets/example.png" alt="Example">\n'
+        source = f"{PLUGIN}/data/mastg/MASTG-TEST-0001.md"
+        self.write(source, FILES[source] + "\n" + asset)
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn('src="https://github.com/OWASP/mastg/blob/v1/tests/assets/example.png"',
+                      files["demo/data/mastg/MASTG-TEST-0001.md"])
 
     def test_unbundled_mastg_screenshot_keeps_its_upstream_relative_spelling(self):
         source = f"{PLUGIN}/data/mastg/MASTG-TEST-0001.md"
@@ -1238,6 +1257,26 @@ class PackageTest(unittest.TestCase):
         with zipfile.ZipFile(archive_path) as archive:
             self.assertLess(len(archive.infolist()), package.LIMIT)
         self.assertEqual(load_zip.skill_errors(archive_path, "demo"), [])
+
+    def test_skill_owned_data_document_keeps_its_inline_anchor_validation(self):
+        self.write(f"{PLUGIN}/skills/demo/data/guide.md", "Open `references/manual.md#setup`.\n")
+        self.write(f"{PLUGIN}/references/manual.md", "# Overview\n")
+        self.assert_fails("references/manual.md#setup (no heading)")
+        self.write(f"{PLUGIN}/references/manual.md", "# Setup\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        archive_path = self.root / "dist/skills/demo.zip"
+        self.assertEqual(load_zip.skill_errors(archive_path, "demo"), [])
+        modified = self.root / "modified.zip"
+        with zipfile.ZipFile(archive_path) as original, zipfile.ZipFile(modified, "w") as archive:
+            archive.comment = original.comment
+            for item in original.infolist():
+                content = original.read(item)
+                if item.filename == "demo/references/manual.md":
+                    content = b"# Different heading\n"
+                archive.writestr(item, content)
+        errors = load_zip.skill_errors(modified, "demo")
+        self.assertEqual(len(errors), 1)
+        self.assertIn("references/manual.md#setup (no heading)", errors[0])
 
     def test_archive_metadata_matches_physical_crlf_yaml_continuations(self):
         self.write(f"{PLUGIN}/references/guide.md", "# Notes\n")

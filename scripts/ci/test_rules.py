@@ -211,6 +211,12 @@ class RuleTest(unittest.TestCase):
         for path in ("example", "inline-example", "inline-markdown"):
             self.assertNotIn(f"https://owasp.org/{path}", urls)
 
+    def test_advisory_excludes_code_inside_text_that_resembles_a_link_title(self):
+        self.write(PLAY, 'See ](notes.md "example `https://owasp.org/example`") and https://owasp.org/real.\n')
+        urls, _, _ = links.cited(self.root)
+        self.assertIn("https://owasp.org/real", urls)
+        self.assertNotIn("https://owasp.org/example", urls)
+
     def test_advisory_skips_multiline_code_spans_in_paragraphs(self):
         self.write(PLAY, "Example follows\n    ```\n"
                    "    https://owasp.org/literal-inline\n    ```\n\nhttps://owasp.org/visible\n")

@@ -76,7 +76,7 @@ LINK_DESTINATION = re.compile(
     r"""(?:"(?:\\.|[^"\\\n]|\n(?![ \t]*\n))*"|'(?:\\.|[^'\\\n]|\n(?![ \t]*\n))*'"""
     r"""|\((?:\\.|[^)\\\n]|\n(?![ \t]*\n))*\)))?[ \t]*\)"""
 )
-INLINE_TOKEN = re.compile(HEADING_INLINE.pattern + "|" + LINK_DESTINATION.pattern)
+INLINE_TOKEN = re.compile(HEADING_INLINE.pattern + "|" + LINK_DESTINATION.pattern + r"|\\[^\n]|[\[\]]|\n[ \t]*\n")
 URI_SCHEME = re.compile(r"[a-z][a-z0-9+.-]*:", re.I)
 FOLDERS = r"(?:plays|templates|data|references)"
 END = r"[^\s\"'`)\],;|]*"
@@ -341,10 +341,9 @@ def mask_html_code_examples(source, block_lines):
             if start is None:
                 start = position
         elif start is not None:
-            for token in INLINE_TOKEN.finditer(text, start, position):
-                if token[1] is not None:
-                    for tag in HTML_TOKEN.finditer(text, token.start(2), token.end(2)):
-                        blank_range(masked, *tag.span())
+            for token in inline_spans(text, [(start, position)]):
+                for tag in HTML_TOKEN.finditer(text, token.start(2), token.end(2)):
+                    blank_range(masked, *tag.span())
             start = None
         position += len(line) + 1
     return "".join(masked)
@@ -688,8 +687,23 @@ def inline_regions(lines, text_length, heading_context=None):
 
 
 def inline_spans(source, blocks):
-    return [token for start, end in blocks for token in INLINE_TOKEN.finditer(source, start, end)
-            if token[1] is not None]
+    spans = []
+    for start, end in blocks:
+        labels = 0
+        while token := INLINE_TOKEN.search(source, start, end):
+            start = token.end()
+            if token[1] is not None:
+                spans.append(token)
+            elif token[0] == "[":
+                labels += 1
+            elif token[0] == "]" or token[0].startswith("]("):
+                if labels:
+                    labels -= 1
+                elif token[0] != "]":
+                    start = token.start() + 1
+            elif token[0].startswith("\n"):
+                labels = 0
+    return spans
 
 
 def blank_range(characters, start, end):

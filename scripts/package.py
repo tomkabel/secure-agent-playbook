@@ -31,6 +31,7 @@ LICENSES = ("LICENSE.md", "THIRD_PARTY_NOTICES.md")
 SKIP_NAMES = {"CLAUDE.md", ".DS_Store"}
 INLINE_COMMENT = b"sap-inline-paths-v1\n"
 MASTG_SOURCE = re.compile(r"^upstream_path:\s*(\S+)", re.M)
+MASTG_UNBUNDLED_IMAGES = "Images/Chapters/"
 MASTG_URL = "https://github.com/OWASP/mastg/blob/{tag}/{path}"
 
 
@@ -206,7 +207,14 @@ def prune_mastg(staged, keep, selectors):
     masvs.update(p for n, p in staged.items() if n.startswith("data/masvs/") and p.suffix == ".md")
     if not masvs:
         return staged
-    listed = {i for p in masvs for i in re.findall(r"MASTG-TEST-\d+", p.read_text("utf-8"))}
+    listed = set()
+    for path in sorted(masvs):
+        try:
+            text = path.read_text("utf-8")
+        except (OSError, UnicodeError):
+            # Collection reports unreadable selectors only if the archive retains them.
+            continue
+        listed.update(re.findall(r"MASTG-TEST-\d+", text))
     return {
         name: path
         for name, path in staged.items()
@@ -278,7 +286,8 @@ def rewrite(name, source, plugin, skill, staged, redirects, rebased):
                     new = quote(new, safe="/&")
                 new += query
             new += mark + anchor
-        elif ref.html_tag != "img" and "data" in source.relative_to(plugin).parts[:1]:
+        elif source.is_relative_to(plugin / "data") and (
+                ref.html_tag != "img" or not ref.target.startswith(MASTG_UNBUNDLED_IMAGES)):
             new = upstream_url(source, text, ref.target)
         if new and new != ref.target:
             replacements.append((ref, new))
@@ -379,12 +388,15 @@ def archive_path(name, target, rooted):
     return "" if path == "." else path
 
 
-def archive_refs(name, text, paths, **kwargs):
+def archive_refs(text, paths, *, vendored, **kwargs):
     # Rebased inline paths can look exactly like paths in the user's checkout.
-    found = {(ref.line, ref.start): (ref, document_relative(ref)) for ref in refs.find_refs(text, **kwargs)}
+    found = {}
+    for ref in refs.find_refs(text, **kwargs):
+        relative = document_relative(ref)
+        if relative or ref.kind != "path" or not vendored:
+            found[ref.line, ref.start] = (ref, relative)
     found.update({(ref.line, ref.start): (ref, relative) for ref, relative in paths})
-    return [(ref, relative) for ref, relative in (found[key] for key in sorted(found))
-            if relative or ref.kind != "path" or not name.startswith("data/")]
+    return [found[key] for key in sorted(found)]
 
 
 def inline_path_comment(content, paths):
@@ -447,21 +459,22 @@ def archive_folders(entries):
     return folders
 
 
-def redirect_heading_links(entries, redirects, rebased=None):
+def redirect_heading_links(entries, redirects, rebased=None, *, vendored=None):
     rebased = {} if rebased is None else rebased
     if not redirects:
         return
     documents = {name: content.decode("utf-8") for name, content in entries.items() if name.endswith(".md")}
     members = entries.keys() | archive_folders(entries)
+    vendored = {name for name in entries if name.startswith("data/")} if vendored is None else vendored
     # Each pass consumes at least one fragment reference. Bound cyclic rewrites.
-    remaining = sum(len(archive_refs(name, text, ((ref, True) for ref in rebased.get(name, []))))
+    remaining = sum(len(archive_refs(text, ((ref, True) for ref in rebased.get(name, [])), vendored=name in vendored))
                     for name, text in documents.items())
     while redirects:
         pending = {}
         for name, text in documents.items():
             replacements = []
             paths = rebased.get(name, [])
-            for ref, relative in reversed(archive_refs(name, text, ((ref, True) for ref in paths))):
+            for ref, relative in reversed(archive_refs(text, ((ref, True) for ref in paths), vendored=name in vendored)):
                 rooted = ref.kind == "path" and not relative
                 path, separator, fragment = ref.partition_target(lambda literal: archive_path(name, literal, rooted) in members)
                 if not fragment:
@@ -505,21 +518,23 @@ def check_links(entries, *, staged=None, plugin=None, recorded=None):
         upstream_mastg = name.startswith("data/mastg/") and MASTG_SOURCE.search(text)
         paths = recorded.get(name, []) if recorded is not None else []
         retained = {ref for ref, _ in paths}
-        for ref, relative in archive_refs(name, text, paths, archive_has_path=archive_has_path):
-            if ref in retained or ref.repeated_label:
-                validated_paths.setdefault(name, []).append((ref, relative))
+        vendored = (staged[name].is_relative_to(plugin / "data") if staged and name in staged
+                    else name.startswith("data/"))
+        for ref, relative in archive_refs(text, paths, vendored=vendored, archive_has_path=archive_has_path):
             rooted = ref.kind == "path" and not relative
             target, _, fragment = ref.partition_target(lambda path: archive_path(name, path, rooted) in members)
             path = archive_path(name, ref.file_path(target), rooted)
             template = refs.placeholder_start(ref.path_component(target))
             if template is not None and path in members:
                 template = None
-            if ref.kind == "path" and not relative and template is None and not fragment:
+            if ref.kind == "path" and not relative and template is None and not fragment and ref not in retained:
                 continue
+            if ref in retained or ref.repeated_label or (rooted and not vendored and name.startswith("data/")):
+                validated_paths.setdefault(name, []).append((ref, relative))
             if template is not None:
                 path, fragment = archive_path(name, ref.file_path(target[:template] or "."), rooted), ""
             if path not in members:
-                if upstream_mastg and ref.html_tag == "img" and target.startswith("Images/Chapters/"):
+                if upstream_mastg and ref.html_tag == "img" and target.startswith(MASTG_UNBUNDLED_IMAGES):
                     # Vendored MASTG Markdown references screenshots outside the snapshot.
                     continue
                 broken.append(f"{name}:{ref.line}: {ref.target}")
@@ -541,7 +556,8 @@ def build_skill(root, plugin, skill, out):
     staged = collect(plugin, skill)
     redirects, rebased = {}, {}
     entries = {n: rewrite(n, p, plugin, skill, staged, redirects, rebased) for n, p in staged.items()}
-    redirect_heading_links(entries, redirects, rebased)
+    vendored = {name for name, source in staged.items() if source.is_relative_to(plugin / "data")}
+    redirect_heading_links(entries, redirects, rebased, vendored=vendored)
     if "LICENSE.md" in entries:
         raise PackagingError(f"{skill}: LICENSE.md is reserved for the repository license")
     entries["LICENSE.md"] = license_text(root)
