@@ -431,12 +431,14 @@ class CommandLineTest(unittest.TestCase):
         known = assistant("a", use("tool", "Skill", skill="code-security-skills:sca-audit"))
         fourth = json.dumps({"type": "stream_event", "event": {
             "type": "message_start", "message": {"id": "d", "usage": {}}}})
-        for first, expected in ((unknown, 1), (known, 0)):
-            with self.subTest(expected=expected):
+        for first, pending in ((unknown, 0), (known, 1)):
+            with self.subTest(pending=pending):
                 lines = [first, assistant("b"), assistant("c"), fourth, terminal]
                 code, report, _, _ = self.run_fake(lines, "trigger", "--follow", "--limit", "1")
                 self.assertEqual(code, 0)
-                self.assertEqual(report["trigger"]["trials"], expected)
+                self.assertEqual(report["trigger"]["trials"], 1)
+                self.assertEqual(report["trigger"]["follow_up_incomplete"], pending)
+                self.assertEqual(report["trigger"]["play_opened"], [0, pending])
                 self.assertEqual(report["trigger"]["cost_usd"], .01)
 
     def test_malformed_result_subtype_retains_the_charge(self):

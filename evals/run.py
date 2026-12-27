@@ -360,6 +360,7 @@ def run_trial(trial, cfg, args, plugins, auth, out):
             errors = [*errors, "invalid result subtype"]
         failed = bool(result.get("is_error") or errors or (stop or "").startswith("error_"))
         decided = stop in LIMIT_STOPS
+        follow_up_incomplete = False
         if decided and cfg["kind"] == "trigger":
             follow = cfg.get("follow", False)
             call = scored_trigger_skill(stream.skill_calls(), skill_names(plugins))
@@ -369,7 +370,7 @@ def run_trial(trial, cfg, args, plugins, auth, out):
             elif call is None:
                 decided = completed_turns >= TRIGGER_WINDOW
             else:
-                decided = not follow or bool(stream.opened(plugins))
+                follow_up_incomplete = follow and not stream.opened(plugins)
         missing = (not result and not stopped) or (failed and not decided)
         error = ""
         if missing or failed:
@@ -381,6 +382,7 @@ def run_trial(trial, cfg, args, plugins, auth, out):
     return {"key": trial["key"], "unit": trial["unit"], "k": trial["k"], "named": trial.get("named"),
             "stop": stop, "stopped": stopped, "text": result.get("result") or "",
             "skill_calls": stream.skill_calls(), "opened": stream.opened(plugins),
+            "follow_up_incomplete": follow_up_incomplete,
             "cost": round(spent, 6), "estimated": estimated, "cost_unknown_attempts": unknown,
             "usage": result.get("usage") or {},
             "seconds": round(time.time() - started, 1), "attempts": number, "transcripts": logs, "missing": missing,
@@ -550,6 +552,7 @@ def grade_trigger(rows, queries, skills, k, follow):
         near_miss_fp=count(of_kind("near_miss"), lambda t: t["call"] == t["q"]["target"]),
         empty_expected_fp=count(empty, lambda t: t["call"] is not None),
         play_opened=count(started, lambda t: t["opened"]) if follow else None,
+        follow_up_incomplete=sum(bool(row.get("follow_up_incomplete")) for row in rows) if follow else None,
         **passes(by_unit, k), per_skill=per,
         confusion=[[a, b, n] for (a, b), n in wrong.most_common(30)])
 
@@ -729,7 +732,7 @@ def table(head, rows):
 
 METRICS = {
     "trigger": ("trials", "success", "success_ci", "recall", "micro_precision", "macro_precision", "macro_recall",
-                "macro_f1", "near_miss_fp", "empty_expected_fp", "play_opened", "pass_at_1", "pass_at_k",
+                "macro_f1", "near_miss_fp", "empty_expected_fp", "play_opened", "follow_up_incomplete", "pass_at_1", "pass_at_k",
                 "pass_all_k", "majority", "missing", "cost_usd", "cost_unknown_attempts"),
     "detection": ("trials", "skill_loaded", "recall", "macro_recall", "macro_recall_ci", "strict_precision",
                   "control_false_alarms", "pass_at_1", "pass_at_k", "pass_all_k", "play_opened", "abstain",
