@@ -94,6 +94,11 @@ def tree_hash(*roots):
 
 # ---------------------------------------------------------------- transcript
 
+def scored_trigger_skill(calls, skills):
+    candidates = (call["skill"].split(":")[-1] for call in calls if call["turn"] <= TRIGGER_WINDOW)
+    return next((name for name in candidates if name in skills), None)
+
+
 def object_fields(value):
     return value if isinstance(value, dict) else {}
 
@@ -347,12 +352,17 @@ def run_trial(trial, cfg, args, plugins, auth, out):
         if malformed_stop:
             errors = [*errors, "invalid result subtype"]
         failed = bool(result.get("is_error") or errors or (stop or "").startswith("error_"))
-        follow = cfg.get("follow", False)
-        full_window = not stream.open and len(stream.usage) >= TRIGGER_WINDOW and (
-            not follow or not any(call["turn"] <= TRIGGER_WINDOW for call in stream.skill_calls()))
-        decided = stop in LIMIT_STOPS and (
-            cfg["kind"] != "trigger" or full_window or stream.should_stop(follow, plugins)
-            or (stop == "error_max_turns" and bool(stream.usage)))
+        decided = stop in LIMIT_STOPS
+        if decided and cfg["kind"] == "trigger":
+            follow = cfg.get("follow", False)
+            call = scored_trigger_skill(stream.skill_calls(), skill_names(plugins))
+            completed_turns = len(stream.usage) - int(stream.open is not None)
+            if stop == "error_max_turns":
+                decided = bool(completed_turns)
+            elif call is None:
+                decided = completed_turns >= TRIGGER_WINDOW
+            else:
+                decided = not follow or bool(stream.opened(plugins))
         missing = (not result and not stopped) or (failed and not decided)
         error = ""
         if missing or failed:
@@ -487,8 +497,7 @@ def passes(by_unit, k):
 def grade_trigger(rows, queries, skills, k, follow):
     trials_ = []
     for r in rows:
-        calls = [c["skill"].split(":")[-1] for c in r["skill_calls"] if c["turn"] <= TRIGGER_WINDOW]
-        call = next((c for c in calls if c in skills), None)
+        call = scored_trigger_skill(r["skill_calls"], skills)
         q = queries[r["unit"]]
         trials_.append({"q": q, "call": call, "opened": bool(r["opened"]),
                         "ok": call in q["expected"] if q["expected"] else call is None})

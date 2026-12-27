@@ -416,6 +416,20 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(report["trigger"]["missing"], 6)
 
+    def test_follow_budget_cutoff_scores_a_finished_window(self):
+        terminal = final("", subtype="error_max_budget_usd", cost=.01, error=True)
+        unknown = assistant("a", use("tool", "Skill", skill="unknown:extra"))
+        known = assistant("a", use("tool", "Skill", skill="code-security-skills:sca-audit"))
+        fourth = json.dumps({"type": "stream_event", "event": {
+            "type": "message_start", "message": {"id": "d", "usage": {}}}})
+        for first, expected in ((unknown, 1), (known, 0)):
+            with self.subTest(expected=expected):
+                lines = [first, assistant("b"), assistant("c"), fourth, terminal]
+                code, report, _, _ = self.run_fake(lines, "trigger", "--follow", "--limit", "1")
+                self.assertEqual(code, 0)
+                self.assertEqual(report["trigger"]["trials"], expected)
+                self.assertEqual(report["trigger"]["cost_usd"], .01)
+
     def test_malformed_result_subtype_retains_the_charge(self):
         code, report, _, _ = self.run_fake([final("", subtype=[], cost=.05, error=True)], "detection", "--limit", "1")
         self.assertEqual(code, 0)
