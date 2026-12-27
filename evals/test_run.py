@@ -629,6 +629,21 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(report["trigger"]["cost_estimated_trials"], 1)
         self.assertEqual(report["trigger"]["cost_unknown_attempts"], 1)
 
+    def test_partial_streams_preserve_usage_and_report_incomplete_cost(self):
+        terminal = json.dumps({"type": "result", "subtype": "error_during_execution", "is_error": True})
+        for ident in (None, "a"):
+            with self.subTest(ident=ident), tempfile.TemporaryDirectory() as folder:
+                out = Path(folder)
+                start = json.dumps({"type": "stream_event", "event": {
+                    "type": "message_start", "message": {"id": ident, "usage": {"input_tokens": 1000}}}})
+                delta = json.dumps({"type": "stream_event", "event": {"type": "message_delta"}})
+                code, report, _, _ = self.run_fake([start, delta, terminal], "detection", "--limit", "1", out=out)
+                [row] = run.read_jsonl(out / "detection.jsonl")
+                self.assertEqual(code, 0)
+                self.assertEqual(report["detection"]["cost_usd"], .002)
+                self.assertEqual(report["detection"]["cost_unknown_attempts"], 1)
+                self.assertEqual(row["attempts"], 1)
+
     def test_an_unidentified_assistant_record_preserves_usage_and_is_not_retried(self):
         terminal = json.dumps({"type": "result", "subtype": "error_during_execution", "is_error": True})
         with tempfile.TemporaryDirectory() as folder:

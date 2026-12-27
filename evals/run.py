@@ -139,6 +139,8 @@ class Transcript:
         self.malformed_turns = set()
         self.unknown_turn = None
         self.unidentified_usage = {}
+        self.unidentified_open = False
+        self.earlier_open_usage = False
         self.tools = []
         self.ok = set()
         self.result = None
@@ -157,13 +159,26 @@ class Transcript:
             if part.get("type") == "message_start":
                 start = object_fields(part.get("message"))
                 ident = start.get("id")
-                if not isinstance(ident, str) or not ident:
-                    return
-                self.open = ident
-                self.usage[self.open] = usage_counters(start.get("usage"))
-            elif part.get("type") == "message_delta" and self.open:
-                self.usage[self.open] = merge_usage(self.usage[self.open], usage_counters(part.get("usage")))
-                self.open = None
+                usage = usage_counters(start.get("usage"))
+                self.earlier_open_usage |= self.open is not None or self.unidentified_open
+                self.unidentified_open = not isinstance(ident, str) or not ident
+                if self.unidentified_open:
+                    if self.unknown_turn is None:
+                        self.unknown_turn = len(self.usage) + 1
+                    self.unidentified_usage = merge_usage(self.unidentified_usage, usage)
+                    self.open = None
+                else:
+                    self.open = ident
+                    self.usage[ident] = merge_usage(self.usage.get(ident, {}), usage)
+            elif part.get("type") == "message_delta":
+                usage = usage_counters(part.get("usage"))
+                if self.open:
+                    self.usage[self.open] = merge_usage(self.usage[self.open], usage)
+                elif self.unidentified_open:
+                    self.unidentified_usage = merge_usage(self.unidentified_usage, usage)
+                if "output_tokens" in usage:
+                    self.open = None
+                    self.unidentified_open = False
         elif kind == "assistant":
             ident = message.get("id")
             usage = usage_counters(message.get("usage"))
@@ -530,7 +545,8 @@ def run_trial(trial, cfg, args, plugins, auth, out):
         cost, attempt_estimated = stream.cost()
         spent += cost or 0
         estimated |= attempt_estimated
-        unknown += cost is None or (attempt_estimated and stream.open is not None)
+        usage_incomplete = stream.open is not None or stream.unidentified_open or stream.earlier_open_usage
+        unknown += cost is None or (attempt_estimated and usage_incomplete)
         subtype = result.get("subtype")
         malformed_stop = subtype is not None and not isinstance(subtype, str)
         stop = subtype if isinstance(subtype, str) else None
@@ -1036,7 +1052,8 @@ def main(argv=None):
             plugins = plugin_dirs(args.plugins)
             (out / "transcripts").mkdir(parents=True, exist_ok=True)
             try:
-                for config_path in (out / f"{kind}.config.json" for kind in ("trigger", "detection", "invoked")):
+                requested = (args.command,) if args.command else ("trigger", "detection")
+                for config_path in (out / f"{kind}.config.json" for kind in requested):
                     if config_path.exists():
                         config = json.loads(config_path.read_text(encoding="utf-8"))
                         if config.get("accounting_version") != ACCOUNTING_VERSION:
