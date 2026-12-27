@@ -195,6 +195,12 @@ class Transcript:
         self.open = None
         self.unidentified_open = False
 
+    def note_malformed_protocol(self):
+        self.malformed_protocol = True
+        turn = max(1, len(self.usage), self.latest_started_turn)
+        self.malformed_turns.add(turn)
+        self.tools.append({"id": None, "name": None, "input": {}, "turn": turn})
+
     def feed(self, line):
         try:
             event = json.loads(line)
@@ -563,12 +569,15 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                 raise
 
             probe_lock = threading.Lock()
+            exit_observed_at = None
 
             def exited():
-                nonlocal owns_group
+                nonlocal owns_group, exit_observed_at
                 with probe_lock:
                     try:
-                        return probe()
+                        if exit_observed_at is None and probe():
+                            exit_observed_at = time.monotonic()
+                        return exit_observed_at is not None
                     except ChildProcessError as exc:
                         owns_group = False
                         raise RunnerError("trial process was reaped outside the runner") from exc
@@ -576,16 +585,17 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
             timeout_at = time.monotonic() + cfg["timeout"]
             termination_lock = threading.Lock()
             termination_reason = stop_requested = result_received = None
-            exited_at_timeout = False
+            watch_done = threading.Event()
 
-            def terminate(reason, *, deadline_probe=False):
-                nonlocal termination_reason, exited_at_timeout
+            def exited_before_timeout():
+                return exit_observed_at is not None and exit_observed_at < timeout_at
+
+            def terminate(reason):
+                nonlocal termination_reason
                 with termination_lock:
                     if termination_reason is None:
                         try:
                             if exited():
-                                if deadline_probe:
-                                    exited_at_timeout = True
                                 return
                         except RunnerError:
                             # The reader reports this if the process was reaped externally.
@@ -595,13 +605,26 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                         termination_reason = reason
                         kill()
 
+            def watch_launcher():
+                while not watch_done.is_set():
+                    remaining = timeout_at - time.monotonic()
+                    if remaining <= 0:
+                        terminate("timeout")
+                        return
+                    try:
+                        if exited():
+                            return
+                    except RunnerError:
+                        return  # The reader will report an externally reaped child.
+                    watch_done.wait(min(remaining, .025))
+
             def consume(raw, newline, received_at):
                 nonlocal result_received
                 line = raw.decode("utf-8", errors="replace")
                 log.write(line + newline)
                 valid = stream.feed(line)
                 if not valid and stream.result is None and line.lstrip().startswith("{"):
-                    stream.malformed_protocol = True
+                    stream.note_malformed_protocol()
                     if not newline:
                         stream.truncated_record = True
                 if stream.result is not None and result_received is None:
@@ -615,10 +638,10 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                         or not stream.should_stop(cfg["follow"], plugins)):
                     return
                 with termination_lock:
-                    if received_at < timeout_at or exited_at_timeout:
+                    if received_at < timeout_at or exited_before_timeout():
                         stop_requested = received_at
 
-            timer = threading.Timer(cfg["timeout"], terminate, args=("timeout",), kwargs={"deadline_probe": True})
+            timer = threading.Timer(0, watch_launcher)
             timer.start()
             deadline = timeout_at + SHUTDOWN_GRACE
             try:
@@ -633,7 +656,13 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                     pending_record_at = None
                     pending_result = False
                     stream_closed = False
-                    while (remaining := deadline - time.monotonic()) > 0:
+                    final_reads = 0
+                    while True:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            if final_reads == 2:
+                                break
+                            final_reads += 1
                         poll_timeout = .25
                         launcher_exited = exited()
                         if launcher_exited:
@@ -652,7 +681,7 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                                 poll_timeout = min(poll_timeout, settle)
                         if not selector.select(max(0, min(remaining, poll_timeout))):
                             # A detached descendant can keep stdout open after the launcher exits.
-                            if launcher_exited:
+                            if launcher_exited or remaining <= 0:
                                 break
                             continue
                         chunk = process.stdout.read1(65536)
@@ -706,13 +735,14 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                     while not exited() and (remaining := deadline - time.monotonic()) > 0:
                         time.sleep(min(remaining, .025))
                 finally:
+                    watch_done.set()
                     timer.cancel()
                     timer.join()
                     if owns_group:
                         kill(signal.SIGKILL)
                         status = process.wait()
         stderr = error_path.read_text(encoding="utf-8", errors="replace")
-        stream.timed_out = stop_requested is None and not exited_at_timeout and (
+        stream.timed_out = stop_requested is None and not exited_before_timeout() and (
             result_received >= timeout_at if result_received is not None else termination_reason == "timeout")
         if stream.result is None and (status or stream.truncated_record):
             stopped = stopped and termination_reason in ("trigger", "timeout")
@@ -761,7 +791,7 @@ def run_trial(trial, cfg, args, plugins, auth, out):
                 decided = stream.trigger_window_closed()
             else:
                 follow_up_incomplete = follow and not opened
-        observed_turns = max(len(stream.usage), stream.unknown_turn or 0)
+        observed_turns = max(len(stream.usage), stream.unknown_turn or 0, max(stream.malformed_turns, default=0))
         incomplete = trigger and call is None and not stream.trigger_window_complete(observed_turns)
         missing = stream.timed_out or incomplete or (not result and not stopped) or (failed and not decided)
         error = "launcher timed out" if stream.timed_out else ""
@@ -774,7 +804,7 @@ def run_trial(trial, cfg, args, plugins, auth, out):
             error = " ".join(str(part).strip() for part in [error, terminal_error, *errors, stderr] if part).strip()
         terminal_output = usage_counters(result.get("usage")).get("output_tokens", 0)
         capped = missing and stop in LIMIT_STOPS and not stream.timed_out
-        fatal = missing and not capped and any(s in error.lower() for s in FATAL)
+        fatal = missing and stop not in LIMIT_STOPS and any(s in error.lower() for s in FATAL)
         if (not missing or capped or fatal or stream.usage or terminal_output
                 or stream.unknown_turn is not None or cost or number == 3):
             break

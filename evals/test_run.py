@@ -837,6 +837,13 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(report["trigger"]["missing"], 1)
 
+    def test_corrupt_protocol_record_prevents_scoring_trigger_absence(self):
+        lines = [assistant("a"), assistant("b"), '{"type":', assistant("b"), assistant("c"), assistant("d"),
+                 final("", subtype="error_max_budget_usd", error=True)]
+        code, report, _, _ = self.run_fake(lines, "trigger", "--limit", "1")
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["missing"], 1)
+
     def test_malformed_protocol_line_marks_estimated_spend_incomplete(self):
         for line, expected in (('{"type":', 1), ("launcher status", 0)):
             with self.subTest(line=line):
@@ -930,6 +937,42 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(report["detection"]["trials"], 1)
         self.assertEqual(report["detection"]["cost_usd"], .35)
 
+    def test_ready_eof_commits_final_record_after_drain_deadline(self):
+        settings = run.settings
+        feed = run.Transcript.feed
+
+        def delay_first_record(stream, line):
+            if json.loads(line).get("type") == "assistant":
+                time.sleep(.7)
+            return feed(stream, line)
+
+        with (mock.patch.object(run, "settings", side_effect=lambda kind, args:
+                                {**settings(kind, args), "timeout": .45}),
+              mock.patch.object(run, "SHUTDOWN_GRACE", .1),
+              mock.patch.object(run.Transcript, "feed", delay_first_record)):
+            code, report, _, _ = self.run_fake([assistant("a"), final(answer(), cost=.35)],
+                                               "detection", "--limit", "1", final_newline=False)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["detection"]["trials"], 1)
+        self.assertEqual(report["detection"]["cost_usd"], .35)
+
+    def test_late_watchdog_probe_does_not_make_a_late_result_on_time(self):
+        settings = run.settings
+        timer_run = run.threading.Timer.run
+
+        def delay_watchdog(timer):
+            time.sleep(.5)
+            timer_run(timer)
+
+        with (mock.patch.object(run, "settings", side_effect=lambda kind, args:
+                                {**settings(kind, args), "timeout": .15}),
+              mock.patch.object(run.threading.Timer, "run", delay_watchdog)):
+            code, report, _, _ = self.run_fake([final(answer(), cost=.35)], "detection",
+                                               "--limit", "1", emit_delay=.3)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["detection"]["missing"], 1)
+        self.assertEqual(report["detection"]["cost_usd"], .35)
+
     def test_late_terminal_result_is_only_billed_when_the_timer_did_not_run(self):
         settings = run.settings
         with (mock.patch.object(run, "settings", side_effect=lambda kind, args:
@@ -1019,7 +1062,8 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(report["trigger"]["trials"], 1)
 
     def test_late_cli_budget_cutoff_does_not_block_resume_after_timeout(self):
-        terminal = final("", subtype="error_max_budget_usd", cost=.35, error=True)
+        terminal = json.dumps({"type": "result", "subtype": "error_max_budget_usd", "is_error": True,
+                               "errors": ["Per-trial usage limit reached"], "total_cost_usd": .35})
         settings = run.settings
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(
                 run, "settings", side_effect=lambda kind, args: {**settings(kind, args), "timeout": .6}):
