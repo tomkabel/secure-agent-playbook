@@ -608,6 +608,27 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(report["trigger"]["missing"], 1)
         self.assertEqual(report["trigger"]["cost_usd"], .35)
 
+    def test_invalid_skill_identity_prevents_an_absence_or_a_later_first_call(self):
+        malformed = {"type": "tool_use", "id": "bad", "name": "Skill", "input": []}
+        known = use("skill", "Skill", skill="code-security-skills:sca-audit")
+        for blocks in ([malformed], [malformed, known]):
+            with self.subTest(blocks=blocks):
+                lines = [assistant("a", *blocks), assistant("b"), assistant("c"), assistant("d"),
+                         final("", subtype="error_max_budget_usd", error=True)]
+                code, report, _, _ = self.run_fake(lines, "trigger", "--limit", "1")
+                self.assertEqual(code, 0)
+                self.assertEqual(report["trigger"]["missing"], 1)
+
+    def test_stopping_at_the_next_turn_records_unfinished_usage(self):
+        next_turn = json.dumps({"type": "stream_event", "event": {
+            "type": "message_start", "message": {"id": "next", "usage": {"input_tokens": 1000}}}})
+        lines = [assistant("a"), assistant("b"), assistant("c"), next_turn]
+        code, report, _, _ = self.run_fake(lines, "trigger", "--follow", "--limit", "1", hang=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["trials"], 1)
+        self.assertEqual(report["trigger"]["cost_estimated_trials"], 1)
+        self.assertEqual(report["trigger"]["cost_unknown_attempts"], 1)
+
     def test_an_unidentified_assistant_record_preserves_usage_and_is_not_retried(self):
         terminal = json.dumps({"type": "result", "subtype": "error_during_execution", "is_error": True})
         with tempfile.TemporaryDirectory() as folder:

@@ -193,8 +193,13 @@ class Transcript:
                         if name != "Skill":
                             continue
                         tool_id = None
-                    self.tools.append({"id": tool_id, "name": name,
-                                       "input": object_fields(block.get("input")), "turn": turn})
+                    arguments = object_fields(block.get("input"))
+                    if name == "Skill":
+                        skill = arguments.get("skill")
+                        if not isinstance(skill, str) or not skill.strip():
+                            arguments = {}
+                            self.malformed_turns.add(turn)
+                    self.tools.append({"id": tool_id, "name": name, "input": arguments, "turn": turn})
         elif kind == "user" and isinstance(message.get("content"), list):
             for block in message["content"]:
                 if isinstance(block, dict) and block.get("type") == "tool_result" and not block.get("is_error"):
@@ -209,9 +214,17 @@ class Transcript:
                 for t in self.tools if t["name"] == "Skill"]
 
     def trigger_skill(self, plugins):
-        calls = [call for call in self.skill_calls()
-                 if self.trigger_window_complete(call["turn"] - 1)
-                 and (self.unknown_turn is None or call["turn"] < self.unknown_turn)]
+        # A typed Skill record can establish its own identity among unrelated
+        # malformed blocks. An unreadable Skill record can hide an earlier call.
+        calls = []
+        for call in self.skill_calls():
+            if call["turn"] > TRIGGER_WINDOW:
+                continue
+            if not call["skill"] or not self.trigger_window_complete(call["turn"] - 1):
+                break
+            if self.unknown_turn is not None and call["turn"] >= self.unknown_turn:
+                break
+            calls.append(call)
         return scored_trigger_skill(calls, skill_names(plugins)) if calls else None
 
     def opened(self, plugins, after_skill=None):
@@ -411,10 +424,19 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                     raise RunnerError("trial process was reaped outside the runner") from exc
 
             timeout_at = time.monotonic() + cfg["timeout"]
-            timer = threading.Timer(cfg["timeout"], kill)
+            termination_lock = threading.Lock()
+            termination_sent = False
+
+            def terminate():
+                nonlocal termination_sent
+                with termination_lock:
+                    if not termination_sent:
+                        termination_sent = True
+                        kill()
+
+            timer = threading.Timer(cfg["timeout"], terminate)
             timer.start()
             deadline = timeout_at + 1
-            stop_sent = False
             try:
                 try:
                     process.stdin.write(trial["prompt"].encode("utf-8"))
@@ -443,8 +465,7 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                                 if settle <= 0:
                                     stopped = True
                                     if not launcher_exited:
-                                        kill()
-                                        stop_sent = True
+                                        terminate()
                                         deadline = min(deadline, time.monotonic() + 10)
                                     remaining = deadline - time.monotonic()
                                 else:
@@ -479,8 +500,8 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
             finally:
                 try:
                     process.stdout.close()
-                    if (stopped or stream.result is None) and not stop_sent:
-                        kill()
+                    if stopped or stream.result is None:
+                        terminate()
                         deadline = min(deadline, time.monotonic() + 10)
                     while not exited() and (remaining := deadline - time.monotonic()) > 0:
                         time.sleep(min(remaining, .025))
@@ -509,7 +530,7 @@ def run_trial(trial, cfg, args, plugins, auth, out):
         cost, attempt_estimated = stream.cost()
         spent += cost or 0
         estimated |= attempt_estimated
-        unknown += cost is None
+        unknown += cost is None or (attempt_estimated and stream.open is not None)
         subtype = result.get("subtype")
         malformed_stop = subtype is not None and not isinstance(subtype, str)
         stop = subtype if isinstance(subtype, str) else None
