@@ -104,8 +104,11 @@ def skill_frontmatter(repo):
         if not re.search(when, str(data.get("description", "")), re.I):
             yield (path, repo.line_of(path, r"^description:"),
                    "description must say when to use the skill")
-        if data.get("license") != "CC-BY-4.0":
-            yield path, repo.line_of(path, r"^license:"), "license must be CC-BY-4.0"
+        license = "CC-BY-4.0"
+        if path == "plugins/ai-security-skills/skills/ai-security-verification/SKILL.md":
+            license = "CC-BY-4.0 AND CC-BY-SA-4.0"
+        if data.get("license") != license:
+            yield path, repo.line_of(path, r"^license:"), f"license must be {license}"
 
 
 @rule("R3")
