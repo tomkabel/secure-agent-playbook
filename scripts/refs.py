@@ -44,7 +44,7 @@ HTML_BLOCK = re.compile(
     r"ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|"
     r"title|tr|track|ul)(?=[\s>]|/>|$)", re.I,
 )
-HTML_INLINE = r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>"""
+HTML_INLINE = r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"']|"[^"]*"|'[^']*')*>"""
 HTML_DESTINATIONS = {"a": ("href",), "area": ("href",), "audio": ("src",), "blockquote": ("cite",),
                      "del": ("cite",), "embed": ("src",), "iframe": ("src",), "img": ("src", "srcset"),
                      "ins": ("cite",), "link": ("href",), "object": ("data",), "q": ("cite",), "source": ("src", "srcset"),
@@ -160,7 +160,7 @@ class HTMLLinks(HTMLParser):
     def __init__(self, block_lines, *, convert_charrefs=False):
         super().__init__(convert_charrefs=convert_charrefs)
         self.block_lines = block_lines
-        self.quote_prefixes = {}
+        self.container_prefixes = {}
         self.links = []
         self.urls = []
         self.ids = set()
@@ -215,10 +215,9 @@ class HTMLLinks(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if tag in ("pre", "code"):
             self.literal_tags.append(tag)
-        self.ids.update(value for key, value in attrs if value and (key == "id" or (tag == "a" and key == "name")))
-        remaining = set(HTML_DESTINATIONS.get(tag, ()))
-        if not remaining:
-            return
+        remaining = set(HTML_DESTINATIONS.get(tag, ())) | {"id"}
+        if tag == "a":
+            remaining.add("name")
         text = self.get_starttag_text()
         for attr in HTML_ATTR.finditer(text, len(tag) + 1):
             name = attr[1].lower()
@@ -238,16 +237,21 @@ class HTMLLinks(HTMLParser):
                 line, column = self.position_in(text, offset)
                 pieces = raw.split("\n")
                 target = "\n".join([pieces[0], *(
-                    piece[self.quote_prefixes.get(line + offset, 0):] for offset, piece in enumerate(pieces[1:], 1))])
-                target = decode_attribute(target).replace("\r", "").replace("\n", "").replace("\t", "").strip()
+                    piece[self.container_prefixes.get(line + offset, 0):] for offset, piece in enumerate(pieces[1:], 1))])
+                target = decode_attribute(target)
+                if name in ("id", "name"):
+                    self.ids.add(target)
+                    continue
+                target = target.replace("\r", "").replace("\n", "").replace("\t", "").strip()
                 self.add_destination(target, raw, tag, line, column)
             if not remaining:
                 break
 
 
-def scan_html(lines, inline_source=None, excluded=(), *, convert_charrefs=False):
+def scan_html(lines, inline_source=None, excluded=(), *, convert_charrefs=False, container_prefixes=None):
     block_lines = {number for number, _, block in lines if block == "html" and number not in excluded}
     html = HTMLLinks(block_lines, convert_charrefs=convert_charrefs)
+    html.container_prefixes = container_prefixes or {}
     source = []
     inline_lines = inline_source.split("\n") if inline_source is not None else None
     for number, line, block in lines:
@@ -256,7 +260,6 @@ def scan_html(lines, inline_source=None, excluded=(), *, convert_charrefs=False)
             if block is None:
                 line = ESCAPED_TAG.sub(lambda match: match[0][:-1] + " ", inline_lines[number - 1])
             if quote:
-                html.quote_prefixes[number] = quote.end()
                 line = " " * quote.end() + line[quote.end():]
         else:
             line = " " * len(line)
@@ -269,6 +272,18 @@ def scan_html(lines, inline_source=None, excluded=(), *, convert_charrefs=False)
 def leading_columns(text, prefix=""):
     margin = text[:len(text) - len(text.lstrip(" \t"))]
     return len((prefix + margin).expandtabs(4)) - len(prefix.expandtabs(4))
+
+
+def container_prefix_length(content, prefix, indent):
+    start_column = len(prefix.expandtabs(4))
+    column = start_column
+    length = len(prefix)
+    for char in content:
+        if column - start_column >= indent or char not in " \t":
+            break
+        column += 4 - column % 4 if char == "\t" else 1
+        length += 1
+    return length
 
 
 def consume_list_markers(content, prefix, stack, marker):
@@ -289,7 +304,7 @@ def consume_list_markers(content, prefix, stack, marker):
     return end
 
 
-def lines_outside_fences(text, *, heading_context=None, recognize_html_containers=True):
+def lines_outside_fences(text, *, heading_context=None, container_prefixes=None, recognize_html_containers=True):
     """Yield (line number, line, block type), with None for ordinary Markdown."""
     fence, raw_end = None, None
     html_block = False
@@ -353,6 +368,8 @@ def lines_outside_fences(text, *, heading_context=None, recognize_html_container
                 marker_end = consume_list_markers(content, quote_prefix, stack, item)
             elif content_column - list_indent(depth) < 4 and FOOTNOTE_DEF.match(content):
                 stack.append(content_column + 4)
+        if container_prefixes is not None:
+            container_prefixes[number] = container_prefix_length(content, quote_prefix, list_indent(depth))
         block_content = content[marker_end:]
         opener_depth = depth
         if item and (inner_quote := QUOTE_START.match(block_content)):
@@ -543,7 +560,8 @@ def image_link(text, label_start):
 
 def find_refs(text, *, doc=None, plugin=None, archive_has_path=None):
     text = text.replace("\r\n", "\n")
-    lines = list(lines_outside_fences(text))
+    prefixes = {}
+    lines = list(lines_outside_fences(text, container_prefixes=prefixes))
     offsets, blocks, source, _, definitions = inline_regions(lines, len(text))
     spans = inline_spans(source, blocks)
     raw = list(text)
@@ -574,7 +592,7 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None):
     html_source = list(masked)
     for start, end in image_labels:
         blank_range(html_source, start, end)
-    for ref in scan_html(lines, "".join(html_source), definitions).links:
+    for ref in scan_html(lines, "".join(html_source), definitions, container_prefixes=prefixes).links:
         links.setdefault(ref.line - 1, {})[ref.start] = ref
         if ref.raw_target is not None:
             start = offsets[ref.line - 1] + ref.start
@@ -752,23 +770,32 @@ def flow_end(lines, index, value):
     return None
 
 
+YAML_KEY = re.compile(r"""(?:[\w-]+|"(?:\\.|[^"\\])*"|'(?:''|[^'])*')[ \t]*:[ \t]*(.*)""")
+
+
 def simple_yaml_mapping(lines):
     mapping = False
     index = 0
     while index < len(lines):
         line = lines[index]
-        if line.strip() and not line.startswith((" ", "\t", "#", "- ")):
-            key = re.fullmatch(r"[\w-]+[ \t]*:[ \t]*(.*)", line)
-            if not key:
+        if line.strip() and not line.startswith((" ", "\t", "#")):
+            sequence_item = line.startswith("- ")
+            if sequence_item and not mapping:
                 return False
-            mapping = True
-            if key[1].startswith(("[", "{")):
-                end = flow_end(lines, index, key[1])
+            value = line[2:].lstrip() if sequence_item else line
+            key = YAML_KEY.fullmatch(value)
+            if key:
+                mapping = True
+                value = key[1]
+            elif not sequence_item:
+                return False
+            if value.startswith(("[", "{")):
+                end = flow_end(lines, index, value)
                 if end is None:
                     return False
                 index = end
-            elif not key[1].startswith(('"', "'", "|", ">")):
-                scalar = re.split(r"[ \t]+#", key[1], maxsplit=1)[0]
+            elif not value.startswith(('"', "'", "|", ">")):
+                scalar = re.split(r"[ \t]+#", value, maxsplit=1)[0]
                 if re.search(r":(?:[ \t]|$)", scalar):
                     return False
         index += 1
@@ -799,8 +826,8 @@ def front_matter(lines):
 
 def anchors(text):
     text = text.replace("\r\n", "\n")
-    contexts = {}
-    lines = list(lines_outside_fences(text, heading_context=contexts))
+    contexts, prefixes = {}, {}
+    lines = list(lines_outside_fences(text, heading_context=contexts, container_prefixes=prefixes))
     _, blocks, source, table_lines, definitions = inline_regions(lines, len(text))
     source = "".join(mask_spans(source, inline_spans(source, blocks)))
     masked = list(source)
@@ -808,7 +835,7 @@ def anchors(text):
         for label_start, match in markdown_links(source, start, end):
             first = label_start if image_link(source, label_start) else match.start()
             blank_range(masked, first, match.end())
-    seen, result = {}, scan_html(lines, "".join(masked), definitions).ids
+    seen, result = {}, scan_html(lines, "".join(masked), definitions, container_prefixes=prefixes).ids
     paragraph = []
     previous_container = None
     for number, _, block in lines:

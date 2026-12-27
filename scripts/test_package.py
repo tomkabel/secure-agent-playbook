@@ -606,6 +606,12 @@ class PackageTest(unittest.TestCase):
                     self.assertIn("../../references/guide.md", [ref.target for ref in package.refs.find_refs(text)])
                     self.assertIn("guide", package.refs.anchors(text))
 
+    def test_markdown_list_between_thematic_breaks_is_not_metadata(self):
+        text = "---\nNotes:\n- [Guide](other.md)\n---\n"
+        for parser in (package.refs.yaml, None):
+            with self.subTest(parser=parser), mock.patch.object(package.refs, "yaml", parser):
+                self.assertIn("other.md", [ref.target for ref in package.refs.find_refs(text)])
+
     def test_html_link_after_comment_closes_remains_visible(self):
         self.write(SKILL, FILES[SKILL] + '\n<!-- <a href="../../references/missing.md">Example</a>\n'
                    'end --> <a href="../../references/after-comment.md">Guide</a>\n')
@@ -628,7 +634,7 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
 
     def test_standalone_front_matter_accepts_flow_values(self):
-        text = ('---\nname: demo\nallowed-tools: [Read, Grep]\nmetadata: {\n'
+        text = ('---\n"name": demo\nallowed-tools: [Read, Grep]\nmetadata: {\n'
                 '  category: [examples, "other }"],\n  id: test\n}\n'
                 'description: |\n  <div>\n  <a href="manual.pdf">Example</a>\n---\n# Demo\n')
         with mock.patch.object(package.refs, "yaml", None):
@@ -676,6 +682,26 @@ class PackageTest(unittest.TestCase):
         files = self.read_zip("skills/demo.zip")
         self.assertIn("demo/references/x-large.png", files)
         self.assertIn('srcset="references/x.png&#32;1x, references/x-large.png 2x"', files["demo/SKILL.md"])
+
+    def test_multiline_html_attribute_backtick_does_not_hide_markdown_link(self):
+        self.write(PLAY, '# Procedure\n\nSee <span title="first\nsecond `">tip</span> '
+                   '[Guide](../references/multiline.md) and a literal `.\n')
+        self.write(f"{PLUGIN}/references/multiline.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/multiline.md", self.read_zip("skills/demo.zip"))
+
+    def test_wrapped_href_inside_list_consumes_list_indentation(self):
+        self.write(SKILL, FILES[SKILL] + '\n- <a href="../../references/guid\n  e.md">Guide</a>\n')
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/references/guide.md", files)
+        self.assertIn('<a href="references/guide.md">Guide</a>', files["demo/SKILL.md"])
+
+    def test_html_ids_and_urls_share_attribute_entity_rules(self):
+        self.write(SKILL, FILES[SKILL] + '\n<a href="../../references/guide.md#R%26notebook">Guide</a>\n')
+        self.write(f"{PLUGIN}/references/guide.md", '<span id="R&notebook">Guide</span>\n')
+        self.assertEqual(self.run_package(), (0, ""))
 
     def test_inline_html_stages_an_image_and_keeps_a_link_fragment(self):
         self.write(SKILL, FILES[SKILL] + '\nSee <img src="../../references/picture.png" alt="Picture"> and '

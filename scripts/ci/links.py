@@ -45,11 +45,12 @@ def cited(root):
     urls, cres, cwes = {}, {}, {}
     for path in documents(root):
         text = path.read_text(encoding="utf-8")
-        blocks = list(refs.lines_outside_fences(text))
+        prefixes = {}
+        blocks = list(refs.lines_outside_fences(text, container_prefixes=prefixes))
         examples = {number for number, _, block in refs.lines_outside_fences(text, recognize_html_containers=False)
                     if block == "literal"}
         html_urls = {}
-        for number, target in refs.scan_html(blocks, excluded=examples, convert_charrefs=True).urls:
+        for number, target in refs.scan_html(blocks, excluded=examples, convert_charrefs=True, container_prefixes=prefixes).urls:
             html_urls.setdefault(number, []).append(target)
         for number, line, block in blocks:
             place = f"{path.relative_to(root).as_posix()}:{number}"
