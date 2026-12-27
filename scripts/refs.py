@@ -10,6 +10,7 @@ ${CLAUDE_PLUGIN_ROOT}/.
 import os
 import re
 from bisect import bisect_right
+from functools import lru_cache
 from html import unescape
 from html.entities import html5
 from html.parser import HTMLParser
@@ -56,6 +57,7 @@ LINK_DEFINITION = re.compile(
 )
 REFERENCE_TITLE_LINE = re.compile(rf"[ \t]*{REFERENCE_TITLE}[ \t]*$")
 INLINE_FRAGMENT = re.compile(r"(?<=\.md)#", re.I)
+HTML_TOKEN = re.compile(HTML_INLINE)
 BRACKETS = re.compile(HTML_INLINE + r"|\\[^\n]|[\[\]]|\n[ \t]*\n")
 LINE_SPAN = re.compile(r"(`+)(.+?)\1")
 LINK_DESTINATION = re.compile(
@@ -474,11 +476,22 @@ def inline_spans(source, blocks):
             if token[1] is not None]
 
 
+def blank_range(characters, start, end):
+    characters[start:end] = ["\n" if char == "\n" else " " for char in characters[start:end]]
+
+
 def mask_spans(source, spans):
     masked = list(source)
     for span in spans:
-        masked[span.start() : span.end()] = ["\n" if char == "\n" else " " for char in span[0]]
+        blank_range(masked, span.start(), span.end())
     return masked
+
+
+def image_link(text, label_start):
+    if not label_start or text[label_start - 1] != "!":
+        return False
+    prefix = text[:label_start - 1]
+    return (len(prefix) - len(prefix.rstrip("\\"))) % 2 == 0
 
 
 def find_refs(text, *, doc=None, plugin=None, archive_has_path=None):
@@ -491,6 +504,7 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None):
     source = "".join(masked)
 
     links, labels = {}, []
+    image_labels, ignored_html = [], []
     destinations = (link for start, end in blocks for link in markdown_links(source, start, end))
     for label_start, match in destinations:
         target = match[1].rstrip(".:")
@@ -500,20 +514,27 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None):
             links.setdefault(line_index, {})[start] = Ref(line_index + 1, start, target, "link")
             display = text[label_start + 1 : match.start()].strip().strip("`").strip()
             labels.append((label_start, match.start(), target, display))
+        if image_link(text, label_start):
+            image_labels.append((label_start, match.start()))
+            for tag in HTML_TOKEN.finditer(source, label_start, match.start()):
+                ignored_html.append(tag.span())
+                blank_range(raw, *tag.span())
+                blank_range(masked, *tag.span())
         # Keep independent paths in the label and mask the destination.
-        spaces = ["\n" if char == "\n" else " " for char in match[0]]
-        raw[match.start() : match.end()] = spaces
-        masked[match.start() : match.end()] = spaces
+        blank_range(raw, match.start(), match.end())
+        blank_range(masked, match.start(), match.end())
 
-    html_attributes = []
-    for ref in scan_html(lines, "".join(masked), definitions).links:
+    html_source = list(masked)
+    for start, end in image_labels:
+        blank_range(html_source, start, end)
+    for ref in scan_html(lines, "".join(html_source), definitions).links:
         links.setdefault(ref.line - 1, {})[ref.start] = ref
         if ref.raw_target is not None:
             start = offsets[ref.line - 1] + ref.start
             end = start + len(ref.raw_target)
-            spaces = ["\n" if char == "\n" else " " for char in ref.raw_target]
-            raw[start:end] = masked[start:end] = spaces
-            html_attributes.append((start, end))
+            blank_range(raw, start, end)
+            blank_range(masked, start, end)
+            ignored_html.append((start, end))
 
     for match in EXTERNAL_URL.finditer("".join(masked)):
         raw[match.start() : match.end()] = masked[match.start() : match.end()] = " " * len(match[0])
@@ -589,7 +610,7 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None):
             for match in PROSE_PATH.finditer(masked_line):
                 add(match.start(), match[0])
         for match in VAR_PATH.finditer(line):
-            if not any(first <= start + match.start() < end for first, end in html_attributes):
+            if not any(first <= start + match.start() < end for first, end in ignored_html):
                 add(match.start(), match[0])
         refs.extend(found[key] for key in sorted(found))
     return refs
@@ -663,6 +684,14 @@ def slug(heading):
     return re.sub(r"[^\w\- ]", "", text).replace(" ", "-")
 
 
+@lru_cache(maxsize=512)
+def yaml_mapping(body, parser):
+    try:
+        return isinstance(parser.safe_load(body), dict)
+    except (parser.YAMLError, ValueError):
+        return False
+
+
 def front_matter(lines):
     if not lines or lines[0].rstrip() != "---":
         return 0
@@ -671,10 +700,7 @@ def front_matter(lines):
             continue
         body = lines[1:number - 1]
         if yaml is not None:
-            try:
-                return number if isinstance(yaml.safe_load("\n".join(body)), dict) else 0
-            except (yaml.YAMLError, ValueError):
-                return 0
+            return number if yaml_mapping("\n".join(body), yaml) else 0
         # The standalone packager can recognize the bundled metadata without PyYAML.
         keys = [line for line in body if line and not line.startswith((" ", "\t", "#", "- "))]
         if not keys:
@@ -697,9 +723,12 @@ def anchors(text):
     lines = list(lines_outside_fences(text, heading_context=contexts))
     _, blocks, source, table_lines, definitions = inline_regions(lines, len(text))
     source = "".join(mask_spans(source, inline_spans(source, blocks)))
-    destinations = (match for start, end in blocks for _, match in markdown_links(source, start, end))
-    source = "".join(mask_spans(source, destinations))
-    seen, result = {}, scan_html(lines, source, definitions).ids
+    masked = list(source)
+    for start, end in blocks:
+        for label_start, match in markdown_links(source, start, end):
+            first = label_start if image_link(source, label_start) else match.start()
+            blank_range(masked, first, match.end())
+    seen, result = {}, scan_html(lines, "".join(masked), definitions).ids
     paragraph = []
     previous_container = None
     for number, _, block in lines:

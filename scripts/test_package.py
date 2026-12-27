@@ -94,6 +94,20 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/data/extra/chapter.md", self.read_zip("skills/demo.zip"))
 
+    def test_vendored_bare_placeholder_is_an_example_in_collection_and_validation(self):
+        self.write(SKILL, "[Section](../../data/asvs/V1.1.md)\n")
+        self.write(f"{PLUGIN}/data/asvs/V1.1.md", "# Section\n\n`references/section-XXX.md`\n")
+        self.assertEqual(self.run_package(), (0, ""))
+
+    def test_masvs_binary_asset_is_not_read_as_requirement_text(self):
+        self.write(PLAY, '# Procedure\n\n<img src="../data/masvs/overview.png">\n')
+        path = self.root / PLUGIN / "data/masvs/overview.png"
+        data = b"\x89PNG\r\n"
+        path.write_bytes(data)
+        self.assertEqual(self.run_package(), (0, ""))
+        with zipfile.ZipFile(self.root / "dist/skills/demo.zip") as archive:
+            self.assertEqual(archive.read("demo/data/masvs/overview.png"), data)
+
     def test_unbundled_mastg_screenshot_keeps_its_upstream_relative_spelling(self):
         source = f"{PLUGIN}/data/mastg/MASTG-TEST-0001.md"
         image = '<img src="Images/Chapters/fixture/Screenshot.png" />'
@@ -690,6 +704,14 @@ class PackageTest(unittest.TestCase):
         files = self.read_zip("skills/demo.zip")
         self.assertIn("demo/references/reading notes.md", files)
         self.assertIn('href="references/reading%20notes.md?view=1#notes"', files["demo/SKILL.md"])
+
+    def test_image_description_html_is_neither_a_dependency_nor_an_anchor(self):
+        self.write(PLAY, '# Procedure\n\n![See <a href="../references/missing.md">Guide</a>]'
+                   '(../references/badge.png)\n')
+        self.write(f"{PLUGIN}/references/badge.png", "image bytes")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/badge.png", self.read_zip("skills/demo.zip"))
+        self.assertFalse(package.refs.has_anchor('![See <span id="notes">Notes</span>](badge.png)', "notes"))
 
     def test_inline_html_id_in_wrapped_code_is_not_an_anchor(self):
         self.write(PLAY, "# Procedure\n\n[Guide](../references/guide.md#sample)\n")

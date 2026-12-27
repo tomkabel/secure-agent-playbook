@@ -69,6 +69,14 @@ def zip_path(source, plugin, skill):
     return relative
 
 
+def document_relative(ref):
+    return ref.target.startswith(("../", "./", refs.ROOT_VAR))
+
+
+def data_path_is_implicit(ref):
+    return ref.kind == "path" and not document_relative(ref)
+
+
 def collect(plugin, skill):
     """Return {path in zip: source file} for everything the skill reaches."""
     staged, datasets, expanded, direct = {}, set(), set(), set()
@@ -97,7 +105,7 @@ def collect(plugin, skill):
             index += 1
             bundled_data = doc.is_relative_to(plugin / "data")
             for ref in refs.find_refs(doc.read_text(encoding="utf-8"), doc=doc, plugin=plugin):
-                if bundled_data and ref.kind == "path" and not ref.target.startswith(("../", "./", refs.ROOT_VAR)):
+                if bundled_data and data_path_is_implicit(ref):
                     continue
                 target = refs.resolve(doc, plugin, ref)
                 where = f"{doc}:{ref.line}: {ref.target}"
@@ -146,7 +154,7 @@ def prune_mastg(staged, keep):
     the full set would exceed the 200-file limit. Revisit this if a skill loads
     MASTG files in another way.
     """
-    masvs = [p for n, p in staged.items() if n.startswith("data/masvs/")]
+    masvs = [p for n, p in staged.items() if n.startswith("data/masvs/") and p.suffix == ".md"]
     if not masvs:
         return staged
     listed = {i for p in masvs for i in re.findall(r"MASTG-TEST-\d+", p.read_text("utf-8"))}
@@ -181,7 +189,7 @@ def rewrite(name, source, plugin, skill, staged):
     here = posixpath.dirname(name) or "."
     by_source = {path: zipped for zipped, path in staged.items()}
     for ref in reversed(refs.find_refs(text)):
-        relative = ref.target.startswith(("../", "./")) or ref.target.startswith(refs.ROOT_VAR)
+        relative = document_relative(ref)
         if (ref.kind == "path" and not relative) or ref.target.startswith("#"):
             continue
         target, (path, mark, anchor) = refs.resolve_reference(source, plugin, ref)
@@ -256,14 +264,16 @@ def check_links(entries):
         if not name.endswith(".md"):
             continue
         def archive_has_path(ref):
-            rooted = not ref.target.startswith(("../", "./", refs.ROOT_VAR))
+            rooted = not document_relative(ref)
             target, _, _ = ref.partition_target(lambda path: archive_path(name, path, rooted) in entries)
             return archive_path(name, target, rooted) in entries
 
         text = content.decode("utf-8")
         upstream_mastg = name.startswith("data/mastg/") and MASTG_SOURCE.search(text)
         for ref in refs.find_refs(text, archive_has_path=archive_has_path):
-            relative = ref.target.startswith(("../", "./")) or ref.target.startswith(refs.ROOT_VAR)
+            if name.startswith("data/") and data_path_is_implicit(ref):
+                continue
+            relative = document_relative(ref)
             rooted = ref.kind == "path" and not relative
             target, _, fragment = ref.partition_target(lambda path: archive_path(name, path, rooted) in entries)
             target = ref.file_path(target)
