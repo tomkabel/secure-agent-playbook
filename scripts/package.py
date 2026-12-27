@@ -230,13 +230,14 @@ def upstream_url(source, text, target, *, embedded):
     if not match or "mastg" not in source.parts:
         return None
     tag = re.search(r"^upstream_tag:\s*['\"]?([\w.-]+)", text, re.M)
-    path, _, anchor = target.partition("#")
+    path, mark, anchor = target.partition("#")
+    path, query_mark, query = path.partition("?")
     path = posixpath.normpath(posixpath.join(posixpath.dirname(match[1]), path))
     if path.startswith(".."):
         return None
     template = MASTG_RAW_URL if embedded else MASTG_URL
-    url = template.format(tag=tag[1] if tag else "master", path=path)
-    return f"{url}#{anchor}" if anchor else url
+    url = template.format(tag=tag[1] if tag else "master", path=quote(path, safe="/%&"))
+    return url + query_mark + query + mark + anchor
 
 
 def is_unbundled_mastg_image(ref):

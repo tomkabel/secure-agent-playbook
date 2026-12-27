@@ -77,7 +77,7 @@ HEADING_INLINE = re.compile(SPAN.pattern + "|" + ESCAPED_TAG.pattern + "|" + HTM
 BRACKETS = re.compile(HTML_INLINE + r"|\\[^\n]|[\[\]]|\n[ \t]*\n")
 LINE_SPAN = re.compile(r"(`+)(.+?)\1")
 LINK_DESTINATION = re.compile(
-    r"""\]\([ \t]*<?((?:\\[!-/:-@\[-`{-~]|[^\)<>\s])+)>?"""
+    r"""\]\([ \t]*<?((?:\\(?:[!-/:-@\[-`{-~]|(?![!-/:-@\[-`{-~]))|[^\\)<>\s])+)>?"""
     r"""(?:(?:[ \t]|\n(?![ \t]*\n))+"""
     r"""(?:"(?:\\.|[^"\\\n]|\n(?![ \t]*\n))*"|'(?:\\.|[^'\\\n]|\n(?![ \t]*\n))*'"""
     r"""|\((?:\\.|[^)\\\n]|\n(?![ \t]*\n))*\)))?[ \t]*\)"""

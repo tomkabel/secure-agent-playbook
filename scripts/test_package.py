@@ -234,6 +234,15 @@ class PackageTest(unittest.TestCase):
         self.assertIn("[diagram]: https://raw.githubusercontent.com/OWASP/mastg/v1/tests/assets/first.png", content)
         self.assertIn("![Two](https://raw.githubusercontent.com/OWASP/mastg/v1/tests/assets/second.png)", content)
 
+    def test_mastg_upstream_path_encodes_spaces_and_preserves_url_components(self):
+        source = f"{PLUGIN}/data/mastg/MASTG-TEST-0001.md"
+        self.write(source, FILES[source] + "\n"
+                   "[Guide](../../assets/Reading&#32;Notes%20Draft.md?view=full#setup)\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        content = self.read_zip("skills/demo.zip")["demo/data/mastg/MASTG-TEST-0001.md"]
+        self.assertIn("(https://github.com/OWASP/mastg/blob/v1/tests/assets/Reading%20Notes%20Draft.md?view=full#setup)",
+                      content)
+
     def test_unbundled_mastg_screenshot_keeps_its_upstream_relative_spelling(self):
         source = f"{PLUGIN}/data/mastg/MASTG-TEST-0001.md"
         image = '<img src="Images/Chapters/fixture/Screenshot.png" />'
@@ -1369,6 +1378,12 @@ class PackageTest(unittest.TestCase):
         files = self.read_zip("skills/demo.zip")
         self.assertIn("demo/references/guide&notes.md", files)
         self.assertIn("[guide]: references/guide&notes.md", files["demo/SKILL.md"])
+
+    def test_unfinished_markdown_destination_does_not_hide_the_next_document_link(self):
+        self.write(SKILL, r"[Unfinished](Guide\(draft" + "\n\n[Manual](../../references/guide.md)\n")
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
 
     def test_markdown_destination_entities_and_escapes_resolve_and_preserve_spans(self):
         self.write(SKILL, "Read [local][local], [shared][shared], and [inline](../../references/guide.md#notes&#45;and-details).\n\n"
