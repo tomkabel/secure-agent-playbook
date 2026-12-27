@@ -45,7 +45,10 @@ LINK_DEFINITION = re.compile(
 INLINE_FRAGMENT = re.compile(r"(?<=\.md)#", re.I)
 BRACKETS = re.compile(HTML_INLINE + r"|\\[^\n]|[\[\]]|\n[ \t]*\n")
 LINE_SPAN = re.compile(r"(`+)(.+?)\1")
-LINK_DESTINATION = re.compile(r"\]\([ \t]*<?([^)<>\s]+)>?(?:[ \t]+\"[^\n\"]*\")?[ \t]*\)")
+LINK_DESTINATION = re.compile(
+    r"""\]\([ \t]*<?([^)<>\s]+)>?"""
+    r"""(?:[ \t]+(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\((?:\\.|[^)\\\n])*\)))?[ \t]*\)"""
+)
 INLINE_TOKEN = re.compile(SPAN.pattern + "|" + HTML_INLINE + "|" + LINK_DESTINATION.pattern)
 URI_SCHEME = re.compile(r"[a-z][a-z0-9+.-]*:", re.I)
 FOLDERS = r"(?:plays|templates|data|references)"
@@ -193,8 +196,8 @@ def lines_outside_fences(text):
                     stack.pop()
             if not block_line and content_column - list_indent(depth) < 4:
                 item = PLAIN_LIST_ITEM.match(content)
-            if (item and item[1] is not None and int(item[1]) != 1 and paragraph_open
-                    and previous_depth == depth and content_column >= previous_indent):
+            if (item and paragraph_open and previous_depth == depth and content_column >= previous_indent
+                    and (not content[item.end():].strip() or (item[1] is not None and int(item[1]) != 1))):
                 item = None
             if item:
                 nested = item
@@ -306,6 +309,7 @@ def table_columns(line):
 def inline_regions(lines, text_length):
     masked_lines, offsets, cursor = [], [], 0
     boundaries = {0, text_length}
+    table_lines = set()
     paragraph_open, in_list, in_table, quote_depth = False, False, False, 0
     for index, (_, line, fenced) in enumerate(lines):
         offsets.append(cursor)
@@ -342,6 +346,7 @@ def inline_regions(lines, text_length):
         if standalone:
             boundaries.update((cursor, cursor + len(line) + 1))
             if in_table:
+                table_lines.add(index + 1)
                 boundaries.update(cursor + pipe.end() for pipe in TABLE_PIPE.finditer(line))
             paragraph_open, in_list = False, bool(item_heading)
         elif not line.strip():
@@ -355,7 +360,7 @@ def inline_regions(lines, text_length):
         masked_lines.append(" " * len(line) if fenced else line)
     ordered = sorted(boundaries)
     blocks = list(zip(ordered, ordered[1:]))
-    return offsets, blocks, "\n".join(masked_lines)
+    return offsets, blocks, "\n".join(masked_lines), table_lines
 
 
 def inline_spans(source, blocks):
@@ -373,7 +378,7 @@ def mask_spans(source, spans):
 def find_refs(text, *, doc=None, plugin=None, dedupe_labels=False):
     text = text.replace("\r\n", "\n")
     lines = list(lines_outside_fences(text))
-    offsets, blocks, source = inline_regions(lines, len(text))
+    offsets, blocks, source, _ = inline_regions(lines, len(text))
     spans = inline_spans(source, blocks)
     raw = list(text)
     masked = mask_spans(source, spans)
@@ -542,13 +547,15 @@ def slug(heading):
 def anchors(text):
     text = text.replace("\r\n", "\n")
     lines = list(lines_outside_fences(text))
-    _, blocks, source = inline_regions(lines, len(text))
-    inline_source = "".join(mask_spans(source, inline_spans(source, blocks)))
-    seen, result = {}, scan_html(lines, inline_source).ids
+    _, blocks, source, table_lines = inline_regions(lines, len(text))
+    source = "".join(mask_spans(source, inline_spans(source, blocks)))
+    destinations = (match for start, end in blocks for _, match in markdown_links(source, start, end))
+    source = "".join(mask_spans(source, destinations))
+    seen, result = {}, scan_html(lines, source).ids
     paragraph = []
-    for _, line, fenced in lines:
+    for number, line, fenced in lines:
         heading = None
-        if not fenced:
+        if not fenced and number not in table_lines:
             atx = re.match(r"^[ ]{0,3}#{1,6}\s+(.*?)\s*#*\s*$", line)
             if atx:
                 heading = atx[1]

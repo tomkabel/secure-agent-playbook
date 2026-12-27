@@ -472,6 +472,13 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
 
+    def test_empty_list_marker_does_not_interrupt_a_paragraph(self):
+        self.write(PLAY, "# Procedure\n\nParagraph about a guide\n1.\n"
+                   "       [Guide](../references/guide.md)\n")
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
     def test_block_containers_keep_linked_files_visible(self):
         self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
         for setup in (
@@ -581,6 +588,16 @@ class PackageTest(unittest.TestCase):
         self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
+    def test_table_followed_by_thematic_break_produces_no_setext_anchor(self):
+        table = "| Field | Value |\n| --- | --- |\n| A | B |\n---\n"
+        self.assertEqual(package.refs.anchors(table), set())
+
+    def test_html_text_in_a_link_title_is_not_an_anchor(self):
+        for title in ('"<a id=notes>"', "'<a id=notes>'", "(<a id=notes>)"):
+            with self.subTest(title=title):
+                text = f"[Guide](https://owasp.org/guide {title})\n"
+                self.assertFalse(package.refs.has_anchor(text, "notes"))
 
     def test_inline_path_can_reference_a_setext_heading(self):
         self.write(PLAY, "# Procedure\n\n`../references/guide.md#reading-notes`\n")
