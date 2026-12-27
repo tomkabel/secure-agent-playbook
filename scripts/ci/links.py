@@ -47,14 +47,13 @@ def cited(root):
         text = path.read_text(encoding="utf-8")
         prefixes = {}
         blocks = list(refs.lines_outside_fences(text, container_prefixes=prefixes))
-        examples = {number for number, _, block in refs.lines_outside_fences(text, recognize_html_containers=False)
-                    if block == "literal"}
+        blocks = refs.mask_html_examples(text, blocks)
         html_urls = {}
-        for number, target in refs.scan_html(blocks, excluded=examples, convert_charrefs=True, container_prefixes=prefixes).urls:
+        for number, target in refs.scan_html(blocks, convert_charrefs=True, container_prefixes=prefixes).urls:
             html_urls.setdefault(number, []).append(target)
         for number, line, block in blocks:
             place = f"{path.relative_to(root).as_posix()}:{number}"
-            if number not in examples and block is None:
+            if block is None:
                 targets = URL.findall(refs.SPAN.sub(" ", line))
             else:
                 targets = (url for target in html_urls.get(number, ()) for url in URL.findall(target))

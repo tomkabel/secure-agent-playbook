@@ -746,6 +746,23 @@ class PackageTest(unittest.TestCase):
         self.assertIn("demo/references/R&notebook.md", files)
         self.assertIn('href="references/R&amp;notebook.md"', files["demo/SKILL.md"])
 
+    def test_rewritten_html_attribute_keeps_filename_template_syntax(self):
+        for placeholder in ("*", "&lt;section&gt;"):
+            with self.subTest(placeholder=placeholder):
+                self.write(SKILL, f'<a href="../../data/asvs/V{placeholder}.md">Sections</a>\n')
+                self.assertEqual(self.run_package(), (0, ""))
+                files = self.read_zip("skills/demo.zip")
+                self.assertIn(f'href="data/asvs/V{placeholder}.md"', files["demo/SKILL.md"])
+                self.assertIn("demo/data/asvs/V1.1.md", files)
+
+    def test_package_ignores_html_links_in_fenced_example_inside_details(self):
+        self.write(SKILL, FILES[SKILL] + '\n<details>\n```html\n'
+                   '<a href="manual.pdf">Example</a>\n\n'
+                   '${CLAUDE_PLUGIN_ROOT}/references/real.md\n```\n</details>\n')
+        self.write(f"{PLUGIN}/references/real.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/real.md", self.read_zip("skills/demo.zip"))
+
     def test_percent_encoded_braces_are_literal_in_an_html_asset_name(self):
         self.write(SKILL, FILES[SKILL] + '\n<img src="../../data/diagrams/%7Bdraft%7D.png?view={preview}">\n')
         self.write(f"{PLUGIN}/data/diagrams/{{draft}}.png", "image bytes")

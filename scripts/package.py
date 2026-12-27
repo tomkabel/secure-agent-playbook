@@ -206,7 +206,10 @@ def rewrite(name, source, plugin, skill, staged):
             if cut is not None:
                 root = skill if target.is_relative_to(skill) else plugin
                 directory = target.relative_to(root).as_posix()
-                new = posixpath.join(posixpath.relpath(directory, here), ref.file_path(path[cut:]))
+                prefix = posixpath.relpath(directory, here)
+                if ref.raw_target is not None:
+                    prefix = quote(prefix, safe="/&")
+                new = posixpath.join(prefix, path[cut:])
                 if here == ".":
                     new = new.removeprefix("./")
             elif target in by_source:
@@ -224,7 +227,9 @@ def rewrite(name, source, plugin, skill, staged):
                 # inline references in the form recognized by archive validation.
                 new = "../" + posixpath.basename(here) + "/" + new
             if ref.raw_target is not None:
-                new = quote(new, safe="/&" if cut is None else "/${}&") + query
+                if cut is None:
+                    new = quote(new, safe="/&")
+                new += query
             new += mark + anchor
         elif ref.html_tag != "img" and "data" in source.relative_to(plugin).parts[:1]:
             new = upstream_url(source, text, ref.target)

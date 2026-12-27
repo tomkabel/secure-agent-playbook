@@ -86,6 +86,8 @@ class RuleTest(unittest.TestCase):
                    '<link rel="canonical" href="https://owasp.org/canonical">\n'
                    '<embed src="https://owasp.org/embedded.pdf">\n'
                    '<object data="https://owasp.org/object.pdf"></object>\n'
+                   '<script src="https://owasp.org/script.js">"https://owasp.org/literal-script"</script>\n'
+                   '<form action="https://owasp.org/search"></form>\n'
                    '<img srcset="https://owasp.org/small.png 1x, data:image/png;base64,AAAA 2x, '
                    'https://owasp.org/large.png 3x">\n'
                    '```text\nhttps://owasp.org/example-path\n\n```\n</details>\n')
@@ -95,6 +97,9 @@ class RuleTest(unittest.TestCase):
         self.assertIn("https://owasp.org/canonical", urls)
         self.assertIn("https://owasp.org/embedded.pdf", urls)
         self.assertIn("https://owasp.org/object.pdf", urls)
+        self.assertIn("https://owasp.org/script.js", urls)
+        self.assertIn("https://owasp.org/search", urls)
+        self.assertNotIn("https://owasp.org/literal-script", urls)
         self.assertIn("https://owasp.org/small.png", urls)
         self.assertIn("https://owasp.org/large.png", urls)
         self.assertNotIn("https://owasp.org/example-path", urls)

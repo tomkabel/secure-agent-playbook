@@ -49,6 +49,9 @@ HTML_DESTINATIONS = {"a": ("href",), "area": ("href",), "audio": ("src",), "bloc
                      "del": ("cite",), "embed": ("src",), "iframe": ("src",), "img": ("src", "srcset"),
                      "ins": ("cite",), "link": ("href",), "object": ("data",), "q": ("cite",), "source": ("src", "srcset"),
                      "track": ("src",), "video": ("src", "poster")}
+URL_ATTRIBUTES = {"action", "archive", "background", "cite", "classid", "codebase", "data", "datasrc",
+                  "formaction", "href", "icon", "imagesrcset", "itemid", "itemtype", "longdesc", "manifest",
+                  "ping", "poster", "profile", "src", "srcset", "usemap", "xlink:href"}
 ATTRIBUTE_ENTITY = re.compile(r"&(#(?:[xX][0-9a-fA-F]+|[0-9]+);?|[A-Za-z][A-Za-z0-9]*;?)")
 HTML_ATTR = re.compile(r"""\s+([^\s="'<>/`]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?""")
 REFERENCE_TITLE = r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\))"""
@@ -202,19 +205,20 @@ class HTMLLinks(HTMLParser):
         if self.literal_tags and tag == self.literal_tags[-1]:
             self.literal_tags.pop()
 
-    def add_destination(self, target, raw, tag, line, column):
+    def add_destination(self, target, raw, tag, line, column, *, bundle):
         if not target or target.startswith("//"):
             return
         if URI_SCHEME.match(target):
             if line in self.block_lines:
                 self.urls.append((line, target))
-        else:
+        elif bundle:
             self.links.append(Ref(line, column, target, "link", raw, html_tag=tag))
 
     def handle_starttag(self, tag, attrs):
         if tag in ("pre", "code"):
             self.literal_tags.append(tag)
-        remaining = set(HTML_DESTINATIONS.get(tag, ())) | {"id"}
+        bundled = HTML_DESTINATIONS.get(tag, ())
+        remaining = URL_ATTRIBUTES | {"id"}
         if tag == "a":
             remaining.add("name")
         text = self.get_starttag_text()
@@ -228,10 +232,10 @@ class HTMLLinks(HTMLParser):
                 if not raw:
                     continue
                 offset = attr.start(group)
-                if name == "srcset":
+                if name in ("srcset", "imagesrcset"):
                     for target, start, end in responsive_image_urls(raw):
                         line, column = self.position_in(text, offset + start)
-                        self.add_destination(target, raw[start:end], tag, line, column)
+                        self.add_destination(target, raw[start:end], tag, line, column, bundle=name in bundled)
                     continue
                 line, column = self.position_in(text, offset)
                 pieces = raw.split("\n")
@@ -242,7 +246,7 @@ class HTMLLinks(HTMLParser):
                     self.ids.add(target)
                     continue
                 target = target.replace("\r", "").replace("\n", "").replace("\t", "").strip()
-                self.add_destination(target, raw, tag, line, column)
+                self.add_destination(target, raw, tag, line, column, bundle=name in bundled)
             if not remaining:
                 break
 
@@ -441,6 +445,14 @@ def lines_outside_fences(text, *, heading_context=None, container_prefixes=None,
             previous_depth = opener_depth
 
 
+def mask_html_examples(text, lines):
+    if not any(block == "html" for _, _, block in lines):
+        return lines
+    examples = {number for number, _, block in lines_outside_fences(text, recognize_html_containers=False)
+                if block == "literal"}
+    return [(number, line, "literal" if number in examples else block) for number, line, block in lines]
+
+
 def markdown_links(text, start, end):
     """Yield a label start and destination match, including nested images."""
     labels = []
@@ -563,6 +575,7 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None):
     text = text.replace("\r\n", "\n")
     prefixes = {}
     lines = list(lines_outside_fences(text, container_prefixes=prefixes))
+    lines = mask_html_examples(text, lines)
     offsets, blocks, source, _, definitions = inline_regions(lines, len(text))
     spans = inline_spans(source, blocks)
     raw = list(text)
@@ -829,6 +842,7 @@ def anchors(text):
     text = text.replace("\r\n", "\n")
     contexts, prefixes = {}, {}
     lines = list(lines_outside_fences(text, heading_context=contexts, container_prefixes=prefixes))
+    lines = mask_html_examples(text, lines)
     _, blocks, source, table_lines, definitions = inline_regions(lines, len(text))
     source = "".join(mask_spans(source, inline_spans(source, blocks)))
     masked = list(source)
