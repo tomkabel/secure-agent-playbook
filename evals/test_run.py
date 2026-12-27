@@ -591,6 +591,17 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(report["detection"]["trials"], 1)
 
+    def test_buffered_unterminated_trigger_result_allows_launcher_cleanup(self):
+        call = assistant("a", use("skill", "Skill", skill="code-security-skills:sca-audit"))
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            code, report, _, _ = self.run_fake([call, final(answer())], "trigger", "--limit", "1",
+                                               cleanup=True, final_newline=False, out=out)
+            [diagnostics] = list((out / "transcripts").glob("*.err"))
+            self.assertIn("launcher cleanup completed", diagnostics.read_text())
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["trials"], 1)
+
     def test_unterminated_result_survives_when_a_descendant_holds_stdout(self):
         started = time.monotonic()
         code, report, _, _ = self.run_fake([final(answer(), cost=.35)], "detection", "--limit", "1",

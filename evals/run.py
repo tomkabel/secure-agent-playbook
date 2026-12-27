@@ -337,10 +337,17 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                                        stdout=subprocess.PIPE, stderr=err, start_new_session=True)
 
             def kill(signum=signal.SIGTERM):
-                try:
-                    os.killpg(process.pid, signum)
-                except ProcessLookupError:
-                    pass
+                if process.returncode is None:
+                    try:
+                        os.killpg(process.pid, signum)
+                    except ProcessLookupError:
+                        pass
+
+            def exited():
+                if hasattr(os, "waitid"):
+                    # Keep the leader’s PID reserved until after the last group signal.
+                    return os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+                return process.poll() is not None
 
             timeout_at = time.monotonic() + cfg["timeout"]
             timer = threading.Timer(cfg["timeout"], kill)
@@ -355,10 +362,23 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                 with selectors.DefaultSelector() as selector:
                     selector.register(process.stdout, selectors.EVENT_READ)
                     pending = bytearray()
+                    stop_requested = None
                     while (remaining := deadline - time.monotonic()) > 0:
-                        if not selector.select(min(remaining, 0.25)):
+                        if stop_requested is not None and not stopped and stream.result is None:
+                            try:
+                                record = object_fields(json.loads(pending))
+                            except ValueError:
+                                record = {}
+                            if record.get("type") == "result":
+                                stream.result = record
+                            elif time.monotonic() - stop_requested >= .05 or not selector.select(0):
+                                stopped = True
+                                kill()
+                                deadline = min(deadline, time.monotonic() + 1)
+                                remaining = deadline - time.monotonic()
+                        if not selector.select(max(0, min(remaining, 0.25))):
                             # A detached descendant can keep stdout open after the launcher exits.
-                            if process.poll() is not None:
+                            if exited():
                                 break
                             continue
                         chunk = process.stdout.read1(65536)
@@ -368,41 +388,32 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                         pending.extend(lines[0])
                         if len(lines) == 1:
                             continue
-                        want_stop = False
                         for raw in [pending, *lines[1:-1]]:
                             line = raw.decode("utf-8", errors="replace")
                             log.write(line + "\n")
                             stream.feed(line)
-                            if (not stopped and not want_stop and stream.result is None
-                                    and cfg["kind"] == "trigger" and time.monotonic() < timeout_at):
-                                want_stop = stream.should_stop(cfg["follow"], plugins)
+                            if (stop_requested is None and stream.result is None and cfg["kind"] == "trigger"
+                                    and time.monotonic() < timeout_at and stream.should_stop(cfg["follow"], plugins)):
+                                stop_requested = time.monotonic()
                         pending = bytearray(lines[-1])
-                        # A CLI result already in hand ends scoring. Allow the foreground
-                        # launcher its normal cleanup time, bounded by the trial timeout.
-                        if want_stop and stream.result is None:
-                            stopped = True
-                            kill()
-                            deadline = min(deadline, time.monotonic() + 1)
                     if pending:
                         line = pending.decode("utf-8", errors="replace")
                         log.write(line)
                         stream.feed(line)
-                        if (not stopped and stream.result is None and cfg["kind"] == "trigger"
-                                and time.monotonic() < timeout_at):
-                            stopped = stream.should_stop(cfg["follow"], plugins)
+                    if not stopped and stream.result is None and cfg["kind"] == "trigger":
+                        stopped = stop_requested is not None or (
+                            time.monotonic() < timeout_at and stream.should_stop(cfg["follow"], plugins))
             finally:
                 process.stdout.close()
                 if stopped or stream.result is None:
                     kill()
                     deadline = min(deadline, time.monotonic() + 1)
-                try:
-                    process.wait(timeout=max(0, deadline - time.monotonic()))
-                except subprocess.TimeoutExpired:
-                    kill(signal.SIGKILL)
-                    process.wait()
-                finally:
-                    timer.cancel()
-                    kill(signal.SIGKILL)  # clean up helpers left in the trial group
+                while not exited() and (remaining := deadline - time.monotonic()) > 0:
+                    time.sleep(min(remaining, .025))
+                timer.cancel()
+                timer.join()
+                kill(signal.SIGKILL)
+                process.wait()
         return stream, stopped, error_path.read_text(encoding="utf-8", errors="replace")
     finally:
         if project.exists():
@@ -486,7 +497,8 @@ def run_kind(kind, args, plugins, auth, out, budget):
     config = {"accounting_version": ACCOUNTING_VERSION, "model": args.model, "follow": cfg["follow"], "max_turns": cfg["max_turns"],
               "trial_budget": cfg["trial_budget"], "seed": args.seed, "claude": claude_version(args),
               "plugins": tree_hash(*plugins), "skills": skill_names(plugins),
-              "data": tree_hash(PROMPTS.parent if kind == "trigger" else DETECTION)}
+              # Legacy runners compare this fingerprint before appending any rows.
+              "data": f"v{ACCOUNTING_VERSION}:{tree_hash(PROMPTS.parent if kind == 'trigger' else DETECTION)}"}
     config_path = out / f"{kind}.config.json"
     if config_path.exists():
         old = json.loads(config_path.read_text(encoding="utf-8"))
