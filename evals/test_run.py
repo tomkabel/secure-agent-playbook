@@ -157,6 +157,16 @@ class TranscriptTest(unittest.TestCase):
         stop = json.dumps({"type": "stream_event", "event": {"type": "message_stop"}})
         self.assertTrue(read([start, call, stop]).should_stop(False, PLUGINS))
 
+    def test_initial_output_count_does_not_complete_the_usage_estimate(self):
+        start = json.dumps({"type": "stream_event", "event": {"type": "message_start",
+            "message": {"id": "a", "usage": {"input_tokens": 1000, "output_tokens": 1}}}})
+        stop = json.dumps({"type": "stream_event", "event": {"type": "message_stop"}})
+        self.assertTrue(read([start, stop]).usage_incomplete())
+
+    def test_multiple_unmatched_replies_make_the_estimate_uncertain(self):
+        stream = read([assistant(None, output=100), assistant(None, output=200)])
+        self.assertTrue(stream.usage_incomplete())
+
     def test_anonymous_reply_after_a_matched_stream_keeps_its_own_charge(self):
         start = json.dumps({"type": "stream_event", "event": {"type": "message_start",
             "message": {"id": "a", "usage": {"input_tokens": 1000}}}})
@@ -709,6 +719,7 @@ class CommandLineTest(unittest.TestCase):
             code, report, _, _ = self.run_fake([], "detection", "--limit", "1", terminal_on_term=terminal)
         self.assertEqual(code, 0)
         self.assertEqual(report["detection"]["cost_usd"], .35)
+        self.assertEqual(report["detection"]["missing"], 1)
 
     def test_stopping_at_the_next_turn_records_unfinished_usage(self):
         next_turn = json.dumps({"type": "stream_event", "event": {

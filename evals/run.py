@@ -139,6 +139,8 @@ class Transcript:
         self.malformed_turns = set()
         self.unknown_turn = None
         self.unidentified_usage = None
+        self.unmatched_replies = 0
+        self.active_final_output = False
         self.unidentified_streams = []
         self.anonymous_usage = None
         self.anonymous_first_unknown = False
@@ -151,6 +153,7 @@ class Transcript:
         self.tools = []
         self.ok = set()
         self.result = None
+        self.timed_out = False
         self.open = None  # id of the message whose final token count has not arrived
 
     def feed(self, line):
@@ -167,7 +170,8 @@ class Transcript:
                 start = object_fields(part.get("message"))
                 ident = start.get("id")
                 usage = usage_counters(start.get("usage"))
-                self.earlier_open_usage |= self.open is not None or self.unidentified_open
+                self.earlier_open_usage |= (self.open is not None or self.unidentified_open) and not self.active_final_output
+                self.active_final_output = False
                 if self.anonymous_usage is not None:
                     self.unidentified_streams.append(self.anonymous_usage)
                     self.anonymous_usage = None
@@ -193,13 +197,11 @@ class Transcript:
                 elif self.anonymous_usage is not None:
                     self.anonymous_usage = merge_usage(self.anonymous_usage, usage)
                 if "output_tokens" in usage:
+                    self.active_final_output = True
                     self.open = None
                     self.unidentified_open = False
             elif part.get("type") == "message_stop":
-                if self.open:
-                    self.earlier_open_usage |= "output_tokens" not in self.usage[self.open]
-                elif self.unidentified_open:
-                    self.earlier_open_usage |= "output_tokens" not in (self.anonymous_usage or {})
+                self.earlier_open_usage |= (self.open is not None or self.unidentified_open) and not self.active_final_output
                 self.open = None
                 self.unidentified_open = False
         elif kind == "assistant":
@@ -212,12 +214,16 @@ class Transcript:
                 if active:
                     self.usage[active] = merge_usage(self.usage[active], usage)
                     self.active_stream_matched = True
+                    self.active_final_output |= "output_tokens" in usage
                 elif self.anonymous_usage is not None:
                     self.anonymous_usage = merge_usage(self.anonymous_usage, usage)
                     self.anonymous_had_assistant = True
+                    self.active_final_output |= "output_tokens" in usage
                 else:
+                    self.unmatched_replies += 1
                     self.unidentified_usage = merge_usage(self.unidentified_usage or {}, usage)
                 return
+            final_output = "output_tokens" in usage
             if self.anonymous_usage is not None and ident not in self.usage:
                 usage = merge_usage(self.anonymous_usage, usage)
                 self.active_stream_id = ident
@@ -229,6 +235,7 @@ class Transcript:
             self.usage[ident] = merge_usage(self.usage.get(ident, {}), usage)
             if ident == self.active_stream_id:
                 self.active_stream_matched = True
+                self.active_final_output |= final_output
             turn = list(self.usage).index(ident) + 1
             content = message.get("content")
             if not isinstance(content, list):
@@ -330,7 +337,8 @@ class Transcript:
         usage = [*self.usage.values(), *self.unidentified_streams]
         usage.extend(counters for counters in (self.anonymous_usage, self.unidentified_usage)
                      if counters is not None)
-        return self.earlier_open_usage or not usage or any(not required <= counters.keys() for counters in usage)
+        return (self.earlier_open_usage or self.unmatched_replies > 1 or not usage
+                or any(not required <= counters.keys() for counters in usage))
 
     def cost(self):
         """(USD or None, estimated). Prefer the CLI's cost, then price its usage."""
@@ -490,21 +498,28 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
 
             timeout_at = time.monotonic() + cfg["timeout"]
             termination_lock = threading.Lock()
-            termination_sent = False
+            termination_reason = stop_requested = result_received = None
 
-            def terminate():
-                nonlocal termination_sent
+            def terminate(reason):
+                nonlocal termination_reason
                 with termination_lock:
-                    if not termination_sent:
-                        termination_sent = True
+                    if termination_reason is None:
+                        if reason == "timeout" and stop_requested is not None:
+                            reason = "trigger"
+                        termination_reason = reason
                         kill()
-                        return True
-                    return False
 
-            timer = threading.Timer(cfg["timeout"], terminate)
+            def consume(raw, newline):
+                nonlocal result_received
+                line = raw.decode("utf-8", errors="replace")
+                log.write(line + newline)
+                stream.feed(line)
+                if stream.result is not None and result_received is None:
+                    result_received = time.monotonic()
+
+            timer = threading.Timer(cfg["timeout"], terminate, args=("timeout",))
             timer.start()
             deadline = timeout_at + 10
-            runner_stopped = False
             try:
                 try:
                     process.stdin.write(trial["prompt"].encode("utf-8"))
@@ -514,7 +529,6 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                 with selectors.DefaultSelector() as selector:
                     selector.register(process.stdout, selectors.EVENT_READ)
                     pending = bytearray()
-                    stop_requested = None
                     while (remaining := deadline - time.monotonic()) > 0:
                         poll_timeout = .25
                         launcher_exited = exited()
@@ -528,12 +542,13 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                                 record = {}
                             if record.get("type") == "result":
                                 stream.result = record
+                                result_received = time.monotonic()
                             else:
                                 settle = stop_requested + .15 - time.monotonic()
                                 if settle <= 0:
                                     stopped = True
                                     if not launcher_exited:
-                                        runner_stopped = terminate()
+                                        terminate("trigger")
                                         deadline = min(deadline, time.monotonic() + 10)
                                     remaining = deadline - time.monotonic()
                                 else:
@@ -551,17 +566,13 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                         if len(lines) == 1:
                             continue
                         for raw in [pending, *lines[1:-1]]:
-                            line = raw.decode("utf-8", errors="replace")
-                            log.write(line + "\n")
-                            stream.feed(line)
+                            consume(raw, "\n")
                             if (stop_requested is None and stream.result is None and cfg["kind"] == "trigger"
                                     and time.monotonic() < timeout_at and stream.should_stop(cfg["follow"], plugins)):
                                 stop_requested = time.monotonic()
                         pending = bytearray(lines[-1])
                     if pending:
-                        line = pending.decode("utf-8", errors="replace")
-                        log.write(line)
-                        stream.feed(line)
+                        consume(pending, "")
                     if not stopped and stream.result is None and cfg["kind"] == "trigger":
                         stopped = stop_requested is not None or (
                             time.monotonic() < timeout_at and stream.should_stop(cfg["follow"], plugins))
@@ -569,7 +580,7 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                 try:
                     process.stdout.close()
                     if (stopped or stream.result is None) and not exited():
-                        runner_stopped |= terminate() and stopped
+                        terminate("trigger" if stopped else "no_result")
                         deadline = min(deadline, time.monotonic() + 10)
                     while not exited() and (remaining := deadline - time.monotonic()) > 0:
                         time.sleep(min(remaining, .025))
@@ -580,9 +591,10 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                         kill(signal.SIGKILL)
                         status = process.wait()
         stderr = error_path.read_text(encoding="utf-8", errors="replace")
+        stream.timed_out = termination_reason == "timeout" and (result_received is None or result_received >= timeout_at)
         if stream.result is None and status:
             intentional = status in (-signal.SIGTERM, -signal.SIGKILL, 128 + signal.SIGTERM, 128 + signal.SIGKILL)
-            stopped = stopped and runner_stopped and intentional
+            stopped = stopped and termination_reason == "trigger" and intentional
             if not stopped:
                 stderr = f"{stderr}\nlauncher exited with status {status}"
         return stream, stopped, stderr
@@ -630,8 +642,10 @@ def run_trial(trial, cfg, args, plugins, auth, out):
                 follow_up_incomplete = follow and not opened
         observed_turns = max(len(stream.usage), stream.unknown_turn or 0)
         incomplete = trigger and call is None and not stream.trigger_window_complete(observed_turns)
-        missing = incomplete or (not result and not stopped) or (failed and not decided)
-        error = "incomplete assistant evidence in trigger window" if incomplete else ""
+        missing = stream.timed_out or incomplete or (not result and not stopped) or (failed and not decided)
+        error = "launcher timed out" if stream.timed_out else ""
+        if incomplete:
+            error = (error + " incomplete assistant evidence in trigger window").strip()
         if missing or failed:
             error = " ".join(str(part).strip() for part in [error, result.get("result"), *errors, stderr] if part).strip()
         fatal = missing and any(s in error.lower() for s in FATAL)
