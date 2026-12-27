@@ -319,6 +319,22 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
 
+    def test_bracketed_reference_in_wrapped_code_is_staged(self):
+        self.write(PLAY, "# Procedure\n\n`\n[../references/guide.md]\n`\n")
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
+    def test_url_query_in_wrapped_code_does_not_require_a_local_path(self):
+        self.write(PLAY, "# Procedure\n\n`curl\nhttps://example.invalid/?doc=data/reports/`\n")
+        self.assertEqual(self.run_package(), (0, ""))
+
+    def test_list_quote_with_four_more_spaces_does_not_open_a_fence(self):
+        self.write(PLAY, "# Procedure\n\n- >     ```text\n  >\n  > [Guide](../references/guide.md)\n")
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
     def test_wrapped_quoted_code_path_needs_no_space_after_quote_marker(self):
         self.write(PLAY, "# Procedure\n\n> `\n>../data/asvs/V1.1.md\n> `\n")
         self.assertEqual(self.run_package(), (0, ""))

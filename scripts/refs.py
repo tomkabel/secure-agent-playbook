@@ -41,10 +41,10 @@ URI_SCHEME = re.compile(r"[a-z][a-z0-9+.-]*:", re.I)
 FOLDERS = r"(?:plays|templates|data|references)"
 END = r"[^\s\"'`)\],;|]*"
 SPAN_PATH = re.compile(
-    rf"(?<![^\s(\"'=])(?:\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}|(?:\.\./)*{FOLDERS}/{END})"
+    rf"(?<![^\s(\[\"'=])(?:\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}|(?:\.\./)*{FOLDERS}/{END})"
 )
 LINE_SPAN_PATH = re.compile(
-    rf"(?<![^\s(\"'=])(?:\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}|(?:\.\./)*{FOLDERS}/{END})"
+    rf"(?<![^\s(\[\"'=])(?:\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}|(?:\.\./)*{FOLDERS}/{END})"
 )
 PROSE_PATH = re.compile(rf"(?<![\w/.\-}}])(?:\.\./)*{FOLDERS}/[\w./<>*#-]*\.md(?![\w/-]|\.[\w])")
 VAR_PATH = re.compile(rf"\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}")
@@ -121,7 +121,11 @@ def lines_outside_fences(text):
         if item and (inner_quote := QUOTE_START.match(block_content)):
             opener_depth += inner_quote[0].count(">")
             block_content = block_content[inner_quote.end():]
-        relative_indent = 0 if item else content_column - list_indent(depth)
+        if item:
+            margin = block_content[:len(block_content) - len(block_content.lstrip(" \t"))]
+            relative_indent = len(margin.expandtabs(4))
+        else:
+            relative_indent = content_column - list_indent(depth)
         if not fence and not raw_end and (
                 (relative_indent >= 4 and (indented_code or not paragraph_open))
                 or (indented_code and not content.strip() and previous_depth == depth)):
@@ -290,7 +294,8 @@ def find_refs(text, *, doc=None, plugin=None):
             quote = QUOTE_START.match(line)
             if quote:
                 code_lines[index] = " " * quote.end() + line[quote.end():]
-        for match in SPAN_PATH.finditer("\n".join(code_lines)):
+        code = EXTERNAL_URL.sub(lambda url: " " * len(url[0]), "\n".join(code_lines))
+        for match in SPAN_PATH.finditer(code):
             position = span.start(2) + match.start()
             index = bisect_right(offsets, position) - 1
             code_paths.setdefault(index, []).append((position - offsets[index], match[0]))
@@ -321,7 +326,8 @@ def find_refs(text, *, doc=None, plugin=None):
             # Preserve the inline-path coverage of the line-oriented parser.
             raw_line = "".join(raw[start : start + len(line)])
             for span in LINE_SPAN.finditer(raw_line):
-                for match in LINE_SPAN_PATH.finditer(span[2]):
+                code = EXTERNAL_URL.sub(lambda url: " " * len(url[0]), span[2])
+                for match in LINE_SPAN_PATH.finditer(code):
                     add(span.start(2) + match.start(), match[0])
             for match in PROSE_PATH.finditer(masked_line):
                 add(match.start(), match[0])
