@@ -29,6 +29,7 @@ HTML_INLINE = r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>
 BRACKETS = re.compile(HTML_INLINE + r"|\\[^\n]|[\[\]]|\n[ \t]*\n")
 LINE_SPAN = re.compile(r"(`+)(.+?)\1")
 LINK_DESTINATION = re.compile(r"\]\([ \t]*<?([^)<>\s]+)>?(?:[ \t]+\"[^\n\"]*\")?[ \t]*\)")
+URI_SCHEME = re.compile(r"[a-z][a-z0-9+.-]*:", re.I)
 FOLDERS = r"(?:plays|templates|data|references)"
 END = r"[^\s\"'`)\],;|]*"
 SPAN_PATH = re.compile(
@@ -84,11 +85,9 @@ def lines_outside_fences(text):
             if raw_end.search(content):
                 raw_end = None
             continue
-        # A quote marker consumes one optional whitespace character. Four
-        # remaining leading columns indicate indented code inside the quote.
-        indent = len(content) - len(content.lstrip(" \t"))
-        quoted_indent = content[:indent].expandtabs(4)
-        match = None if quote and len(quoted_indent) >= 4 else FENCE.match(content)
+        # Four leading columns after the quote and any list marker indicate indented code.
+        relative_indent = content_column - list_indents.get(depth, 0)
+        match = None if quote and relative_indent >= 4 else FENCE.match(content)
         if fence:
             yield number, line, True
             if (match and depth == fence_depth and match[1][0] == fence[0]
@@ -182,7 +181,7 @@ def find_refs(text, *, doc=None, plugin=None):
     destinations = (link for start, end in blocks for link in markdown_links(source, start, end))
     for label_start, match in destinations:
         target = match[1].rstrip(".:")
-        if target and not re.match(r"[a-z][a-z0-9+.-]*:", target, re.I):
+        if target and not URI_SCHEME.match(match[1]):
             line_index = bisect_right(offsets, match.start(1)) - 1
             start = match.start(1) - offsets[line_index]
             links.setdefault(line_index, {})[start] = Ref(line_index + 1, start, target, "link")
@@ -202,7 +201,7 @@ def find_refs(text, *, doc=None, plugin=None):
         line_scan = LINE_SPAN.sub(lambda span: " " * len(span[0]), line)
         for match in LINK_DESTINATION.finditer(line_scan):
             target = match[1].rstrip(".:")
-            if target and not re.match(r"[a-z][a-z0-9+.-]*:", target, re.I):
+            if target and not URI_SCHEME.match(match[1]):
                 links.setdefault(index, {}).setdefault(match.start(1), Ref(number, match.start(1), target, "link"))
             start = offsets[index] + match.start()
             end = offsets[index] + match.end()

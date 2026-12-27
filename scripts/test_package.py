@@ -281,6 +281,17 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
 
+    def test_quoted_list_closer_uses_indentation_relative_to_the_list(self):
+        self.write(PLAY, "# Procedure\n\n> - Example\n>   ```text\n>   Example\n"
+                   ">     ```\n>   [Guide](../references/guide.md)\n")
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
+    def test_empty_mailto_destination_is_an_external_link(self):
+        self.write(PLAY, "# Procedure\n\n[Email the team](mailto:)\n")
+        self.assertEqual(self.run_package(), (0, ""))
+
     def test_quote_list_fence_ends_when_the_list_ends(self):
         self.write(PLAY, "# Procedure\n\n> - Example\n>   ```text\n>   Contents\n"
                    "> [Guide](../references/guide.md)\n")
