@@ -161,8 +161,7 @@ def rewrite(name, source, plugin, skill, staged):
         relative = ref.target.startswith(("../", "./")) or ref.target.startswith(refs.ROOT_VAR)
         if (ref.kind == "path" and not relative) or ref.target.startswith("#"):
             continue
-        target = refs.resolve(source, plugin, ref)
-        path, mark, anchor = ref.partition_target()
+        target, (path, mark, anchor) = refs.resolve_reference(source, plugin, ref)
         new = None
         if target.exists() and target.is_relative_to(plugin):
             cut = refs.placeholder_start(path)
@@ -196,6 +195,15 @@ def rewrite(name, source, plugin, skill, staged):
     return "\n".join(lines).encode("utf-8")
 
 
+def archive_path(name, target, rooted):
+    if not target:
+        return name
+    target = target.replace(refs.ROOT_VAR, "/")
+    base = "" if rooted or target.startswith("/") else posixpath.dirname(name)
+    path = posixpath.normpath(posixpath.join(base, target.lstrip("/")))
+    return "" if path == "." else path
+
+
 def check_links(entries):
     """Every relative link in the staged tree must reach a staged file."""
     folders = {""}
@@ -210,17 +218,14 @@ def check_links(entries):
             continue
         for ref in refs.find_refs(content.decode("utf-8")):
             relative = ref.target.startswith(("../", "./")) or ref.target.startswith(refs.ROOT_VAR)
-            target, _, fragment = ref.partition_target()
+            rooted = ref.kind == "path" and not relative
+            target, _, fragment = ref.partition_target(lambda path: archive_path(name, path, rooted) in entries)
             template = refs.placeholder_start(target)
             if ref.kind == "path" and not relative and template is None and not fragment:
                 continue
             if template is not None:
                 target, fragment = target[:template] or ".", ""
-            target = target.replace(refs.ROOT_VAR, "/")
-            rooted = ref.kind == "path" and not relative or target.startswith("/")
-            base = "" if rooted else posixpath.dirname(name)
-            path = posixpath.normpath(posixpath.join(base, target.lstrip("/"))) if target else name
-            path = "" if path == "." else path
+            path = archive_path(name, target, rooted)
             if path not in entries and path not in folders:
                 broken.append(f"{name}:{ref.line}: {ref.target}")
             elif (fragment and path in entries

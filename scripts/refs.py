@@ -10,6 +10,7 @@ ${CLAUDE_PLUGIN_ROOT}/.
 import os
 import re
 from bisect import bisect_right
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import unquote
@@ -34,8 +35,6 @@ HTML_BLOCK = re.compile(
     r"title|tr|track|ul)(?=[\s>]|/>|$)", re.I,
 )
 HTML_INLINE = r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>"""
-HTML_TAG = re.compile(HTML_INLINE)
-HTML_LINK_TAG = re.compile(r"<(a|img)[ \t]", re.I)
 HTML_ATTR = re.compile(r"""\s+([^\s="'<>/`]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?""")
 LINK_DEFINITION = re.compile(
     r"""^[ \t]{0,3}\[(?!\^)(?:\\.|[^\[\]\\])+\]:[ \t]*(?:<[^<>]*>|\S+)"""
@@ -66,15 +65,45 @@ class Ref(NamedTuple):
     target: str  # as written, anchor included
     kind: str  # "link" or "path"
 
-    def partition_target(self):
+    def partition_target(self, literal_exists=None):
         if self.kind == "link":
             return self.target.partition("#")
         # Inline paths are filenames. A hash after .md can introduce a heading.
         mark = INLINE_FRAGMENT.search(self.target)
-        if mark:
+        if mark and (literal_exists is None or not literal_exists(self.target)):
             return self.target[:mark.start()], "#", self.target[mark.end():]
         return self.target, "", ""
 
+
+
+class HTMLLinks(HTMLParser):
+    CDATA_CONTENT_ELEMENTS = HTMLParser.CDATA_CONTENT_ELEMENTS + ("textarea", "title")
+
+    def __init__(self):
+        super().__init__()
+        self.links = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag not in ("a", "img"):
+            return
+        name = "href" if tag == "a" else "src"
+        text = self.get_starttag_text()
+        for attr in HTML_ATTR.finditer(text, len(tag) + 1):
+            if attr[1].lower() != name:
+                continue
+            for group in (2, 3, 4):
+                target = attr[group]
+                if not target or target.startswith("//") or URI_SCHEME.match(target):
+                    continue
+                line, column = self.getpos()
+                prefix = text[:attr.start(group)]
+                if "\n" in prefix:
+                    line += prefix.count("\n")
+                    column = len(prefix.rsplit("\n", 1)[1])
+                else:
+                    column += len(prefix)
+                self.links.append(Ref(line, column, target, "link"))
+            break
 
 
 def leading_columns(text, prefix=""):
@@ -267,7 +296,13 @@ def find_refs(text, *, doc=None, plugin=None):
                         and TABLE_DELIMITER.fullmatch(next_content)
                         and table_columns(content) == table_columns(next_content))
         definition = not paragraph_open and LINK_DEFINITION.fullmatch(content)
-        standalone = (fenced or BLOCK_LINE.match(structural_content) or in_table or definition
+        item_content = content
+        marker = PLAIN_LIST_ITEM.match(item_content) if item else None
+        while marker and not BLOCK_LINE.fullmatch(item_content):
+            item_content = item_content[marker.end():]
+            marker = PLAIN_LIST_ITEM.match(item_content)
+        item_heading = item and item_content.lstrip().startswith("#") and BLOCK_LINE.match(item_content.lstrip())
+        standalone = (fenced or BLOCK_LINE.match(structural_content) or in_table or definition or item_heading
                       or (quote and not content.strip()))
         if not quote and paragraph_open and line.strip() and not standalone and not item:
             depth = quote_depth  # a lazy continuation of the quoted paragraph
@@ -278,7 +313,7 @@ def find_refs(text, *, doc=None, plugin=None):
             boundaries.update((cursor, cursor + len(line) + 1))
             if in_table:
                 boundaries.update(cursor + pipe.end() for pipe in TABLE_PIPE.finditer(line))
-            paragraph_open, in_list = False, False
+            paragraph_open, in_list = False, bool(item_heading)
         elif not line.strip():
             paragraph_open = False
         elif item and (in_list or not paragraph_open or item[1] is None or int(item[1]) == 1):
@@ -314,22 +349,11 @@ def find_refs(text, *, doc=None, plugin=None):
         masked[match.start() : match.end()] = " " * len(match[0])
 
     html = "\n".join(line if block == "html" else " " * len(line) for _, line, block in lines)
-    for tag in HTML_TAG.finditer(html):
-        element = HTML_LINK_TAG.match(tag[0])
-        if not element:
-            continue
-        name = "href" if element[1].lower() == "a" else "src"
-        for attr in HTML_ATTR.finditer(tag[0], element.end() - 1):
-            if attr[1].lower() != name:
-                continue
-            for group in (2, 3, 4):
-                target = attr[group]
-                if target and not target.startswith("//") and not URI_SCHEME.match(target):
-                    position = tag.start() + attr.start(group)
-                    index = bisect_right(offsets, position) - 1
-                    start = position - offsets[index]
-                    links.setdefault(index, {})[start] = Ref(index + 1, start, target, "link")
-            break
+    html_links = HTMLLinks()
+    html_links.feed(html)
+    html_links.close()
+    for ref in html_links.links:
+        links.setdefault(ref.line - 1, {})[ref.start] = ref
 
     for match in EXTERNAL_URL.finditer("".join(masked)):
         raw[match.start() : match.end()] = masked[match.start() : match.end()] = " " * len(match[0])
@@ -412,16 +436,24 @@ def placeholder_start(target):
     return target.rfind("/", 0, match.start()) + 1 if match else None
 
 
+def resolve_reference(doc, plugin, ref):
+    parts = ref.partition_target(lambda path: resolve_path(doc, plugin, ref, path, expand_placeholder=False).is_file())
+    return resolve_path(doc, plugin, ref, parts[0]), parts
+
+
 def resolve(doc, plugin, ref):
+    return resolve_reference(doc, plugin, ref)[0]
+
+
+def resolve_path(doc, plugin, ref, target, *, expand_placeholder=True):
     """Return the path a reference points at, lexically normalised.
 
     A placeholder such as data/masvs/MASVS-<GROUP>.md resolves to the folder
     in front of it. A bare anchor resolves to the document itself.
     """
-    target, _, _ = ref.partition_target()
     if not target:
         return Path(doc)
-    cut = placeholder_start(target)
+    cut = placeholder_start(target) if expand_placeholder else None
     if cut is not None:
         target = target[:cut]
     if target.startswith(ROOT_VAR):
@@ -460,10 +492,22 @@ def slug(heading):
 
 def anchors(text):
     seen, result = {}, set()
+    paragraph = []
     for _, line, fenced in lines_outside_fences(text):
-        match = None if fenced else re.match(r"#{1,6}\s+(.*?)\s*#*\s*$", line)
-        if match:
-            name = slug(match[1])
+        heading = None
+        if not fenced:
+            atx = re.match(r"^[ ]{0,3}#{1,6}\s+(.*?)\s*#*\s*$", line)
+            if atx:
+                heading = atx[1]
+            elif paragraph and re.fullmatch(r"[ ]{0,3}(?:=+|-+)[ \t]*", line):
+                heading = " ".join(paragraph)
+            elif line.strip() and not (BLOCK_LINE.match(line) or LIST_ITEM.match(line)
+                                       or LINK_DEFINITION.fullmatch(line) or QUOTE_START.match(line)):
+                paragraph.append(line.strip())
+                continue
+        paragraph.clear()
+        if heading is not None:
+            name = slug(heading)
             count = seen.get(name, 0)
             seen[name] = count + 1
             result.add(f"{name}-{count}" if count else name)

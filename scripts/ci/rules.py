@@ -140,7 +140,7 @@ def references_resolve(repo):
         for path in docs:
             doc, text = repo.root / path, repo.read(path)
             for ref in refs.find_refs(text, doc=doc, plugin=base):
-                target = refs.resolve(doc, base, ref)
+                target, (_, _, fragment) = refs.resolve_reference(doc, base, ref)
                 if path in plays and ref.target.startswith("data/") and (ref.kind == "path" or not target.exists()):
                     root_ref = ref._replace(target=refs.ROOT_VAR + ref.target)
                     root_target = refs.resolve(doc, base, root_ref)
@@ -153,7 +153,6 @@ def references_resolve(repo):
                 elif not target.exists():
                     yield path, ref.line, f"{ref.target} does not exist in the plugin"
                 elif target.suffix.lower() == ".md" and target.is_file():
-                    _, _, fragment = ref.partition_target()
                     if fragment and not refs.has_anchor(target.read_text(encoding="utf-8"), fragment):
                         yield path, ref.line, f"no heading for anchor {ref.target}"
 

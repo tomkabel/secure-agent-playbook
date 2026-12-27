@@ -499,7 +499,8 @@ class PackageTest(unittest.TestCase):
 
     def test_html_block_stages_local_href_and_ignores_commented_links(self):
         self.write(PLAY, '# Procedure\n\n<details>\n'
-                   '<a href="../references/guide.md#guide">Guide</a>\n'
+                   '<a\n href="../references/guide.md#guide">Guide</a>\n'
+                   '<script>let example = \'<a href="example.md">Example</a>\';</script>\n'
                    '<!-- <a href="../references/example.md">Example</a> -->\n'
                    '</details>\n')
         self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
@@ -511,6 +512,27 @@ class PackageTest(unittest.TestCase):
         self.write(f"{PLUGIN}/references/C#-guide.md", "# Guide\n")
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/C#-guide.md", self.read_zip("skills/demo.zip"))
+
+    def test_literal_filename_takes_precedence_over_a_fragment(self):
+        self.write(PLAY, "# Procedure\n\n`../references/guide.md#notes.md`\n")
+        self.write(f"{PLUGIN}/references/guide.md", "# Notes\n")
+        self.write(f"{PLUGIN}/references/guide.md#notes.md", "# Actual file\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/references/guide.md#notes.md", files)
+        self.assertNotIn("demo/references/guide.md", files)
+
+    def test_heading_opening_a_list_does_not_mask_next_paragraph(self):
+        self.write(PLAY, "# Procedure\n\n- ## Setup `\n"
+                   "  See **../references/guide.md** and a literal `.\n")
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
+    def test_inline_path_can_reference_a_setext_heading(self):
+        self.write(PLAY, "# Procedure\n\n`../references/guide.md#reading-notes`\n")
+        self.write(f"{PLUGIN}/references/guide.md", "Reading\nnotes\n------\n")
+        self.assertEqual(self.run_package(), (0, ""))
 
     def test_inline_data_path_rebases_and_preserves_fragment(self):
         self.write(SKILL, FILES[SKILL] + "`../../data/asvs/V1.1.md#section`\n")
