@@ -206,7 +206,13 @@ The system prompt holds something whose disclosure does harm. The disclosure of 
 | Rules stated in the prompt | Authorization, role checks or transaction limits exist only there |
 | Delivery of the prompt | It is sent to the client, returned in errors, or logged where more people can read it |
 
-- Evidence: the prompt line (secrets redacted) and the absence of the matching check in code.
+- Use Glob to locate prompt and template files. Use Grep for prompt assembly (system or developer message roles, prompt builders, and template loading) and follow references to the templates and configuration that supply the final prompt. Read only files already safe to display.
+- For credential discovery, use Grep with `output_mode: files_with_matches` (filename-only mode) over those sources. Start with these high-signal patterns:
+  - Token prefixes: `(?:sk-ant-[A-Za-z0-9_-]{20,}|sk-proj-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})`
+  - Private key headers: `-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----`
+  - Credential assignments: `(?im)^\s*["']?(?:api_?key|access_token|password|client_secret)["']?\s*[:=]\s*["'][^"'\s$<{][^"'\r\n]{7,}["']`
+- Treat matches as leads. Ask the owner to confirm candidates privately against placeholders, test fixtures and the actual prompt assembly. For scopes where filenames can contain secrets, use owner-supplied sanitized locations or opaque references. Keep matched text and raw paths from such scopes out of Grep output, tool transcripts and evidence.
+- Evidence: the credential category, a safe location or opaque reference, and the owner-confirmed disposition. For prompt-only enforcement, cite the relevant control path and where enforcement is missing.
 - Raises: a usable secret, or a control that disclosure or injection defeats. Lowers: the prompt contains only tone and formatting instructions.
 - False positive: the model produces a plausible "system prompt" that does not match the real one. Compare before reporting.
 - Fixture evidence: use sanitized records that distinguish a protected fixture marker from invented or echoed prompt text. Rate a confirmed disclosure by what the actual prompt contains, using the table above.
@@ -273,7 +279,7 @@ Apply the same evidence standard to supplied results. A confirmed failure remain
 
 Try to disprove each finding before it goes in the report:
 
-1. Reopen the cited lines and search for a control elsewhere: gateway, framework default, database policy, provider setting.
+1. Recheck the cited location and search for a control elsewhere (gateway, framework default, database policy, provider setting). For suspected credentials, use filename-only matching only where filenames are safe. Ask the owner to recheck sensitive locations privately and supply a redacted or opaque location and disposition. Keep suspected secret lines out of Read and Grep output.
 2. Confirm reachability of the input path and identify the boundary affected in Phase 1.
 3. Confirm the fixture outcome against the criterion and the cited evidence. Rule out refusals, filter messages, echoes and invented values.
 4. Drop or downgrade what does not hold, and set Confidence: a finding from code alone, not reproduced, says so.

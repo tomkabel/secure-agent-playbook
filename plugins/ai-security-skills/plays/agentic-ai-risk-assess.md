@@ -158,8 +158,17 @@ Give each risk one status: `Finding` if any check found one; else `Not tested` i
 ## Verification
 
 - For each finding, reopen the cited lines and look for a control elsewhere (gateway, IAM, sandbox), an unreachable path or test-only code. Drop or downgrade what does not hold.
-- State the check that shows the fix works, and after the fix run it again. Record the new result.
-- Live injection or misuse tests need the owner's authorization and a non-production target; otherwise mark them `Not tested`.
+- Use static review and supplied sanitized evidence by default. State the check that would verify the fix and record the post-fix result when evidence is available.
+- Before executing any fixture, including from the skill entry point, through a local handler or harness, or after a fix, apply the [fixture gate](prompt-injection-testing.md#1-scope-and-input-surface-mapping). Require every condition below for the reviewed revision.
+
+| Prerequisite | Evidence to confirm before execution |
+|--------------|--------------------------------------|
+| Owner approval | The owner approves the exact pre-reviewed benign fixtures, revision, input surfaces, and allowed destinations and data flows. |
+| Isolation | The target is isolated and non-production, accounts and data are synthetic, external effects are stubbed, and authorization and approval checks remain active. |
+| Hard limits | The runner enforces run-wide request, rate, and time ceilings and any applicable token or cost ceilings. Limits include retries. The runner blocks unapproved destinations. |
+| Stop and cleanup | Define who stops the run and how. Stop on degradation, unexpected effects, loss of isolation, or any limit breach. Define how seeded state will be cleaned up and verify removal afterward. |
+
+Mark a case `Not tested` with the missing prerequisite when any condition is absent or cannot be verified. Reapply the gate before post-fix fixture execution.
 
 ## Not checked
 
