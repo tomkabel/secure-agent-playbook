@@ -407,6 +407,22 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/data/asvs/V1.1.md", self.read_zip("skills/demo.zip"))
 
+    def test_mismatched_table_columns_do_not_split_an_inline_code_example(self):
+        self.write(PLAY, "# Procedure\n\nLabel `literal | [Example](example.md)`\n"
+                   "--- | --- | ---\n")
+        self.assertEqual(self.run_package(), (0, ""))
+
+    def test_link_to_heading_after_crlf_html_block_is_valid(self):
+        self.write(PLAY, "# Procedure\n\n[Details](../references/guide.md#details)\n")
+        (self.root / PLUGIN / "references" / "guide.md").write_bytes(b"<div>Notice</div>\r\n\r\n# Details\r\n")
+        self.assertEqual(self.run_package(), (0, ""))
+
+    def test_nested_list_markers_on_one_line_keep_a_later_link_visible(self):
+        self.write(PLAY, "# Procedure\n\n- - - Setup\n\n      [Guide](../references/guide.md)\n")
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
     def test_table_rows_without_cell_separators_stay_separate(self):
         self.write(PLAY, "# Procedure\n\nResource | Evidence\n--- | ---\n"
                    "Literal `\nDataset ../data/asvs/V1.1.md and a literal `\n")

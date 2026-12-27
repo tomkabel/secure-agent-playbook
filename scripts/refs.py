@@ -70,7 +70,7 @@ def lines_outside_fences(text):
         stack = list_indents.get(level)
         return stack[-1] if stack else 0
 
-    for number, line in enumerate(text.split("\n"), 1):
+    for number, line in enumerate(text.replace("\r\n", "\n").split("\n"), 1):
         quote = QUOTE_START.match(line)
         depth = quote[0].count(">") if quote else 0
         content = line[quote.end():] if quote else line
@@ -86,6 +86,7 @@ def lines_outside_fences(text):
                                    or (depth == block_depth and content.strip() and content_column < inner_indent)):
             fence, raw_end = None, None
         item = None
+        marker_end = 0
         block_line = BLOCK_LINE.match(content.lstrip())
         if not fence and not raw_end:
             list_indents = {level: indent for level, indent in list_indents.items() if level <= depth}
@@ -108,9 +109,14 @@ def lines_outside_fences(text):
                     and previous_depth == depth and content_column >= previous_indent):
                 item = None
             if item:
-                marker = item[0].expandtabs(4)
-                stack.append(len(marker) + (not marker.endswith(" ")))
-        block_content = content[item.end():] if item else content
+                nested = item
+                while nested:
+                    marker_end += nested.end()
+                    marker = content[:marker_end].expandtabs(4)
+                    stack.append(len(marker) + (not marker.endswith(" ")))
+                    remainder = content[marker_end:]
+                    nested = None if BLOCK_LINE.fullmatch(remainder) else PLAIN_LIST_ITEM.match(remainder)
+        block_content = content[marker_end:]
         opener_depth = depth
         if item and (inner_quote := QUOTE_START.match(block_content)):
             opener_depth += inner_quote[0].count(">")
@@ -182,6 +188,14 @@ def markdown_links(text, start, end):
             labels.clear()
 
 
+def table_columns(line):
+    line = line.strip()
+    pipes = list(TABLE_PIPE.finditer(line))
+    if not pipes:
+        return 1
+    return 1 + len(pipes) - line.startswith("|") - (pipes[-1].end() == len(line))
+
+
 def find_refs(text, *, doc=None, plugin=None):
     text = text.replace("\r\n", "\n")
     lines = list(lines_outside_fences(text))
@@ -204,7 +218,8 @@ def find_refs(text, *, doc=None, plugin=None):
             next_depth = next_quote[0].count(">") if next_quote else 0
             next_content = following[next_quote.end():] if next_quote else following
             in_table = (not next_fenced and next_depth == depth and TABLE_PIPE.search(next_content)
-                        and TABLE_DELIMITER.fullmatch(next_content))
+                        and TABLE_DELIMITER.fullmatch(next_content)
+                        and table_columns(content) == table_columns(next_content))
         standalone = (fenced or BLOCK_LINE.match(structural_content) or in_table
                       or (quote and not content.strip()))
         if not quote and paragraph_open and line.strip() and not standalone and not item:
