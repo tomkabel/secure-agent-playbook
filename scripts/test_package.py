@@ -229,6 +229,17 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/data/asvs/V1.1.md", self.read_zip("skills/demo.zip"))
 
+    def test_quoted_heading_does_not_hide_path(self):
+        self.write(PLAY, "# Procedure\n> # Heading `\n> `../data/asvs/`\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/data/asvs/V1.1.md", self.read_zip("skills/demo.zip"))
+
+    def test_quoted_fence_ignores_example_but_keeps_explicit_root_reference(self):
+        self.write(PLAY, "# Procedure\n> ```text\n> ../data/missing/\n"
+                   "> ${CLAUDE_PLUGIN_ROOT}/data/asvs/README.md\n> ```\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/data/asvs/README.md", self.read_zip("skills/demo.zip"))
+
     def test_multiline_code_span_stages_hidden_path(self):
         self.write(PLAY, "# Procedure\n`\n../data/asvs/README.md\n`\n")
         self.assertEqual(self.run_package(), (0, ""))

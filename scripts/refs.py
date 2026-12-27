@@ -44,15 +44,19 @@ class Ref(NamedTuple):
 
 def lines_outside_fences(text):
     """Yield (line number, line, inside a fence)."""
-    fence = None
+    fence, fence_depth = None, 0
     for number, line in enumerate(text.split("\n"), 1):
-        match = FENCE.match(line)
+        quote = QUOTE_START.match(line)
+        depth = quote[0].count(">") if quote else 0
+        match = FENCE.match(line[quote.end():] if quote else line)
+        if fence and depth < fence_depth:
+            fence = None
         if fence:
             yield number, line, True
-            if match and match[1][0] == fence[0] and len(match[1]) >= len(fence):
+            if match and depth == fence_depth and match[1][0] == fence[0] and len(match[1]) >= len(fence):
                 fence = None
         elif match:
-            fence = match[1]
+            fence, fence_depth = match[1], depth
             yield number, line, True
         else:
             yield number, line, False
@@ -88,7 +92,8 @@ def find_refs(text, *, doc=None, plugin=None):
         quote = QUOTE_START.match(line)
         depth = quote[0].count(">") if quote else 0
         item = LIST_ITEM.match(line)
-        standalone = fenced or BLOCK_LINE.match(line) or TABLE_ROW.match(line) or (quote and not line[quote.end():].strip())
+        content = line[quote.end():] if quote else line
+        standalone = fenced or BLOCK_LINE.match(content) or TABLE_ROW.match(content) or (quote and not content.strip())
         if not quote and paragraph_open and line.strip() and not standalone and not item:
             depth = quote_depth  # a lazy continuation of the quoted paragraph
         if depth != quote_depth:
