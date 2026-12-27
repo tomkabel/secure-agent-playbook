@@ -16,15 +16,15 @@ from urllib.parse import unquote
 
 ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}/"
 BLOCK_LINE = re.compile(r"^[ \t]{0,3}(?:#{1,6}(?:[ \t]|$)|(?:=+|-+|\*(?:[ \t]*\*){2,}|_(?:[ \t]*_){2,}|-(?:[ \t]*-){2,})[ \t]*$)")
-LIST_ITEM = re.compile(r"^(?:[ \t]*>[ \t]*)*[ \t]*(?:[-+*]|([0-9]{1,9})[.)])[ \t]+")
+LIST_ITEM = re.compile(r"^(?:[ \t]*>[ \t]*)*[ \t]*(?:[-+*]|([0-9]{1,9})[.)])(?:[ \t]+|$)")
 TABLE_PIPE = re.compile(r"(?<!\\)(?:\\\\)*\|")
 TABLE_DELIMITER = re.compile(r"^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$")
-PLAIN_LIST_ITEM = re.compile(r"^[ \t]*(?:[-+*]|[0-9]{1,9}[.)])[ \t]+")
+PLAIN_LIST_ITEM = re.compile(r"^[ \t]*(?:[-+*]|([0-9]{1,9})[.)])(?:[ \t]+|$)")
 QUOTE_START = re.compile(r"^[ \t]{0,3}>[ \t]?(?:[ \t]{0,3}>[ \t]?)*")
 FENCE = re.compile(r"^\s*(`{3,}(?!`)|~{3,}(?!~))(.*)$")
 SPAN = re.compile(r"(?<![\\`])(?:\\\\)*(?:\\`)?(`+)(?!`)((?:[^\n]|\n(?![ \t]*\n))+?)(?<!`)\1(?!`)")
 EXTERNAL_URL = re.compile(r"<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]+>|\b(?:https?|ftp)://[^<>\s`|)]+", re.I)
-HTML_RAW = re.compile(r"^[ \t]{0,3}<(pre|script|style|textarea)(?=[ \t>]|$)", re.I)
+HTML_RAW = re.compile(r"^[ \t]{0,3}(?:<!--|<(pre|script|style|textarea)(?=[ \t>]|$))", re.I)
 HTML_INLINE = r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>"""
 BRACKETS = re.compile(HTML_INLINE + r"|\\[^\n]|[\[\]]|\n[ \t]*\n")
 LINE_SPAN = re.compile(r"(`+)(.+?)\1")
@@ -55,6 +55,7 @@ def lines_outside_fences(text):
     fence, fence_depth, outer_indent, inner_indent = None, 0, 0, 0
     list_indents = {}
     raw_end, raw_depth = None, 0
+    paragraph_open, previous_depth = False, 0
     for number, line in enumerate(text.split("\n"), 1):
         quote = QUOTE_START.match(line)
         depth = quote[0].count(">") if quote else 0
@@ -66,22 +67,29 @@ def lines_outside_fences(text):
                       (depth == fence_depth and content.strip() and content_column < inner_indent)):
             fence = None
         item = None
-        if not fence:
+        block_line = BLOCK_LINE.match(content.lstrip())
+        if not fence and not raw_end:
             list_indents = {level: indent for level, indent in list_indents.items() if level <= depth}
             if quote and column < list_indents.get(0, 0):
                 list_indents.pop(0, None)
-            if not BLOCK_LINE.match(content.lstrip()):
+            if not block_line:
                 item = PLAIN_LIST_ITEM.match(content)
+            if (item and item[1] not in (None, "1") and paragraph_open
+                    and previous_depth == depth and depth not in list_indents):
+                item = None
             if item:
-                list_indents[depth] = len(item[0].expandtabs(4))
+                marker = item[0].expandtabs(4)
+                list_indents[depth] = len(marker) + (not marker.endswith(" "))
             elif content.strip() and content_column < list_indents.get(depth, 0):
                 list_indents.pop(depth)
         if raw_end and depth < raw_depth:
             raw_end = None
         raw_start = HTML_RAW.match(content) if not fence and not raw_end else None
         if raw_start:
-            raw_end, raw_depth = re.compile(r"</" + raw_start[1] + r"\s*>", re.I), depth
+            closing = r"</" + raw_start[1] + r"\s*>" if raw_start[1] else "-->"
+            raw_end, raw_depth = re.compile(closing, re.I), depth
         if raw_end:
+            paragraph_open = False
             yield number, line, True
             if raw_end.search(content):
                 raw_end = None
@@ -91,17 +99,21 @@ def lines_outside_fences(text):
         fence_content = content[item.end():] if item else content
         match = None if quote and relative_indent >= 4 else FENCE.match(fence_content)
         if fence:
+            paragraph_open = False
             yield number, line, True
             if (match and depth == fence_depth and match[1][0] == fence[0]
                     and len(match[1]) >= len(fence) and not match[2].strip()):
                 fence = None
         elif match and (match[1][0] == "~" or "`" not in match[2]):
+            paragraph_open = False
             fence, fence_depth = match[1], depth
             outer_indent = list_indents.get(0, 0) if depth else 0
             inner_indent = list_indents.get(depth, 0)
             yield number, line, True
         else:
+            paragraph_open = bool(content.strip()) and not block_line
             yield number, line, False
+        previous_depth = depth
 
 
 def markdown_links(text, start, end):

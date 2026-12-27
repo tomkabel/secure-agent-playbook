@@ -282,6 +282,26 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
 
+    def test_markdown_after_a_comment_with_an_unclosed_html_tag_is_visible(self):
+        self.write(PLAY, "# Procedure\n\n<!--\n<pre>\n-->\n"
+                   "# Details\n[Guide](../references/guide.md)\n")
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
+    def test_nonfirst_ordered_marker_in_a_paragraph_does_not_open_a_fence(self):
+        self.write(PLAY, "# Procedure\n\nA paragraph\n2. ```text\n"
+                   "   [Guide](../references/guide.md)\n")
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
+    def test_marker_only_list_item_separates_inline_code_spans(self):
+        self.write(PLAY, "# Procedure\n\n1. Literal `\n2.\n"
+                   "   **../data/asvs/V1.1.md** and literal `\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/data/asvs/V1.1.md", self.read_zip("skills/demo.zip"))
+
     def test_quoted_list_marker_can_open_a_fence(self):
         self.write(PLAY, "# Procedure\n\n> - ```text\n>   [example](not-shipped.md)\n"
                    ">   ```\n>   [Guide](../references/guide.md)\n")
@@ -366,7 +386,7 @@ class PackageTest(unittest.TestCase):
         self.write(f"{PLUGIN}/skills/demo/references/data/section-one.md", "section\n")
         self.assertEqual(self.run_package(), (0, ""))
         files = self.read_zip("skills/demo.zip")
-        self.assertEqual(files["demo/references/index.md"], "`./data/section-XXX.md`\n")
+        self.assertEqual(files["demo/references/index.md"], "`../references/data/section-XXX.md`\n")
 
     def test_root_link_keeps_its_anchor_when_packaged(self):
         self.write(f"{PLUGIN}/data/asvs/V1.1.md", "# Section\n")

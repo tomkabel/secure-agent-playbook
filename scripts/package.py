@@ -182,7 +182,9 @@ def rewrite(name, source, plugin, skill, staged):
             if new is None:
                 new = posixpath.relpath(zipped, here) + ("/" if path.endswith("/") else "")
             if ref.kind == "path" and here != "." and not new.startswith(("../", "./")):
-                new = "./" + new
+                # A bare ./ path can refer to the user's checkout. Keep generated
+                # inline references in the form recognized by archive validation.
+                new = "../" + posixpath.basename(here) + "/" + new
             new += mark + anchor
         elif "data" in source.relative_to(plugin).parts[:1]:
             new = upstream_url(source, text, ref.target)
