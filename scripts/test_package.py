@@ -250,6 +250,11 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/plays/other.md", self.read_zip("skills/demo.zip"))
 
+    def test_indented_backticks_in_quote_do_not_hide_later_links(self):
+        self.write(PLAY, "# Procedure\n>     ```text\n>\n> [Sibling](other.md)\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/plays/other.md", self.read_zip("skills/demo.zip"))
+
     def test_multiline_code_span_stages_hidden_path(self):
         self.write(PLAY, "# Procedure\n`\n../data/asvs/README.md\n`\n")
         self.assertEqual(self.run_package(), (0, ""))

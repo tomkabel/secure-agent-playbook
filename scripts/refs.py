@@ -18,7 +18,7 @@ ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}/"
 BLOCK_LINE = re.compile(r"^[ \t]{0,3}(?:#{1,6}(?:[ \t]|$)|(?:=+|-+|\*(?:[ \t]*\*){2,}|_(?:[ \t]*_){2,}|-(?:[ \t]*-){2,})[ \t]*$)")
 LIST_ITEM = re.compile(r"^(?:[ \t]*>[ \t]*)*[ \t]*(?:[-+*]|([0-9]{1,9})[.)])[ \t]+")
 TABLE_ROW = re.compile(r"^[ \t]*\|.*\|[ \t]*$")
-QUOTE_START = re.compile(r"^[ \t]{0,3}(?:>[ \t]*)+")
+QUOTE_START = re.compile(r"^[ \t]{0,3}>[ \t]?(?:[ \t]{0,3}>[ \t]?)*")
 FENCE = re.compile(r"^\s*(`{3,}(?!`)|~{3,}(?!~))(.*)$")
 SPAN = re.compile(r"(?<![\\`])(?:\\\\)*(`+)(?!`)((?:[^\n]|\n(?![ \t]*\n))+?)(?<!`)\1(?!`)")
 HTML_INLINE = r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>"""
@@ -51,7 +51,12 @@ def lines_outside_fences(text):
     for number, line in enumerate(text.split("\n"), 1):
         quote = QUOTE_START.match(line)
         depth = quote[0].count(">") if quote else 0
-        match = FENCE.match(line[quote.end():] if quote else line)
+        content = line[quote.end():] if quote else line
+        # A quote marker consumes one optional whitespace character. Four
+        # remaining leading columns indicate indented code inside the quote.
+        indent = len(content) - len(content.lstrip(" \t"))
+        quoted_indent = content[:indent].expandtabs(4)
+        match = None if quote and len(quoted_indent) >= 4 else FENCE.match(content)
         if fence and depth < fence_depth:
             fence = None
         if fence:
