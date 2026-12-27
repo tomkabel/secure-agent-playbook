@@ -296,22 +296,33 @@ def archive_path(name, target, rooted):
 def redirect_heading_links(entries, redirects):
     if not redirects:
         return
-    for name, content in entries.items():
-        if not name.endswith(".md"):
-            continue
-        text = content.decode("utf-8")
-        replacements = []
-        for ref in reversed(refs.find_refs(text)):
-            rooted = ref.kind == "path" and not document_relative(ref)
-            path, separator, fragment = ref.partition_target(lambda literal: archive_path(name, literal, rooted) in entries)
-            if not fragment:
-                continue
-            target = archive_path(name, ref.file_path(path), rooted)
-            redirect = redirects.get(target, {}).get(unquote(fragment))
-            if redirect is not None:
-                replacements.append((ref, path + separator + quote(redirect)))
-        if replacements:
-            entries[name] = replace_targets(text, replacements).encode("utf-8")
+    documents = {name: content.decode("utf-8") for name, content in entries.items() if name.endswith(".md")}
+    # Each pass consumes at least one fragment reference. Bound cyclic rewrites.
+    remaining = sum(len(refs.find_refs(text)) for text in documents.values())
+    while redirects:
+        pending = {}
+        for name, text in documents.items():
+            replacements = []
+            for ref in reversed(refs.find_refs(text)):
+                rooted = ref.kind == "path" and not document_relative(ref)
+                path, separator, fragment = ref.partition_target(lambda literal: archive_path(name, literal, rooted) in entries)
+                if not fragment:
+                    continue
+                target = archive_path(name, ref.file_path(path), rooted)
+                redirect = redirects.get(target, {}).get(unquote(fragment))
+                if redirect is not None:
+                    replacements.append((ref, path + separator + quote(redirect)))
+            if replacements:
+                remaining -= len(replacements)
+                if remaining < 0:
+                    raise PackagingError("heading redirects did not stabilize")
+                rewritten = replace_targets(text, replacements)
+                rewritten, changed = preserve_heading_anchors(text, rewritten)
+                if changed:
+                    pending[name] = changed
+                documents[name] = rewritten
+                entries[name] = rewritten.encode("utf-8")
+        redirects = pending
 
 
 def check_links(entries, *, staged=None, plugin=None):

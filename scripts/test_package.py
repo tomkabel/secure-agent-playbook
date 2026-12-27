@@ -676,6 +676,15 @@ class PackageTest(unittest.TestCase):
                 self.assertIn("demo/references/from-description.md", files)
                 self.assertIn("`references/from-description.md`", files["demo/SKILL.md"])
 
+    def test_skill_description_fence_ignores_examples_but_keeps_explicit_root(self):
+        self.write(SKILL, '---\nname: demo\ndescription: |\n'
+                   '  ```text\n  ../../references/example-only.md\n\n'
+                   '  [Example](another-example.md)\n'
+                   '  ${CLAUDE_PLUGIN_ROOT}/references/required.md\n  ```\n---\n# Demo\n')
+        self.write(f"{PLUGIN}/references/required.md", "# Required\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/required.md", self.read_zip("skills/demo.zip"))
+
     def test_skill_description_keeps_markdown_links_and_prose_paths(self):
         self.write(SKILL, '---\nname: demo\ndescription: |\n'
                    '  See [the guide](../../references/description-link.md).\n'
@@ -922,6 +931,15 @@ class PackageTest(unittest.TestCase):
         files = self.read_zip("skills/demo.zip")
         self.assertIn("[Original second heading](#dataasvs-2)", files["demo/SKILL.md"])
         self.assertIn("../SKILL.md#dataasvs-2", files["demo/references/index.md"])
+
+    def test_redirect_in_heading_preserves_another_documents_anchor(self):
+        entries = {"references/guide.md": b"# Old\n\n# Old\n",
+                   "plays/workflow.md": b"# `../references/guide.md#old`\n",
+                   "SKILL.md": b"[Workflow](plays/workflow.md#referencesguidemdold)\n"}
+        package.redirect_heading_links(entries, {"references/guide.md": {"old": "old-1"}})
+        self.assertIn(b"../references/guide.md#old-1", entries["plays/workflow.md"])
+        self.assertTrue(package.refs.has_anchor(entries["plays/workflow.md"].decode(), "referencesguidemdold"))
+        package.check_links(entries)
 
     def test_heading_redirect_uses_literal_archive_name_with_placeholder_spelling(self):
         entries = {"GuideXXX.md": b"# Newpath\n\n# Newpath\n",

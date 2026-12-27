@@ -9,6 +9,7 @@ ${CLAUDE_PLUGIN_ROOT}/.
 """
 import os
 import re
+import textwrap
 from bisect import bisect_right
 from functools import lru_cache
 from html import unescape
@@ -662,7 +663,13 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None):
     lines = list(lines_outside_fences(text, heading_context=contexts, container_prefixes=prefixes))
     lines = mask_html_examples(text, lines)
     descriptions = description_lines(text.split("\n"))
-    lines = [(number, descriptions[number], None) if number in descriptions else (number, line, block)
+    description_blocks = {}
+    if descriptions:
+        start = min(descriptions)
+        value, _ = metadata_markdown(list(descriptions.values()))
+        value_blocks = mask_html_examples(value, list(lines_outside_fences(value)))
+        description_blocks = {start + number - 1: block for number, _, block in value_blocks}
+    lines = [(number, descriptions[number], description_blocks.get(number)) if number in descriptions else (number, line, block)
              for number, line, block in lines]
     offsets, blocks, source, _, definitions = inline_regions(lines, len(text), contexts)
     spans = inline_spans(source, blocks)
@@ -991,6 +998,14 @@ def metadata_values(lines):
                 last = next_index
         yield key["name"].strip("\"'"), index + 2, [" " * start + value, *body[index + 1:last + 1]]
         index = last + 1
+
+
+def metadata_markdown(values):
+    first = values[0].lstrip()
+    block_scalar = bool(re.fullmatch(r"[|>][+\-0-9]*(?:[ \t]+#.*)?", first))
+    if block_scalar:
+        first = ""
+    return first + "\n" + textwrap.dedent("\n".join(values[1:])), block_scalar
 
 
 def description_lines(lines):

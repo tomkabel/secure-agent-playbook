@@ -12,7 +12,6 @@ import argparse
 import json
 import re
 import sys
-import textwrap
 import time
 import urllib.error
 import urllib.request
@@ -62,20 +61,16 @@ def document_urls(text, *, metadata=True):
     for number, _, block in blocks:
         if block is None and (found := URL.findall(prose[number - 1])):
             targets.setdefault(number, []).extend(found)
+    html = refs.scan_html(blocks, inline_html, definitions, container_prefixes=prefixes, inline_urls=True)
+    for number, target in html.urls:
+        targets.setdefault(number, []).extend(URL.findall(target))
     if metadata:
-        html = refs.scan_html(blocks, inline_html, definitions, container_prefixes=prefixes, inline_urls=True)
-        for number, target in html.urls:
-            targets.setdefault(number, []).extend(URL.findall(target))
         for _, start, values in refs.metadata_values(text.split("\n")):
-            first = values[0].lstrip()
-            block_scalar = re.fullmatch(r"[|>][+\-0-9]*(?:[ \t]+#.*)?", first)
-            if block_scalar:
-                first = ""
-            value = first + "\n" + textwrap.dedent("\n".join(values[1:]))
+            value, block_scalar = refs.metadata_markdown(values)
             if not block_scalar:
                 value = refs.YAML_FLOW.sub(lambda token: " " * len(token[0]) if token[0].lstrip().startswith("#")
                                            else token[0], value)
-            if first.startswith(("[", "{")):
+            if value.startswith(("[", "{")):
                 value = re.sub(refs.YAML_QUOTED.pattern + "|,", lambda token: " " if token[0] == "," else token[0], value)
             for number, found in document_urls(value, metadata=False).items():
                 targets.setdefault(start + number - 1, []).extend(found)

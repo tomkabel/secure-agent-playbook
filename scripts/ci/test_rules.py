@@ -107,10 +107,11 @@ class RuleTest(unittest.TestCase):
     def test_advisory_collects_urls_in_yaml_sequences_and_multiline_values(self):
         self.write(PLAY, '---\nlinks: [https://owasp.org/first,https://owasp.org/second]\n'
                    'sources:\n- https://owasp.org/list\nsource: >\n  https://owasp.org/folded\n'
-                   'description: |\n  See https://owasp.org/description for details.\n  ```text\n'
+                   'description: |\n  See https://owasp.org/description for details.\n'
+                   '  <a href="https://owasp.org/metadata-link">Guide</a>\n  ```text\n'
                    '  https://owasp.org/example-only\n  ```\n---\n')
         urls, _, _ = links.cited(self.root)
-        for path in ("first", "second", "list", "folded", "description"):
+        for path in ("first", "second", "list", "folded", "description", "metadata-link"):
             self.assertIn(f"https://owasp.org/{path}", urls)
         self.assertNotIn("https://owasp.org/example-only", urls)
 
