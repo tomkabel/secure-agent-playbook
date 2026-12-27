@@ -45,16 +45,18 @@ def cited(root):
     urls, cres, cwes = {}, {}, {}
     for path in documents(root):
         text = path.read_text(encoding="utf-8")
-        prefixes = {}
-        blocks = list(refs.lines_outside_fences(text, container_prefixes=prefixes))
+        contexts, prefixes = {}, {}
+        blocks = list(refs.lines_outside_fences(text, heading_context=contexts, container_prefixes=prefixes))
         blocks = refs.mask_html_examples(text, blocks)
+        _, inline_blocks, source, _, _ = refs.inline_regions(blocks, len(text), contexts)
+        prose = "".join(refs.mask_spans(source, refs.inline_spans(source, inline_blocks))).split("\n")
         html_urls = {}
         for number, target in refs.scan_html(blocks, container_prefixes=prefixes).urls:
             html_urls.setdefault(number, []).append(target)
         for number, line, block in blocks:
             place = f"{path.relative_to(root).as_posix()}:{number}"
             if block is None:
-                targets = URL.findall(refs.SPAN.sub(" ", line))
+                targets = URL.findall(prose[number - 1])
             else:
                 targets = (url for target in html_urls.get(number, ()) for url in URL.findall(target))
             for url in targets:

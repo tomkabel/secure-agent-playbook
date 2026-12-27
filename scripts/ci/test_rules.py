@@ -104,6 +104,13 @@ class RuleTest(unittest.TestCase):
         self.assertIn("https://owasp.org/large.png", urls)
         self.assertNotIn("https://owasp.org/example-path", urls)
 
+    def test_advisory_skips_multiline_code_spans_in_paragraphs(self):
+        self.write(PLAY, "Example follows\n    ```\n"
+                   "    https://owasp.org/literal-inline\n    ```\n\nhttps://owasp.org/visible\n")
+        urls, _, _ = links.cited(self.root)
+        self.assertNotIn("https://owasp.org/literal-inline", urls)
+        self.assertIn("https://owasp.org/visible", urls)
+
     def test_advisory_html_entities_preserve_the_physical_source_line(self):
         self.write(PLAY, "<p>Read &#10;&#10;https://owasp.org/physical-line?one=1&amp;two=2</p>\n")
         urls, _, _ = links.cited(self.root)

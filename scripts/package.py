@@ -214,8 +214,8 @@ def rewrite(name, source, plugin, skill, staged):
                     new = new.removeprefix("./")
             elif target in by_source:
                 zipped = by_source[target]
-            elif target.is_dir() and not target.is_relative_to(skill):
-                zipped = target.relative_to(plugin).as_posix()
+            elif target.is_dir():
+                zipped = zip_path(target, plugin, skill)
             else:
                 continue  # left as written; check_links reports a broken link
             if new is None:
@@ -246,7 +246,24 @@ def rewrite(name, source, plugin, skill, staged):
             parts.extend((text[end:cursor], new))
             cursor = start
     parts.append(text[:cursor])
-    return "".join(reversed(parts)).encode("utf-8")
+    rewritten = "".join(reversed(parts))
+    if rewritten != text:
+        rewritten = preserve_heading_anchors(text, rewritten)
+    return rewritten.encode("utf-8")
+
+
+def preserve_heading_anchors(original, rewritten):
+    original_headings, rewritten_headings = [], []
+    refs.anchors(original, original_headings)
+    anchors = refs.anchors(rewritten, rewritten_headings)
+    if len(original_headings) != len(rewritten_headings):
+        return rewritten
+    lines = rewritten.split("\n")
+    for (_, _, old), (number, column, new) in zip(original_headings, rewritten_headings):
+        if old != new and old not in anchors:
+            line = lines[number - 1]
+            lines[number - 1] = line[:column] + f' <a id="{escape(old)}"></a>' + line[column:]
+    return "\n".join(lines)
 
 
 def archive_path(name, target, rooted):

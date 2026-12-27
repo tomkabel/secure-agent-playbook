@@ -888,6 +888,28 @@ class PackageTest(unittest.TestCase):
         self.assertIn("demo/references/guide.md#notes.md", files)
         self.assertNotIn("demo/references/guide.md", files)
 
+    def test_quoted_heading_opening_a_list_does_not_mask_a_link(self):
+        self.write(PLAY, "# Procedure\n\n- > # Setup `\n[Guide](../references/list-quote.md) and a literal `.\n")
+        self.write(f"{PLUGIN}/references/list-quote.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/list-quote.md", self.read_zip("skills/demo.zip"))
+
+    def test_rebased_heading_template_keeps_the_original_anchor(self):
+        self.write(SKILL, "# Guide `${CLAUDE_PLUGIN_ROOT}/data/asvs/VXXX.md`\n\n"
+                   "[Jump](#guide-claude_plugin_rootdataasvsvxxxmd)\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        content = self.read_zip("skills/demo.zip")["demo/SKILL.md"]
+        self.assertIn("`data/asvs/VXXX.md`", content)
+        self.assertTrue(package.refs.has_anchor(content, "guide-claude_plugin_rootdataasvsvxxxmd"))
+
+    def test_shared_play_html_link_rebases_skill_owned_directory(self):
+        self.write(PLAY, '# Procedure\n\n<details>\n'
+                   '<a href="../skills/demo/references/">References</a>\n</details>\n')
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn('href="../references/"', files["demo/plays/demo.md"])
+        self.assertIn("demo/references/index.md", files)
+
     def test_heading_opening_a_list_does_not_mask_next_paragraph(self):
         self.write(PLAY, "# Procedure\n\n- ## Setup `\n"
                    "  See **../references/guide.md** and a literal `.\n")

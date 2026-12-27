@@ -550,7 +550,7 @@ def table_columns(line):
     return 1 + len(pipes) - line.startswith("|") - (pipes[-1].end() == len(line))
 
 
-def inline_regions(lines, text_length):
+def inline_regions(lines, text_length, heading_context=None):
     masked_lines, offsets, cursor = [], [], 0
     boundaries = {0, text_length}
     table_lines, definition_lines = set(), set()
@@ -590,6 +590,10 @@ def inline_regions(lines, text_length):
         while marker and not BLOCK_LINE.fullmatch(item_content):
             item_content = item_content[marker.end():]
             marker = PLAIN_LIST_ITEM.match(item_content)
+        if item and heading_context and index + 1 in heading_context:
+            parsed_content, parsed_depth, _, _, _ = heading_context[index + 1]
+            if parsed_depth > depth:
+                depth, item_content = parsed_depth, parsed_content
         item_heading = item and item_content.lstrip().startswith("#") and BLOCK_LINE.match(item_content.lstrip())
         standalone = (fenced or BLOCK_LINE.match(structural_content) or in_table or definition_line or item_heading
                       or (quote and not content.strip()))
@@ -643,13 +647,13 @@ def image_link(text, label_start):
 
 def find_refs(text, *, doc=None, plugin=None, archive_has_path=None):
     text = text.replace("\r\n", "\n")
-    prefixes = {}
-    lines = list(lines_outside_fences(text, container_prefixes=prefixes))
+    contexts, prefixes = {}, {}
+    lines = list(lines_outside_fences(text, heading_context=contexts, container_prefixes=prefixes))
     lines = mask_html_examples(text, lines)
     descriptions = description_lines(text.split("\n"))
     lines = [(number, descriptions[number], None) if number in descriptions else (number, line, block)
              for number, line, block in lines]
-    offsets, blocks, source, _, definitions = inline_regions(lines, len(text))
+    offsets, blocks, source, _, definitions = inline_regions(lines, len(text), contexts)
     spans = inline_spans(source, blocks)
     raw = list(text)
     masked = mask_spans(source, spans)
@@ -833,7 +837,7 @@ def walk_files(folder):
 
 def slug(heading):
     """GitHub's anchor for a heading."""
-    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading).strip().lower()
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", HTML_TOKEN.sub("", heading)).strip().lower()
     return re.sub(r"[^\w\- ]", "", text).replace(" ", "-")
 
 
@@ -969,12 +973,12 @@ def description_lines(lines):
     return {}
 
 
-def anchors(text):
+def anchors(text, headings=None):
     text = text.replace("\r\n", "\n")
     contexts, prefixes = {}, {}
     lines = list(lines_outside_fences(text, heading_context=contexts, container_prefixes=prefixes))
     lines = mask_html_examples(text, lines)
-    _, blocks, source, table_lines, definitions = inline_regions(lines, len(text))
+    _, blocks, source, table_lines, definitions = inline_regions(lines, len(text), contexts)
     source = "".join(mask_spans(source, inline_spans(source, blocks)))
     masked = list(source)
     for start, end in blocks:
@@ -984,7 +988,8 @@ def anchors(text):
     seen, result = {}, scan_html(lines, "".join(masked), definitions, container_prefixes=prefixes).ids
     paragraph = []
     previous_container = None
-    for number, _, block in lines:
+    last_paragraph_position = None
+    for number, original, block in lines:
         heading = None
         if not block and number not in table_lines and number not in definitions:
             content, depth, list_indent, indent, item = contexts[number]
@@ -996,17 +1001,23 @@ def anchors(text):
             atx = re.match(r"^#{1,6}\s+(.*?)\s*#*\s*$", line) if indent < 4 else None
             if atx:
                 heading = atx[1]
+                position = (number, len(original) - len(line) + atx.end(1))
             elif paragraph and indent < 4 and re.fullmatch(r"(?:=+|-+)[ \t]*", line):
                 heading = " ".join(paragraph)
+                position = last_paragraph_position
             elif line.strip() and not BLOCK_LINE.match(line):
                 paragraph.append(line.strip())
+                last_paragraph_position = (number, len(original.rstrip(" \t")))
                 continue
         paragraph.clear()
         if heading is not None:
             name = slug(heading)
             count = seen.get(name, 0)
             seen[name] = count + 1
-            result.add(f"{name}-{count}" if count else name)
+            anchor = f"{name}-{count}" if count else name
+            result.add(anchor)
+            if headings is not None:
+                headings.append((*position, anchor))
     return result
 
 
