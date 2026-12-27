@@ -17,6 +17,7 @@ from urllib.parse import unquote
 ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}/"
 BLOCK_LINE = re.compile(r"^[ \t]{0,3}(?:#{1,6}(?:[ \t]|$)|(?:=+|-+|\*(?:[ \t]*\*){2,}|_(?:[ \t]*_){2,}|-(?:[ \t]*-){2,})[ \t]*$)")
 LIST_ITEM = re.compile(r"^(?:[ \t]*>[ \t]*)*[ \t]*(?:[-+*]|([0-9]{1,9})[.)])(?:[ \t]+|$)")
+FOOTNOTE_DEF = re.compile(r"^[ \t]*\[\^[^]\n]+\]:")
 TABLE_PIPE = re.compile(r"(?<!\\)(?:\\\\)*\|")
 TABLE_DELIMITER = re.compile(r"^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$")
 PLAIN_LIST_ITEM = re.compile(r"^[ \t]*(?:[-+*]|([0-9]{1,9})[.)])(?:[ \t]+|$)")
@@ -58,6 +59,11 @@ class Ref(NamedTuple):
     kind: str  # "link" or "path"
 
 
+def leading_columns(text, prefix=""):
+    margin = text[:len(text) - len(text.lstrip(" \t"))]
+    return len((prefix + margin).expandtabs(4)) - len(prefix.expandtabs(4))
+
+
 def lines_outside_fences(text):
     """Yield (line number, line, inside a fence)."""
     fence, raw_end = None, None
@@ -74,11 +80,11 @@ def lines_outside_fences(text):
         quote = QUOTE_START.match(line)
         depth = quote[0].count(">") if quote else 0
         content = line[quote.end():] if quote else line
-        column = len(line[:len(line) - len(line.lstrip(" \t"))].expandtabs(4))
-        content_column = len(content[:len(content) - len(content.lstrip(" \t"))].expandtabs(4))
         quote_prefix = quote[0] if quote else ""
+        column = leading_columns(line)
+        content_column = leading_columns(content, quote_prefix)
         quote_marks = list(re.finditer(r">[ \t]?", quote_prefix))
-        between_quotes = (len(quote_prefix[left.end():right.start()].expandtabs(4))
+        between_quotes = (len(quote_prefix[:right.start()].expandtabs(4)) - len(quote_prefix[:left.end()].expandtabs(4))
                           for left, right in zip(quote_marks, quote_marks[1:]))
         nested_outdent = any(actual < required for actual, required in zip(between_quotes, block_nested_indents))
         if (fence or raw_end) and (depth < block_depth or nested_outdent
@@ -112,18 +118,21 @@ def lines_outside_fences(text):
                 nested = item
                 while nested:
                     marker_end += nested.end()
-                    marker = content[:marker_end].expandtabs(4)
-                    stack.append(len(marker) + (not marker.endswith(" ")))
+                    marker = (quote_prefix + content[:marker_end]).expandtabs(4)
+                    width = len(marker) - len(quote_prefix.expandtabs(4))
+                    stack.append(width + (not marker.endswith(" ")))
                     remainder = content[marker_end:]
                     nested = None if BLOCK_LINE.fullmatch(remainder) else PLAIN_LIST_ITEM.match(remainder)
+            elif content_column - list_indent(depth) < 4 and FOOTNOTE_DEF.match(content):
+                stack.append(content_column + 4)
         block_content = content[marker_end:]
         opener_depth = depth
         if item and (inner_quote := QUOTE_START.match(block_content)):
             opener_depth += inner_quote[0].count(">")
             block_content = block_content[inner_quote.end():]
         if item:
-            margin = block_content[:len(block_content) - len(block_content.lstrip(" \t"))]
-            relative_indent = len(margin.expandtabs(4))
+            prefix = line[:len(line) - len(block_content)]
+            relative_indent = leading_columns(block_content, prefix)
         else:
             relative_indent = content_column - list_indent(depth)
         if not fence and not raw_end and (

@@ -335,6 +335,19 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
 
+    def test_footnote_continuation_keeps_bundled_links_visible(self):
+        self.write(PLAY, "# Procedure\n\nSee note[^checks].\n\n[^checks]: Scope\n\n"
+                   "    [Guide](../references/guide.md)\n")
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
+    def test_tab_inside_quote_is_measured_from_its_original_column(self):
+        self.write(PLAY, "# Procedure\n\n> \t[Guide](../references/guide.md)\n")
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
     def test_wrapped_quoted_code_path_needs_no_space_after_quote_marker(self):
         self.write(PLAY, "# Procedure\n\n> `\n>../data/asvs/V1.1.md\n> `\n")
         self.assertEqual(self.run_package(), (0, ""))
