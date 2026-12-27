@@ -845,6 +845,16 @@ class PackageTest(unittest.TestCase):
                         self.write(SKILL, f"---\nname: demo\n{header}---\n")
                         self.assertEqual(self.run_package(), (0, ""))
 
+    def test_yaml_sequence_mapping_keeps_the_complete_description_scalar(self):
+        self.write(SKILL, '---\nname: demo\nmetadata:\n  - title: "Example"\n    description: |\n'
+                   '      ```html\n      <img src="example.png">\n      ```\n\n'
+                   '      [Guide](../../references/guide.md)\n---\n')
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        for parser in (package.refs.yaml, None):
+            with self.subTest(parser=parser), mock.patch.object(package.refs, "yaml", parser):
+                self.assertEqual(self.run_package(), (0, ""))
+                self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
     def test_metadata_comments_do_not_supply_links(self):
         self.write(SKILL, '---\nname: demo\ndescription: Review. # <a href="missing.md">Example</a>\n'
                    'other: "Quoted # [Guide](../../references/quoted.md)" # [Missing](also-missing.md)\n'
@@ -1119,6 +1129,17 @@ class PackageTest(unittest.TestCase):
         self.write(PLAY, "# Procedure\n\n[Guide](../references/guide.md#sample)\n")
         self.write(f"{PLUGIN}/references/guide.md", 'Example `\n<span id="sample">text</span>\n`.\n')
         self.assert_fails("guide.md#sample (no heading)")
+
+    def test_html_code_label_uses_the_same_duplicate_dependency_rules(self):
+        self.write(PLAY, '# Procedure\n\n[<code>references/guide&#46;md</code>](references/guide.md)\n')
+        self.write(f"{PLUGIN}/plays/references/guide.md", "# Local guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/plays/references/guide.md", files)
+        self.assertNotIn("demo/references/guide.md", files)
+        self.write(f"{PLUGIN}/references/guide.md", "# Root guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
 
     def test_repeated_destination_in_path_label_has_no_archive_root_lookup(self):
         self.write(PLAY, "# Procedure\n\n[`references/guide.md#notes`](references/guide.md#notes)\n")

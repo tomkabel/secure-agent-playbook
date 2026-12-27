@@ -798,11 +798,16 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
     html_source = list(masked)
     for start, end in image_labels:
         blank_range(html_source, start, end)
+    html_paths = {}
     for ref in scan_html(lines, "".join(html_source), definitions, container_prefixes=prefixes).links:
-        links.setdefault(ref.line - 1, {})[ref.start] = ref
-        if ref.raw_target is not None:
+        if ref.kind == "path":
+            html_paths.setdefault(ref.line - 1, []).append(ref)
+        else:
+            links.setdefault(ref.line - 1, {})[ref.start] = ref
+        spelling = ref.raw_target if ref.raw_target is not None else ref.source_target
+        if spelling is not None:
             start = offsets[ref.line - 1] + ref.start
-            end = start + len(ref.raw_target)
+            end = start + len(spelling)
             blank_range(raw, start, end)
             blank_range(masked, start, end)
             ignored_html.append((start, end))
@@ -845,17 +850,19 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
         start = offsets[index]
         masked_line = "".join(masked[start : start + len(line)])
 
-        def add(column, target):
+        def add(column, target, *, html_ref=None):
             target = target.rstrip(".:")
             if not target or column in found:
                 return
-            ref = Ref(number, column, target, "path")
+            ref = html_ref if html_ref is not None else Ref(number, column, target, "path")
             position = start + column
             if (doc is not None or archive_has_path is not None) and placeholder_start(ref.partition_target()[0]) is None:
                 for first, last, destination, display in labels:
                     label_link = Ref(number, column, destination, "link")
                     if not first < position < last or placeholder_start(label_link.partition_target()[0]) is not None:
                         continue
+                    if ref.html_text:
+                        display = unescape(HTML_TOKEN.sub("", display)).strip()
                     repeated = display == ref.target == destination
                     if repeated:
                         ref = ref._replace(repeated_label=True)
@@ -869,6 +876,8 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
                         return
             found[column] = ref
 
+        for ref in html_paths.get(index, ()):
+            add(ref.start, ref.target, html_ref=ref)
         if not fenced:
             for column, target in code_paths.get(index, ()):
                 add(column, target)
@@ -1130,6 +1139,17 @@ def yaml_block_values(body, first_line):
         sequence = re.match(r"-[ \t]+", content)
         prefix = indent + (sequence.end() if sequence else 0)
         key = YAML_KEY.fullmatch(line[prefix:]) or YAML_EXPLICIT_VALUE.fullmatch(content)
+        if sequence and key:
+            end = index + 1
+            while end < len(body):
+                candidate = body[end]
+                if candidate.strip() and not candidate.lstrip().startswith("#") and not candidate.startswith(" " * (indent + 1)):
+                    break
+                end += 1
+            item = [" " * prefix + line[prefix:], *body[index + 1:end]]
+            yield from yaml_block_values(item, first_line + index)
+            index = end
+            continue
         if not key and not sequence:
             if line.strip() and not line.lstrip().startswith(("#", "? ")):
                 yield first_line + index, [line], indent

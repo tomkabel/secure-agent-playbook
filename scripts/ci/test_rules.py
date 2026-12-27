@@ -156,6 +156,14 @@ class RuleTest(unittest.TestCase):
         urls, _, _ = links.cited(self.root)
         self.assertEqual(urls["https://owasp.org/flow-metadata"], f"{PLAY}:2")
 
+    def test_advisory_ignores_a_fenced_example_in_a_yaml_sequence_mapping(self):
+        self.write(PLAY, '---\nmetadata:\n  - title: "Example"\n    description: |\n'
+                   '      ```text\n      https://owasp.org/example\n      ```\n\n'
+                   '      https://owasp.org/citation\n---\n')
+        urls, _, _ = links.cited(self.root)
+        self.assertNotIn("https://owasp.org/example", urls)
+        self.assertEqual(urls["https://owasp.org/citation"], f"{PLAY}:9")
+
     def test_advisory_scans_each_flow_item_without_markdown_state_from_neighbors(self):
         self.write(PLAY, "---\nlinks: ['a tick `',\n  'https://owasp.org/between',\n  '` another']\n---\n")
         urls, _, _ = links.cited(self.root)
