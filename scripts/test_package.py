@@ -773,6 +773,13 @@ class PackageTest(unittest.TestCase):
                 self.assertIn("demo/references/indented.md", files)
                 self.assertIn('href="references/indented.md"', files["demo/SKILL.md"])
 
+    def test_html_fence_mask_cannot_extend_past_its_container(self):
+        self.write(SKILL, '> <div>\n> ```\n> </div>\n>\n'
+                   '> [Guide](../../references/after-container.md)\n')
+        self.write(f"{PLUGIN}/references/after-container.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/after-container.md", self.read_zip("skills/demo.zip"))
+
     def test_package_ignores_html_links_in_fenced_example_inside_details(self):
         self.write(SKILL, FILES[SKILL] + '\n<details>\n```html\n'
                    '<a href="manual.pdf">Example</a>\n\n'
@@ -820,6 +827,7 @@ class PackageTest(unittest.TestCase):
     def test_repeated_destination_in_path_label_has_no_archive_root_lookup(self):
         self.write(PLAY, "# Procedure\n\n[`references/guide.md#notes`](references/guide.md#notes)\n")
         self.write(f"{PLUGIN}/plays/references/guide.md", "# Notes\n")
+        self.write(f"{PLUGIN}/skills/demo/references/guide.md", "# Skill-local guide\n")
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/plays/references/guide.md", self.read_zip("skills/demo.zip"))
 

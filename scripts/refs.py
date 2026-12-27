@@ -493,12 +493,32 @@ def lines_outside_fences(text, *, heading_context=None, container_prefixes=None,
             previous_depth = opener_depth
 
 
+HTML_CONTAINER_START = re.compile(r"<([A-Za-z][A-Za-z0-9-]*)(?=[\s>]|/>)")
+
+
 def mask_html_examples(text, lines):
     if not any(block == "html" for _, _, block in lines):
         return lines
-    examples = {number for number, _, block in lines_outside_fences(text, recognize_html_containers=False)
-                if block == "fence"}
-    return [(number, line, "fence" if number in examples else block) for number, line, block in lines]
+    without_html_containers = lines_outside_fences(text, recognize_html_containers=False)
+    result = []
+    previous_block = previous_second = None
+    container = closing = None
+    example = False
+    for (number, line, block), (_, _, second) in zip(lines, without_html_containers):
+        content = QUOTE_START.sub("", line).lstrip()
+        if block == "html" and previous_block != "html":
+            opening = HTML_CONTAINER_START.match(content)
+            container = opening[1] if opening else None
+        if second != "fence":
+            example = False
+        elif previous_second != "fence" and block == "html":
+            example = True
+            closing = re.compile(r"</" + re.escape(container) + r"\s*>", re.I) if container else None
+        if example and (closing.search(content) if closing else block != "html"):
+            example = False
+        result.append((number, line, "fence" if example else block))
+        previous_block, previous_second = block, second
+    return result
 
 
 def markdown_links(text, start, end):

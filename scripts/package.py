@@ -258,7 +258,7 @@ def archive_path(name, target, rooted):
     return "" if path == "." else path
 
 
-def check_links(entries):
+def check_links(entries, *, staged=None, plugin=None):
     """Every relative link in the staged tree must reach a staged file."""
     folders = {""}
     for name in entries:
@@ -271,9 +271,13 @@ def check_links(entries):
         if not name.endswith(".md"):
             continue
         def archive_has_path(ref):
+            if not staged or name not in staged:
+                return False
             rooted = not document_relative(ref)
             target, _, _ = ref.partition_target(lambda path: archive_path(name, path, rooted) in entries)
-            return archive_path(name, target, rooted) in entries
+            archived_source = staged.get(archive_path(name, target, rooted))
+            return archived_source == refs.resolve(staged[name], plugin, ref)
+
 
         text = content.decode("utf-8")
         upstream_mastg = name.startswith("data/mastg/") and MASTG_SOURCE.search(text)
@@ -314,7 +318,7 @@ def build_skill(root, plugin, skill, out):
     if "LICENSE.md" in entries:
         raise PackagingError(f"{skill}: LICENSE.md is reserved for the repository license")
     entries["LICENSE.md"] = license_text(root)
-    check_links(entries)
+    check_links(entries, staged=staged, plugin=plugin)
     if len(entries) > LIMIT:
         raise PackagingError(
             f"{skill.name} stages {len(entries)} files, over the {LIMIT}-file upload limit"
