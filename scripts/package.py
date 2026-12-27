@@ -297,7 +297,8 @@ def rewrite(name, source, plugin, skill, staged, redirects, rebased):
                     new = quote(new, safe="/&")
                 new += query
             new += mark + anchor
-        elif source.is_relative_to(plugin / "data") and not is_unbundled_mastg_image(ref):
+        elif (source.is_relative_to(plugin / "data") and not ref.target.startswith(refs.ROOT_VAR)
+              and not ref.literal_html and not is_unbundled_mastg_image(ref)):
             embedded = ref.image or ref.html_attr in ("src", "srcset", "poster", "data")
             new = upstream_url(source, text, ref.target, embedded=embedded)
         if new and new != ref.target:
@@ -381,43 +382,38 @@ def replace_targets(text, replacements, paths):
 
 
 def preserve_heading_anchors(original, rewritten, paths):
-    original_headings, rewritten_headings = [], []
-    explicit_ids = {}
+    original_headings = []
     refs.anchors(original, original_headings)
-    anchors = refs.anchors(rewritten, rewritten_headings, explicit_ids=explicit_ids)
-    if len(original_headings) != len(rewritten_headings):
-        return rewritten, {}
-    redirects, replacements = {}, []
-    original_slugs = {slug for _, _, slug in original_headings}
+    while True:
+        rewritten_headings, explicit_ids = [], set()
+        anchors = refs.anchors(rewritten, rewritten_headings, explicit_ids=explicit_ids)
+        if len(original_headings) != len(rewritten_headings):
+            return rewritten, {}
+        qualifiers = []
+        for (_, _, old, _), (number, column, new, base) in zip(original_headings, rewritten_headings):
+            if old == new or new not in explicit_ids:
+                continue
+            # A distinct heading slug leaves authored ID references intact.
+            label, counter = "bundled", 2
+            prefix = base + "-" if base else ""
+            while prefix + label.replace(" ", "-") in anchors:
+                label = f"bundled {counter}"
+                counter += 1
+            anchors.add(prefix + label.replace(" ", "-"))
+            qualifiers.append((refs.Ref(number, column, "", "path"), f" ({label})"))
+        if not qualifiers:
+            break
+        rewritten = replace_targets(rewritten, list(reversed(qualifiers)), paths)
 
-    def unique_alias(base):
-        alias, suffix = base, 1
-        while alias in anchors:
-            alias = f"{base}-{suffix}"
-            suffix += 1
-        anchors.add(alias)
-        return alias
-
-    for (_, _, old), (number, column, new) in zip(original_headings, rewritten_headings):
+    redirects, insertions = {}, []
+    for (_, _, old, _), (number, column, new, _) in zip(original_headings, rewritten_headings):
         if old == new:
             continue
-        if new in explicit_ids and new not in original_slugs:
-            for ref in explicit_ids[new]:
-                alias = unique_alias(f"{new}-explicit")
-                redirects.setdefault(new, alias)
-                replacements.append((ref, alias))
         if old in anchors:
-            if new not in explicit_ids:
-                redirects[old] = new
-                continue
-            alias = unique_alias(f"{new}-section")
-            redirects[old] = alias
+            redirects[old] = new
         else:
-            alias = old
-            anchors.add(alias)
-        replacements.append((refs.Ref(number, column, "", "path"), f' <a id="{escape(alias)}"></a>'))
-    replacements.sort(key=lambda item: (item[0].line, item[0].start), reverse=True)
-    return replace_targets(rewritten, replacements, paths), redirects
+            insertions.append((refs.Ref(number, column, "", "path"), f' <a id="{escape(old)}"></a>'))
+    return replace_targets(rewritten, list(reversed(insertions)), paths), redirects
 
 
 def archive_path(name, target, rooted):
@@ -589,6 +585,8 @@ def check_links(entries, *, staged=None, plugin=None, recorded=None):
             if template is not None:
                 path, fragment = archive_path(name, ref.file_path(target[:template] or "."), rooted), ""
             if path not in members:
+                if ref.literal_html and not ref.target.startswith(refs.ROOT_VAR):
+                    continue  # An unresolved relative URL can be part of a preformatted example.
                 if upstream_mastg and is_unbundled_mastg_image(ref):
                     # Vendored MASTG Markdown references screenshots outside the snapshot.
                     continue

@@ -236,6 +236,11 @@ class PackageTest(unittest.TestCase):
         self.assertIn("[diagram]: https://raw.githubusercontent.com/OWASP/mastg/v1/tests/assets/first.png", content)
         self.assertIn("![Two](https://raw.githubusercontent.com/OWASP/mastg/v1/tests/assets/second.png)", content)
 
+    def test_missing_explicit_mastg_plugin_root_file_is_a_local_error(self):
+        source = f"{PLUGIN}/data/mastg/MASTG-TEST-0001.md"
+        self.write(source, FILES[source] + "\n`${CLAUDE_PLUGIN_ROOT}/references/missing.md`\n")
+        self.assert_fails("references/missing.md")
+
     def test_mastg_upstream_path_encodes_spaces_and_preserves_url_components(self):
         source = f"{PLUGIN}/data/mastg/MASTG-TEST-0001.md"
         self.write(source, FILES[source] + "\n"
@@ -722,12 +727,14 @@ class PackageTest(unittest.TestCase):
     def test_pre_stages_html_links_and_ignores_markdown_examples(self):
         self.write(SKILL, FILES[SKILL] + '\n<pre>\n'
                    '<a href="../../templates/pre-only.md">Guide</a>\n'
+                   '<a href="sample.md">Literal HTML example</a>\n'
                    '[Literal](../../templates/missing.md)\n</pre>\n')
         self.write(f"{PLUGIN}/templates/pre-only.md", "# Guide\n")
         self.assertEqual(self.run_package(), (0, ""))
         files = self.read_zip("skills/demo.zip")
         self.assertIn('<a href="templates/pre-only.md">Guide</a>', files["demo/SKILL.md"])
         self.assertIn("demo/templates/pre-only.md", files)
+        self.assertIn('href="sample.md"', files["demo/SKILL.md"])
 
     def test_escaped_html_id_is_not_an_anchor(self):
         self.write(PLAY, "# Procedure\n\n[Guide](../references/guide.md#notes)\n")
@@ -1285,19 +1292,22 @@ class PackageTest(unittest.TestCase):
                    "[Original heading](#dataasvs)\n")
         self.assertEqual(self.run_package(), (0, ""))
         skill = self.read_zip("skills/demo.zip")["demo/SKILL.md"]
-        self.assertIn('[Original heading](#dataasvs-2-section)', skill)
-        self.assertIn('# `data/asvs/` <a id="dataasvs-2-section"></a>', skill)
+        self.assertIn('[Original heading](#dataasvs-bundled)', skill)
+        self.assertIn('# `data/asvs/` (bundled)', skill)
+        self.assertIn('<a id="dataasvs-2"></a>', skill)
         self.assertEqual(load_zip.skill_errors(self.root / "dist/skills/demo.zip", "demo"), [])
 
     def test_heading_rewrite_keeps_an_existing_glossary_link_unambiguous(self):
         self.write(SKILL, "# Open `${CLAUDE_PLUGIN_ROOT}/data/asvs/VXXX.md`\n\n"
                    '[Glossary](#open-dataasvsvxxxmd)\n\n<a id="open-dataasvsvxxxmd"></a>\n'
+                   '<div aria-labelledby="open-dataasvsvxxxmd">Glossary description.</div>\n\n'
                    "## Glossary\n")
         self.assertEqual(self.run_package(), (0, ""))
         skill = self.read_zip("skills/demo.zip")["demo/SKILL.md"]
-        self.assertIn('[Glossary](#open-dataasvsvxxxmd-explicit)', skill)
-        self.assertIn('<a id="open-dataasvsvxxxmd-explicit"></a>\n## Glossary', skill)
-        self.assertNotIn('<a id="open-dataasvsvxxxmd">', skill)
+        self.assertIn('[Glossary](#open-dataasvsvxxxmd)', skill)
+        self.assertIn('<a id="open-dataasvsvxxxmd"></a>', skill)
+        self.assertIn('aria-labelledby="open-dataasvsvxxxmd"', skill)
+        self.assertIn("# Open `data/asvs/VXXX.md` (bundled)", skill)
         self.assertEqual(load_zip.skill_errors(self.root / "dist/skills/demo.zip", "demo"), [])
 
     def test_redirect_in_heading_preserves_another_documents_anchor(self):

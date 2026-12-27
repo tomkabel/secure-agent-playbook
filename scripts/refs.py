@@ -110,6 +110,7 @@ class Ref(NamedTuple):
     yaml_quote: Optional[str] = None
     html_text: bool = False
     image: bool = False
+    literal_html: bool = False
 
     def path_component(self, target):
         return target.partition("?")[0] if self.kind == "link" else target
@@ -210,7 +211,7 @@ class HTMLLinks(HTMLParser):
         self.container_prefixes = {}
         self.links = []
         self.urls = []
-        self.ids = {}
+        self.ids = set()
         self.literal_tags = []
         self.literal_start = None
         self.literal_ranges = []
@@ -316,7 +317,8 @@ class HTMLLinks(HTMLParser):
                     target.lower().startswith(("http://", "https://"))):
                 self.urls.append((line, column, target))
         elif bundle:
-            self.links.append(Ref(line, column, target, "link", raw, html_tag=tag, html_attr=attribute))
+            self.links.append(Ref(line, column, target, "link", raw, html_tag=tag, html_attr=attribute,
+                                  literal_html=bool(self.literal_tags)))
 
     def handle_starttag(self, tag, attrs):
         self.flush_text()
@@ -350,8 +352,7 @@ class HTMLLinks(HTMLParser):
                     piece[self.container_prefixes.get(line + offset, 0):] for offset, piece in enumerate(pieces[1:], 1))])
                 target = decode_attribute(target)
                 if name in ("id", "name"):
-                    self.ids.setdefault(target, []).append(
-                        Ref(line, column, target, "path", raw_target=raw, html_tag=tag, html_attr=name))
+                    self.ids.add(target)
                     continue
                 if name in URL_LIST_ATTRIBUTES:
                     for url in target.split():
@@ -926,7 +927,12 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
         if ref.kind == "path":
             html_paths.setdefault(ref.line - 1, []).append(ref)
         else:
-            links.setdefault(ref.line - 1, {})[ref.start] = ref
+            keep = True
+            if ref.literal_html and doc is not None and not ref.target.startswith(ROOT_VAR):
+                target = resolve(doc, plugin, ref)
+                keep = target.is_relative_to(plugin) and inside(target, plugin) and target.exists()
+            if keep:
+                links.setdefault(ref.line - 1, {})[ref.start] = ref
         spelling = ref.raw_target if ref.raw_target is not None else ref.source_target
         if spelling is not None:
             start = offsets[ref.line - 1] + ref.start
@@ -1480,10 +1486,9 @@ def anchors(text, headings=None, *, explicit_ids=None):
     _, images = reference_uses(source, text, blocks, definitions)
     masked = mask_link_markup(source, blocks, image_labels=images)
     seen, used = {}, set()
-    explicit = scan_html(lines, "".join(masked), definitions, container_prefixes=prefixes).ids
+    result = scan_html(lines, "".join(masked), definitions, container_prefixes=prefixes).ids
     if explicit_ids is not None:
-        explicit_ids.update(explicit)
-    result = set(explicit)
+        explicit_ids.update(result)
     links = named_references(definitions)
     paragraph = []
     previous_container = None
@@ -1520,7 +1525,7 @@ def anchors(text, headings=None, *, explicit_ids=None):
             used.add(anchor)
             result.add(anchor)
             if headings is not None:
-                headings.append((*position, anchor))
+                headings.append((*position, anchor, name))
     return result
 
 
