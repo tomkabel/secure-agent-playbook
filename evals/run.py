@@ -22,6 +22,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 from pathlib import Path
 
 EVALS = Path(__file__).resolve().parent
@@ -327,9 +328,11 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
 def run_trial(trial, cfg, args, plugins, auth, out):
     started, spent = time.time(), 0.0
     estimated, unknown = False, 0
+    logs = []
     for number in range(1, 4):  # repeat only errors that came before any model output
-        stream, stopped, stderr = attempt(trial, cfg, args, plugins, auth,
-                                          out / "transcripts" / f"{cfg['kind']}-{trial['key']}.jsonl")
+        log = Path("transcripts") / f"{cfg['kind']}-{trial['key']}-{uuid.uuid4().hex}.jsonl"
+        logs.append(log.as_posix())
+        stream, stopped, stderr = attempt(trial, cfg, args, plugins, auth, out / log)
         result = stream.result or {}
         cost, attempt_estimated = stream.cost()
         spent += cost or 0
@@ -344,8 +347,10 @@ def run_trial(trial, cfg, args, plugins, auth, out):
         if malformed_stop:
             errors = [*errors, "invalid result subtype"]
         failed = bool(result.get("is_error") or errors or (stop or "").startswith("error_"))
+        follow = cfg.get("follow", False)
+        full_window = not follow and not stream.open and len(stream.usage) >= TRIGGER_WINDOW
         decided = stop in LIMIT_STOPS and (
-            cfg["kind"] != "trigger" or stream.should_stop(cfg.get("follow", False), plugins)
+            cfg["kind"] != "trigger" or full_window or stream.should_stop(follow, plugins)
             or (stop == "error_max_turns" and bool(stream.usage)))
         missing = (not result and not stopped) or (failed and not decided)
         error = ""
@@ -360,7 +365,7 @@ def run_trial(trial, cfg, args, plugins, auth, out):
             "skill_calls": stream.skill_calls(), "opened": stream.opened(plugins),
             "cost": round(spent, 6), "estimated": estimated, "cost_unknown_attempts": unknown,
             "usage": result.get("usage") or {},
-            "seconds": round(time.time() - started, 1), "attempts": number, "missing": missing,
+            "seconds": round(time.time() - started, 1), "attempts": number, "transcripts": logs, "missing": missing,
             "fatal": fatal, "error": error[:300]}
 
 
@@ -425,7 +430,8 @@ def run_kind(kind, args, plugins, auth, out, budget):
                 if row:
                     state["spent"] += row["cost"]
                     state["ran"] += not row["missing"]
-                    state["missing"] = state["missing"] + 1 if row["missing"] else 0
+                    execution_failed = row["missing"] and row["stop"] not in LIMIT_STOPS
+                    state["missing"] = state["missing"] + 1 if execution_failed else 0
                     if row["fatal"] or state["missing"] >= 5:
                         state["abort"] = state["abort"] or f"claude failed: {row['error'] or 'no output'}"
                     with open(path, "a", encoding="utf-8") as fh:

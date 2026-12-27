@@ -345,6 +345,12 @@ class CommandLineTest(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual((report["detection"]["trials"], report["detection"]["missing"]), (2, 0))
             self.assertEqual(report["detection"]["cost_usd"], .37)
+            rows = run.read_jsonl(out / "detection.jsonl")
+            logs = [out / path for row in rows for path in row["transcripts"]]
+            self.assertEqual(len(set(logs)), 3)
+            self.assertIn("terminal detail", logs[0].read_text())
+            self.assertIn("stderr detail", logs[0].with_suffix(".err").read_text())
+            self.assertTrue(all(log.is_file() for log in logs))
 
     def test_timeout_with_usage_counts_cost_and_excludes_partial_trigger_score(self):
         call = assistant("m1", use("a", "Skill", skill="code-security-skills:sca-audit"))
@@ -396,6 +402,16 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(report["trigger"]["trials"], 1)
         self.assertEqual(report["trigger"]["missing"], 0)
         self.assertEqual(report["trigger"]["cost_usd"], .05)
+
+    def test_trigger_budget_limit_respects_the_scoring_window(self):
+        lines = [assistant(f"m{i}") for i in range(run.TRIGGER_WINDOW)]
+        terminal = final("", subtype="error_max_budget_usd", cost=.01, error=True)
+        code, report, _, _ = self.run_fake([*lines, terminal], "trigger", "--limit", "1", "--max-turns", "6")
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["trials"], 1)
+        code, report, _, _ = self.run_fake([lines[0], terminal], "trigger", "--limit", "6", "--workers", "1")
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["missing"], 6)
 
     def test_malformed_result_subtype_retains_the_charge(self):
         code, report, _, _ = self.run_fake([final("", subtype=[], cost=.05, error=True)], "detection", "--limit", "1")
