@@ -22,6 +22,7 @@ PLAIN_LIST_ITEM = re.compile(r"^[ \t]*(?:[-+*]|[0-9]{1,9}[.)])[ \t]+")
 QUOTE_START = re.compile(r"^[ \t]{0,3}>[ \t]?(?:[ \t]{0,3}>[ \t]?)*")
 FENCE = re.compile(r"^\s*(`{3,}(?!`)|~{3,}(?!~))(.*)$")
 SPAN = re.compile(r"(?<![\\`])(?:\\\\)*(`+)(?!`)((?:[^\n]|\n(?![ \t]*\n))+?)(?<!`)\1(?!`)")
+AUTOLINK = re.compile(r"<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]+>")
 HTML_INLINE = r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>"""
 BRACKETS = re.compile(HTML_INLINE + r"|\\[^\n]|[\[\]]|\n[ \t]*\n")
 LINE_SPAN = re.compile(r"(`+)(.+?)\1")
@@ -29,13 +30,13 @@ LINK_DESTINATION = re.compile(r"\]\([ \t]*<?([^)<>\s]+)>?(?:[ \t]+\"[^\n\"]*\")?
 FOLDERS = r"(?:plays|templates|data|references)"
 END = r"[^\s\"'`)\],;|]*"
 SPAN_PATH = re.compile(
-    rf"(?<![^\s(\"'=])(?:\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}|(?:\.\.?/)*{FOLDERS}/{END})"
+    rf"(?<![^\s(\"'=])(?:\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}|(?:\.\./)*{FOLDERS}/{END})"
 )
-STANDALONE_MD_PATH = re.compile(rf"\s*(\./{END}\.md(?:#[^\s]+)?)\s*")
+STANDALONE_MD_PATH = re.compile(rf"\s*(\./{END}\.md)\s*")
 LINE_SPAN_PATH = re.compile(
     rf"(?<![^\s(\"'=])(?:\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}|(?:\.\./)*{FOLDERS}/{END})"
 )
-PROSE_PATH = re.compile(rf"(?<![\w/.\-}}])(?:\.\.?/)*{FOLDERS}/[\w./<>*#-]*\.md\b")
+PROSE_PATH = re.compile(rf"(?<![\w/.\-}}])(?:\.\.?/)*{FOLDERS}/[\w./<>*#-]*\.md(?![\w/-]|\.[\w])")
 VAR_PATH = re.compile(rf"\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}")
 PLACEHOLDER = re.compile(r"[<>*{]|##|XXX|\.\.\.")
 
@@ -49,36 +50,41 @@ class Ref(NamedTuple):
 
 def lines_outside_fences(text):
     """Yield (line number, line, inside a fence)."""
-    fence, fence_depth, fence_indent = None, 0, 0
-    list_indent = 0
+    fence, fence_depth, outer_indent, inner_indent = None, 0, 0, 0
+    list_indents = {}
     for number, line in enumerate(text.split("\n"), 1):
-        leading = len(line) - len(line.lstrip(" \t"))
-        column = len(line[:leading].expandtabs(4))
-        if fence and (fence_depth or line.strip()) and column < fence_indent:
-            fence = None
-        if not fence and line.strip():
-            item = PLAIN_LIST_ITEM.match(line)
-            if item:
-                list_indent = len(item[0].expandtabs(4))
-            elif column < list_indent:
-                list_indent = 0
         quote = QUOTE_START.match(line)
         depth = quote[0].count(">") if quote else 0
         content = line[quote.end():] if quote else line
+        column = len(line[:len(line) - len(line.lstrip(" \t"))].expandtabs(4))
+        content_column = len(content[:len(content) - len(content.lstrip(" \t"))].expandtabs(4))
+        if fence and (depth < fence_depth or
+                      (line.strip() and column < outer_indent) or
+                      (depth == fence_depth and content.strip() and content_column < inner_indent)):
+            fence = None
+        if not fence:
+            list_indents = {level: indent for level, indent in list_indents.items() if level <= depth}
+            if quote and column < list_indents.get(0, 0):
+                list_indents.pop(0, None)
+            item = PLAIN_LIST_ITEM.match(content)
+            if item:
+                list_indents[depth] = len(item[0].expandtabs(4))
+            elif content.strip() and content_column < list_indents.get(depth, 0):
+                list_indents.pop(depth)
         # A quote marker consumes one optional whitespace character. Four
         # remaining leading columns indicate indented code inside the quote.
         indent = len(content) - len(content.lstrip(" \t"))
         quoted_indent = content[:indent].expandtabs(4)
         match = None if quote and len(quoted_indent) >= 4 else FENCE.match(content)
-        if fence and depth < fence_depth:
-            fence = None
         if fence:
             yield number, line, True
             if (match and depth == fence_depth and match[1][0] == fence[0]
                     and len(match[1]) >= len(fence) and not match[2].strip()):
                 fence = None
         elif match and (match[1][0] == "~" or "`" not in match[2]):
-            fence, fence_depth, fence_indent = match[1], depth, list_indent
+            fence, fence_depth = match[1], depth
+            outer_indent = list_indents.get(0, 0) if depth else 0
+            inner_indent = list_indents.get(depth, 0)
             yield number, line, True
         else:
             yield number, line, False
@@ -159,6 +165,9 @@ def find_refs(text, *, doc=None, plugin=None):
         # Keep independent paths in the label and mask the destination.
         raw[match.start() : match.end()] = " " * len(match[0])
         masked[match.start() : match.end()] = " " * len(match[0])
+
+    for match in AUTOLINK.finditer(source):
+        raw[match.start() : match.end()] = masked[match.start() : match.end()] = " " * len(match[0])
 
     # Preserve existing same-line destination discovery in Markdown blocks
     # that the structural matcher does not fully model.

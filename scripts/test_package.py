@@ -145,7 +145,10 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
 
     def test_command_in_inline_code_does_not_require_a_document_relative_file(self):
-        self.write(PLAY, '# Procedure\n\nRun `cat ./README.md` in the repository under review.\n')
+        self.write(PLAY, "# Procedure\n\n"
+                   "Run `cat ./README.md` or `cat ./data/sample.md` in the repository under review.\n"
+                   "The backup is ./data/sample.md.bak.\n"
+                   "<https://example.invalid/view?file=./data/schema.md>\n")
         self.assertEqual(self.run_package(), (0, ""))
 
     def test_concrete_document_relative_path_keeps_its_prefix(self):
@@ -253,6 +256,19 @@ class PackageTest(unittest.TestCase):
         self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
+    def test_quote_list_fence_ends_when_the_list_ends(self):
+        self.write(PLAY, "# Procedure\n\n> - Example\n>   ```text\n>   Contents\n"
+                   "> [Guide](../references/guide.md)\n")
+        self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
+    def test_link_label_with_a_fragment_does_not_add_a_second_path(self):
+        self.write(PLAY, "# Procedure\n\n"
+                   "[See `./other.md#section`](./other.md#section)\n")
+        self.write(f"{PLUGIN}/plays/other.md", "# Section\n")
+        self.assertEqual(self.run_package(), (0, ""))
 
     def test_heading_nested_in_ordered_list_preserves_data_reference(self):
         self.write(PLAY, "# Procedure\n1. Setup\n    # Heading `\n    `../data/asvs/`\n")
