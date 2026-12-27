@@ -283,8 +283,8 @@ Sections: `../data/aisvs/C10.1.md`, `../data/aisvs/C10.2.md`, `../data/aisvs/C10
 | C10.4.3 L1 | Server function-call handling | The server accepts unrecognized or oversized call parameters. |
 | C10.4.4 L2 | Schema validator settings and handlers on MCP servers | Any MCP server fails to enforce strict schema validation. |
 | C10.4.5 L2 | Payload size limits on all MCP transports | A transport fails to enforce a maximum payload size. |
-| C10.4.6 L2 | Tool-response signatures, nonces, timestamps and replay detection support | Server tool responses are unsigned, or the signatures fail to cover a unique nonce and timestamp that enable client replay detection. |
-| C10.4.7 L2 | Client installation flow for a local server | Local server installation lacks an explicit user consent dialogue or a cancellation option. |
+| C10.4.6 L2 | Tool-response signatures, nonces, timestamps and replay detection support | Server tool responses are unsigned, or the signatures fail to cover a unique nonce and timestamp that enable client replay detection. When the client is in scope, check that it uses the signed fields to detect repeated or stale responses, and record client-side gaps separately. |
+| C10.4.7 L2 | Client installation flow for a local server | Local server installation lacks an explicit consent dialogue or cancellation option, proceeds before affirmative consent, or continues after cancellation. |
 | C10.4.8 L3 | Client tool definition snapshots and re-approval gate | The client lacks a tool-definition snapshot, or a modified tool can be invoked without re-approval after its definition changes. |
 | C10.4.9 L2 | Proxy authorization for each requesting client under a shared upstream OAuth client identity | A proxy using a shared upstream OAuth client identity allows a requesting MCP client to inherit authorization established for a different MCP client. |
 | C10.4.10 L2 | Client endpoint binding and re-approval workflow | Consent or authorization for an approved server is not bound to its approved endpoint, or the client interacts after the endpoint changes without first obtaining user re-approval. |

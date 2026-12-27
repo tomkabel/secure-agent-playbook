@@ -2,7 +2,7 @@
 
 This ledger compares every requirement in the [AI Security Verification play](../plugins/ai-security-skills/plays/ai-security-verification.md) at baseline `2e82655c1d306db745a3e9ca354a276d5247315b` against the [OWASP AISVS 1.01 English source](https://github.com/OWASP/AISVS/tree/3ae3af45c363467b8ad823ef79219236e67ca22f/1.01/en). The change list for [issue #26](https://github.com/tomkabel/secure-agent-playbook/issues/26) is in the verdict and correction columns.
 
-Regenerating the source with `scripts/extract_aisvs_sections.py` from the pinned commit produces 44 section files and an index identical byte for byte to both copies under `data/aisvs/` and `plugins/ai-security-skills/data/aisvs/`. Section links below point to the root copy. The source lists 213 active requirements, with 57 L1, 110 L2 and 46 L3. C10.2.6 is retired and excluded. The baseline groups these into 98 rows. The revised play gives each requirement its own inspection and failure condition. It also clarifies when a missing component may justify `N/A` and carries the C9.2 section's trusted approval guidance alongside the individual requirements.
+Regenerating the source with `scripts/extract_aisvs_sections.py` from the pinned commit produces 44 section files and an index identical byte for byte to both copies under `data/aisvs/` and `plugins/ai-security-skills/data/aisvs/`. Section links below point to the root copy. The source lists 213 active requirements, with 57 L1, 110 L2 and 46 L3. C10.2.6 is retired and excluded. The named baseline commit above has 98 per-requirement checklist rows, counted from table rows that begin with a requirement ID. The revised play gives each requirement its own inspection and failure condition. It also clarifies when a missing component may justify `N/A` and carries the C9.2 section's trusted approval guidance alongside the individual requirements.
 
 - **Corrected (136)** means the baseline warning omitted or changed a binding condition.
 - **Split (68)** means the grouped warning preserved the condition and now has its own row.
@@ -217,7 +217,7 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C10.4.4 | 2 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Restores strict schema enforcement on every MCP server. |
 | C10.4.5 | 2 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Restores enforcement of the maximum on all MCP transports. |
 | C10.4.6 | 2 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Restores server signing with the nonce and timestamp for client detection, without imposing client rejection as a separate obligation. |
-| C10.4.7 | 2 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Restores the explicit client consent dialogue and cancellation options at installation. |
+| C10.4.7 | 2 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Requires explicit consent and effective cancellation during local-server installation. |
 | C10.4.8 | 3 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Restores snapshots, every tool-definition change and re-approval before invocation. |
 | C10.4.9 | 2 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Limits the rule to MCP proxies with a shared upstream OAuth client identity. |
 | C10.4.10 | 2 | [C10.4](../data/aisvs/C10.4.md) | Corrected | Restores endpoint binding of both consent and authorization, and gates any further interaction on user re-approval. |
