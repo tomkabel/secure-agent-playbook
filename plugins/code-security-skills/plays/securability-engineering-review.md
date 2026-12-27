@@ -20,7 +20,7 @@ Ask for missing context. If none is available, state the assumptions in the repo
 
 ## Scoring
 
-The 0-10 scores, the anchors, the equal weighting and the priority levels are defined by this playbook. FIASSE v1.0.4 defines the attributes and Appendix A measures, not a 0-10 scale. Scores are uncalibrated reviewer judgement: compare only runs of the same skill version, and do not read them as a statement of assurance.
+The 0-10 scores, the anchors, the equal weighting and the priority levels are defined by this playbook. FIASSE v1.0.4 defines the attributes and Appendix A measures, not a 0-10 scale. Scores are uncalibrated reviewer judgment. Compare averages only when the assessed scope, evidence coverage and scoring rubric match. Treat the score as a description of the inspected code.
 
 ### Anchors
 
@@ -32,7 +32,7 @@ The 0-10 scores, the anchors, the equal weighting and the priority levels are de
 | 4 | Weak implementation with significant issues |
 | 2 | Minimal or poor implementation |
 
-Interpolate between anchors when the evidence justifies it.
+For each numeric score, cite the criterion and the supporting file, line or observed pattern. Explain how that evidence fits an anchor or justifies interpolation between anchors.
 
 An attribute is `N/A, not inspected` when you did not read the code that would show it. Give the reason. It is left out of every average.
 
@@ -40,7 +40,15 @@ An attribute is `N/A, not inspected` when you did not read the code that would s
 
 - Pillar score = simple average of its scored attributes. State how many it covers, for example `6.3 (3 of 4 attributes)`. A pillar with no scored attribute is `N/A, not inspected`.
 - Overall SSEM score = simple average of the scored pillars. State how many pillars and attributes it covers.
-- Weights are equal: each pillar 1/3; each attribute 1/4 within Maintainability and 1/3 within Trustworthiness and Reliability.
+- Weight each scored attribute equally within its pillar and each scored pillar equally in the overall result. Use the full inventory (4, 3 and 3 attributes) for coverage denominators.
+
+For example, Maintainability scores of `8, 6, 4, N/A` give `6.0 (3/4 attributes)`. Trustworthiness scores of `8, N/A, N/A` give `8.0 (1/3 attributes)`. With Reliability uninspected, the overall average is `(6.0 + 8.0) / 2 = 7.0` over `2/3 pillars and 4/10 attributes`.
+
+### Rubric decisions
+
+- Keep the FIASSE-aligned evidence matrix in place of the former 50-item checklist. Each row can cite a criterion, the inspected scope and the observation. A binary checklist total cannot distinguish a failing control from one outside the inspected scope.
+- Use `N/A, not inspected` and publish coverage denominators. The former cap at 6 assigned a numeric value to unobserved attributes and affected averages without evidence.
+- Keep engineering recommendation priority and vulnerability severity separate. Priority reflects the change's effect on engineering attributes. Security findings use the shared finding template's severity and confidence criteria, based on reach and impact in the deployment.
 
 ### Grades
 
@@ -137,7 +145,7 @@ A weakness that an attacker can exploit is also written as a finding with [templ
 - Reopen the cited lines for every HIGH recommendation, every security finding and every score of 4 or lower. Look for an existing control, an unreachable path or test-only code. Drop or downgrade what does not hold.
 - After a fix, repeat the check that found the weakness. Re-score only the changed attributes and show before and after, with the recomputed pillar and overall scores.
 - Confirm before delivery:
-  - [ ] All ten attributes have a score with a file path or pattern as evidence, or `N/A, not inspected`
+  - [ ] All ten attributes have a score with a cited criterion, evidence and anchor rationale, or `N/A, not inspected` with a reason
   - [ ] Averages are shown with the number of attributes they cover
   - [ ] Every cited path and line was read
   - [ ] Each recommendation names the change, so a reader can open a pull request from it
