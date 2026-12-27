@@ -350,6 +350,7 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
             timer = threading.Timer(cfg["timeout"], kill)
             timer.start()
             deadline = timeout_at + 1
+            stop_sent = False
             try:
                 try:
                     process.stdin.write(trial["prompt"].encode("utf-8"))
@@ -361,6 +362,10 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                     pending = bytearray()
                     stop_requested = None
                     while (remaining := deadline - time.monotonic()) > 0:
+                        launcher_exited = exited()
+                        if launcher_exited:
+                            deadline = min(deadline, time.monotonic() + 1)
+                            remaining = deadline - time.monotonic()
                         if stop_requested is not None and not stopped and stream.result is None:
                             try:
                                 record = object_fields(json.loads(pending))
@@ -370,12 +375,14 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                                 stream.result = record
                             elif time.monotonic() - stop_requested >= .05 or not selector.select(0):
                                 stopped = True
-                                kill()
-                                deadline = min(deadline, time.monotonic() + 1)
+                                if not launcher_exited:
+                                    kill()
+                                    stop_sent = True
+                                    deadline = min(deadline, time.monotonic() + 10)
                                 remaining = deadline - time.monotonic()
                         if not selector.select(max(0, min(remaining, 0.25))):
                             # A detached descendant can keep stdout open after the launcher exits.
-                            if exited():
+                            if launcher_exited:
                                 break
                             continue
                         chunk = process.stdout.read1(65536)
@@ -402,9 +409,9 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                             time.monotonic() < timeout_at and stream.should_stop(cfg["follow"], plugins))
             finally:
                 process.stdout.close()
-                if stopped or stream.result is None:
+                if (stopped or stream.result is None) and not stop_sent:
                     kill()
-                    deadline = min(deadline, time.monotonic() + 1)
+                    deadline = min(deadline, time.monotonic() + 10)
                 while not exited() and (remaining := deadline - time.monotonic()) > 0:
                     time.sleep(min(remaining, .025))
                 timer.cancel()

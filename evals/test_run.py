@@ -281,8 +281,11 @@ class CommandLineTest(unittest.TestCase):
                                   env=env, capture_output=True, text=True, timeout=30)
             self.assertEqual((done.returncode, len(done.stdout.splitlines()), done.stderr), (0, 1, ""))
 
-    def run_fake(self, lines, *argv, hang=False, hold_stdout=False, detached=True, final_newline=True, cleanup=False, out=None, error=""):
+    def run_fake(self, lines, *argv, hang=False, hold_stdout=False, detached=True, final_newline=True,
+                 cleanup=False, cleanup_on_term=False, out=None, error=""):
         """run.py with a launcher that prints canned lines instead of calling claude."""
+        if not hasattr(os, "waitid") or not hasattr(os, "WNOWAIT"):
+            self.skipTest("trial process cleanup requires POSIX waitid with WNOWAIT")
         with tempfile.TemporaryDirectory() as folder:
             temp = Path(folder) / "trials"
             temp.mkdir()
@@ -291,13 +294,18 @@ class CommandLineTest(unittest.TestCase):
                             "if '--version' in sys.argv: print('fake'); raise SystemExit\n"
                             "sys.stdin.read()\n"
                             f"print({error!r}, file=sys.stderr, flush=True)\n"
+                            + ("import os, signal\ndef stop(_signal, _frame):\n"
+                               "    os.close(1)\n    time.sleep(1.2)\n"
+                               "    print('launcher cleanup completed', file=sys.stderr, flush=True)\n"
+                               "    raise SystemExit(0)\nsignal.signal(signal.SIGTERM, stop)\n"
+                               if cleanup_on_term else "")
                             + ("import subprocess\n"
                                "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(5)'], "
                                f"start_new_session={detached})\n" if hold_stdout else "")
                             + f'print({chr(10).join(lines)!r}, end={(chr(10) if final_newline else "")!r}, flush=True)\n'
                             + ("import os\nos.close(1)\ntime.sleep(.2)\n"
                                "print('launcher cleanup completed', file=sys.stderr, flush=True)\n" if cleanup else "")
-                            + ("time.sleep(60)\n" if hang else ""))
+                            + ("time.sleep(60)\n" if hang or cleanup_on_term else ""))
             out = out or Path(folder) / "out"
             stdout, stderr = io.StringIO(), io.StringIO()
             with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "EXAMPLE_KEY"}), \
@@ -590,6 +598,17 @@ class CommandLineTest(unittest.TestCase):
             self.assertIn("launcher cleanup completed", diagnostics.read_text())
         self.assertEqual(code, 0)
         self.assertEqual(report["detection"]["trials"], 1)
+
+    def test_intentional_trigger_stop_allows_launcher_cleanup(self):
+        call = assistant("a", use("skill", "Skill", skill="code-security-skills:sca-audit"))
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            code, report, _, _ = self.run_fake([call], "trigger", "--limit", "1",
+                                               cleanup_on_term=True, out=out)
+            [diagnostics] = list((out / "transcripts").glob("*.err"))
+            self.assertIn("launcher cleanup completed", diagnostics.read_text())
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["trials"], 1)
 
     def test_buffered_unterminated_trigger_result_allows_launcher_cleanup(self):
         call = assistant("a", use("skill", "Skill", skill="code-security-skills:sca-audit"))

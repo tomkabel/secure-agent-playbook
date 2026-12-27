@@ -16,7 +16,7 @@ Both plugins are loaded together. The model gets `Skill`, `Read`, `Grep` and `Gl
 
 ## Run
 
-You need Python 3.11 or later, the `claude` CLI on `PATH` and a POSIX system.
+To run trials, you need Python 3.11 or later with POSIX `os.waitid` and `WNOWAIT`, as provided on Linux, and the `claude` CLI on `PATH`. Offline reporting does not launch trial processes.
 
 ```bash
 export ANTHROPIC_API_KEY=...                    # without it the runner prints one line and exits 0
@@ -43,7 +43,7 @@ python evals/run.py --out evals/runs/new --baseline evals/runs/old/report.json
 
 Each trial gets a read-only copy of its project, an empty `HOME`, a private temporary directory and only the environment variables that the CLI needs. The CLI runs with `--restricted` and `--strict-mcp-config`, so user and project settings, hooks and MCP servers are not loaded. The runner stops if a `CLAUDE.md` sits above the temporary directory. Managed (administrator) settings still apply. The copy is removed after the trial.
 
-This is not a sandbox. To add one, pass `--launcher "<command>"`: the runner puts it in front of each `claude` call. The launcher must run the CLI in the foreground and wait for it to exit. Trial execution requires Python with POSIX `os.waitid` and `WNOWAIT`, as provided on Linux. Offline reporting does not launch trial processes. The working directory is the trial's `project/` and `HOME` is its sibling `home/`, so a launcher that exposes the parent of `HOME`, the plugin folders and the system is enough.
+This is not a sandbox. To add one, pass `--launcher "<command>"`: the runner puts it in front of each `claude` call. The launcher must run the CLI in the foreground and wait for it to exit. The working directory is the trial's `project/` and `HOME` is its sibling `home/`, so a launcher that exposes the parent of `HOME`, the plugin folders and the system is enough.
 
 ## Cost
 
