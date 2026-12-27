@@ -112,7 +112,7 @@ Use `https://registry.npmjs.org/` by default. For a private registry, obtain exp
 
 Run under an operator-controlled network policy that allows outbound registry traffic only to the approved HTTPS origin (scheme, host and port). Verify it covers npm and any subprocesses, proxies and redirect hops. If the policy is missing or unverified, list npm audit under **Not Checked**. A registry flag sets the initial destination. The network policy enforces the boundary.
 
-Save the OSV report path before running npm audit. Set `out=$(mktemp)` again to create a separate private report file for npm. Set `project` to the absolute project directory, `npm_bin` to an absolute path in a trusted npm installation (including its built-in npmrc), and `trusted` and `confidential` to the verified `true` or `false` values. Set `npm_node_dir` to the absolute trusted directory containing the matching `node` executable if it is outside `/usr/bin`. The recipe puts that directory first on its clean PATH. Set `metadata_approved=true` only after obtaining approval for this check and registry. Set `registry` and `private_registry_approved` for the approved private registry. Set `egress_origin` to the authorized origin without a trailing slash only after verifying the network policy above. It records that prerequisite for the script.
+Use Bash for the setup and the npm audit block below. Save the OSV report path before running npm audit. Set `out=$(mktemp)` again to create a separate private report file for npm. Set `project` to the absolute project directory, `npm_bin` to an absolute path in a trusted npm installation (including its built-in npmrc), and `trusted` and `confidential` to the verified `true` or `false` values. Set `npm_node_dir` to the absolute trusted directory containing the matching `node` executable if it is outside `/usr/bin`. The recipe puts that directory first on its clean PATH. Set `metadata_approved=true` only after obtaining approval for this check and registry. Set `registry` and `private_registry_approved` for the approved private registry. Set `egress_origin` to the authorized origin without a trailing slash only after verifying the network policy above. It records that prerequisite for the script.
 
 ```bash
 (
@@ -184,7 +184,7 @@ Save the OSV report path before running npm audit. Set `out=$(mktemp)` again to 
         (.fixAvailable | type == "boolean" or type == "object"))) and
       (.vulnerabilities | length) == .metadata.vulnerabilities.total and
       $status == (if .metadata.vulnerabilities.total == 0 then 0 else 1 end))' audit.json >/dev/null 2>&1; then
-    error_code=$(jq -r '.error.code // empty | strings' audit.json 2>/dev/null)
+    error_code=$(jq -r '.error.code // empty | strings' audit.json 2>/dev/null) || error_code=
     case $error_code in
       E401|E403|ENEEDAUTH) reason='registry denied audit access' ;;
       ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH)
