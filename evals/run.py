@@ -14,6 +14,7 @@ import json
 import os
 import random
 import re
+import selectors
 import shlex
 import shutil
 import signal
@@ -206,14 +207,16 @@ class Transcript:
         last_turn = min(turn_limit, TRIGGER_WINDOW)
         return all(turn in self.completed_turns for turn in range(1, last_turn + 1))
 
+    def trigger_window_closed(self):
+        # The next turn proves that all assistant records for the window arrived.
+        return len(self.usage) > TRIGGER_WINDOW and self.trigger_window_complete()
+
     def should_stop(self, follow, plugins):
         """Whether a trigger trial has shown everything it is scored on."""
         calls = self.skill_calls()
         call = scored_trigger_skill(calls, skill_names(plugins)) if calls else None
         if call is None:
-            # Assistant records with the same ID can arrive separately. The
-            # start of the next turn establishes that the scoring window ended.
-            return self.trigger_window_complete() and len(self.usage) > TRIGGER_WINDOW
+            return self.trigger_window_closed()
         if self.open:
             return False  # let the message finish, so that its cost is known
         return not follow or bool(self.opened(plugins, after_skill=call))
@@ -323,8 +326,7 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
         error_path = transcript_path.with_suffix(".err")
         with open(transcript_path, "w", encoding="utf-8") as log, open(error_path, "w", encoding="utf-8") as err:
             process = subprocess.Popen(command, cwd=project, env=env, stdin=subprocess.PIPE,
-                                       stdout=subprocess.PIPE, stderr=err, text=True,
-                                       encoding="utf-8", errors="replace", start_new_session=True)
+                                       stdout=subprocess.PIPE, stderr=err, start_new_session=True)
 
             def kill(signum=signal.SIGTERM):
                 try:
@@ -334,34 +336,49 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
 
             timer = threading.Timer(cfg["timeout"], kill)
             timer.start()
-            stop_timer = None
+            deadline = time.monotonic() + cfg["timeout"] + 1
             try:
                 try:
-                    process.stdin.write(trial["prompt"])
+                    process.stdin.write(trial["prompt"].encode("utf-8"))
                     process.stdin.close()
                 except BrokenPipeError:
                     pass
-                for line in process.stdout:
-                    log.write(line)
-                    stream.feed(line)
-                    if (not stopped and stream.result is None and cfg["kind"] == "trigger"
-                            and stream.should_stop(cfg["follow"], plugins)):
-                        stopped = True
-                        kill()
-                        # Drain buffered stdout so a terminal result and charge survive.
-                        stop_timer = threading.Timer(1, kill, args=(signal.SIGKILL,))
-                        stop_timer.start()
+                with selectors.DefaultSelector() as selector:
+                    selector.register(process.stdout, selectors.EVENT_READ)
+                    pending = bytearray()
+                    while (remaining := deadline - time.monotonic()) > 0 and selector.select(remaining):
+                        chunk = process.stdout.read1(65536)
+                        lines = chunk.split(b"\n")
+                        pending.extend(lines[0])
+                        if chunk and len(lines) == 1:
+                            continue
+                        # A read may return several records or an incomplete final record.
+                        for raw in [pending, *lines[1:-1]]:
+                            if not raw and not chunk:
+                                break
+                            line = raw.decode("utf-8", errors="replace")
+                            log.write(line + ("\n" if chunk else ""))
+                            stream.feed(line)
+                            if (not stopped and stream.result is None and cfg["kind"] == "trigger"
+                                    and stream.should_stop(cfg["follow"], plugins)):
+                                stopped = True
+                                kill()
+                                # Retain terminal records during shutdown, with or without EOF.
+                                deadline = min(deadline, time.monotonic() + 1)
+                        if not chunk:
+                            break
+                        pending = bytearray(lines[-1])
             finally:
                 timer.cancel()
-                if stop_timer is not None:
-                    stop_timer.cancel()
-                if process.poll() is None:
+                if time.monotonic() >= deadline:
+                    kill(signal.SIGKILL)
+                elif process.poll() is None:
                     kill()
                 process.stdout.close()
                 try:
                     process.wait(timeout=10)
                 except subprocess.TimeoutExpired:
-                    os.killpg(process.pid, signal.SIGKILL)
+                    kill(signal.SIGKILL)
                     process.wait()
         return stream, stopped, error_path.read_text(encoding="utf-8", errors="replace")
     finally:
@@ -403,7 +420,7 @@ def run_trial(trial, cfg, args, plugins, auth, out):
             if stop == "error_max_turns":
                 decided = call is not None or stream.trigger_window_complete(cfg.get("max_turns", TRIGGER_WINDOW))
             elif call is None:
-                decided = stream.trigger_window_complete()
+                decided = stream.trigger_window_closed()
             else:
                 follow_up_incomplete = follow and not opened
         missing = (not result and not stopped) or (failed and not decided)

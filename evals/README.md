@@ -47,7 +47,7 @@ This is not a sandbox. To add one, pass `--launcher "<command>"`: the runner put
 
 ## Cost
 
-`--budget-usd` (default 20) caps the recorded spend of everything in `--out`. `--trial-budget-usd` caps one trial (default 0.10 for trigger, 0.40 with `--follow`, 0.60 for detection and invoked). When the total is used up, the runner stops, reports how many trials ran and exits 0. Without a subcommand it holds back a share for detection. In follow mode, a per-trial budget cutoff after an observed skill call preserves the trigger result. If the cutoff interrupts play or reference follow-up, the trial remains in the open-rate denominator and is also counted in `follow_up_incomplete`.
+`--budget-usd` (default 20) caps the recorded spend of everything in `--out`. `--trial-budget-usd` caps one trial (default 0.10 for trigger, 0.40 with `--follow`, 0.60 for detection and invoked). When the total is used up, the runner stops, reports how many trials ran and exits 0. Without a subcommand it holds back a share for detection. In follow mode, a per-trial budget cutoff after an observed skill call preserves the trigger result. If the cutoff interrupts play or reference follow-up, the trial remains in the open-rate denominator and is also counted in `follow_up_incomplete`. A budget cutoff without a qualifying call is scored only after the next turn starts, when all records from the scoring window have arrived.
 
 The [2026-12-25 results](results/2026-12-25.json) record these mean costs for `claude-sonnet-5-5`.
 

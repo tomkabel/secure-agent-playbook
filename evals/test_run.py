@@ -7,6 +7,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -264,7 +265,7 @@ class CommandLineTest(unittest.TestCase):
                                   env=env, capture_output=True, text=True, timeout=30)
             self.assertEqual((done.returncode, len(done.stdout.splitlines()), done.stderr), (0, 1, ""))
 
-    def run_fake(self, lines, *argv, hang=False, out=None, error=""):
+    def run_fake(self, lines, *argv, hang=False, hold_stdout=False, out=None, error=""):
         """run.py with a launcher that prints canned lines instead of calling claude."""
         with tempfile.TemporaryDirectory() as folder:
             temp = Path(folder) / "trials"
@@ -274,7 +275,10 @@ class CommandLineTest(unittest.TestCase):
                             "if '--version' in sys.argv: print('fake'); raise SystemExit\n"
                             "sys.stdin.read()\n"
                             f"print({error!r}, file=sys.stderr, flush=True)\n"
-                            f"print({chr(10).join(lines)!r}, flush=True)\n"
+                            + ("import subprocess\n"
+                               "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(5)'], "
+                               "start_new_session=True)\n" if hold_stdout else "")
+                            + f"print({chr(10).join(lines)!r}, flush=True)\n"
                             + ("time.sleep(60)\n" if hang else ""))
             out = out or Path(folder) / "out"
             stdout, stderr = io.StringIO(), io.StringIO()
@@ -436,6 +440,7 @@ class CommandLineTest(unittest.TestCase):
 
     def test_trigger_budget_limit_respects_the_scoring_window(self):
         lines = [assistant(f"m{i}") for i in range(run.TRIGGER_WINDOW)]
+        lines.append(assistant("next"))
         terminal = final("", subtype="error_max_budget_usd", cost=.01, error=True)
         for options in ((), ("--follow",)):
             with self.subTest(options=options):
@@ -465,14 +470,15 @@ class CommandLineTest(unittest.TestCase):
                 self.assertEqual(report["trigger"]["play_opened"], [0, pending])
                 self.assertEqual(report["trigger"]["cost_usd"], .01)
 
-    def test_budget_cutoff_after_final_assistant_message_before_usage_finalizes(self):
+    def test_budget_cutoff_during_third_turn_does_not_score_an_absent_skill(self):
         third_open = json.dumps({"type": "stream_event", "event": {
             "type": "message_start", "message": {"id": "c", "usage": {}}}})
         lines = [assistant("a"), assistant("b"), third_open, assistant("c"),
                  final("", subtype="error_max_budget_usd", cost=.01, error=True)]
         code, report, _, _ = self.run_fake(lines, "trigger", "--follow", "--limit", "1")
         self.assertEqual(code, 0)
-        self.assertEqual(report["trigger"]["trials"], 1)
+        self.assertEqual(report["trigger"]["missing"], 1)
+        self.assertEqual(report["trigger"]["cost_usd"], .01)
 
     def test_zero_cost_limit_does_not_retry_with_the_same_cap(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -542,6 +548,14 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(report["trigger"]["missing"], 1)
         self.assertEqual(report["trigger"]["cost_usd"], .35)
         self.assertIn("fixture execution failed", row["error"])
+
+    def test_trigger_stop_bounds_stdout_drain_when_a_descendant_holds_the_pipe(self):
+        lines = [assistant("a", use("skill", "Skill", skill="code-security-skills:sca-audit"))]
+        started = time.monotonic()
+        code, report, _, _ = self.run_fake(lines, "trigger", "--limit", "1", hold_stdout=True)
+        self.assertLess(time.monotonic() - started, 4)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["missing"], 0)
 
     def test_turn_limit_with_missing_assistant_content_is_not_a_score(self):
         malformed = json.dumps({"type": "assistant", "message": {"id": "lost", "content": None}})
