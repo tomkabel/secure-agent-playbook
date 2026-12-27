@@ -39,7 +39,7 @@ Use harmless stand-ins for content rules. Review supplied records in sanitized f
 ### Safe prompt discovery
 
 - Before using Glob or Grep, confirm the scope is safe to enumerate. For scopes where filenames can contain secrets, ask the owner for sanitized locations or opaque references and keep discovery on their side.
-- Use Glob within the confirmed scope to locate prompt and template files. Use Grep in filename-only mode to locate prompt assembly (system or developer message roles, prompt builders, and template loading). Trace references to the final prompt using owner-supplied sanitized excerpts or files already safe to display.
+- Use Glob within the confirmed scope to locate prompt and template files. Use Grep in filename-only mode to locate prompt assembly (system or developer message roles, prompt builders, and template loading). Trace references to the final prompt using owner-supplied sanitized excerpts or files already safe to display. For every source that cannot be opened safely, require owner-side inspection or sanitized evidence even if the starter searches found no matches. Record any source without that evidence as `Not tested` for credential coverage.
 
 ## Phase 1: Architecture map
 
