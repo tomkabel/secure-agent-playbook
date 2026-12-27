@@ -253,11 +253,11 @@ def rewrite(name, source, plugin, skill, staged, redirects, rebased):
     by_source = {path: zipped for zipped, path in staged.items()}
     for ref in reversed(refs.find_refs(text)):
         relative = document_relative(ref)
-        if (ref.kind == "path" and not relative) or ref.target.startswith("#"):
+        if (ref.kind == "path" and not relative) or (ref.kind == "link" and ref.target.startswith(("#", "?"))):
             continue
         target, (path, mark, anchor) = refs.resolve_reference(source, plugin, ref)
         query = ""
-        if ref.raw_target is not None:
+        if ref.kind == "link":
             path, separator, value = path.partition("?")
             query = separator + value
         new = None
@@ -269,7 +269,7 @@ def rewrite(name, source, plugin, skill, staged, redirects, rebased):
                 root = skill if target.is_relative_to(skill) else plugin
                 directory = target.relative_to(root).as_posix()
                 prefix = posixpath.relpath(directory, here)
-                if ref.raw_target is not None:
+                if ref.kind == "link":
                     prefix = quote(prefix, safe="/&")
                 new = posixpath.join(prefix, path[cut:])
                 if here == ".":
@@ -288,7 +288,7 @@ def rewrite(name, source, plugin, skill, staged, redirects, rebased):
                 # A bare ./ path can refer to the user's checkout. Keep generated
                 # inline references in the form recognized by archive validation.
                 new = "../" + posixpath.basename(here) + "/" + new
-            if ref.raw_target is not None:
+            if ref.kind == "link":
                 if cut is None:
                     new = quote(new, safe="/&")
                 new += query

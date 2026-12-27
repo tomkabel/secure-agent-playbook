@@ -806,6 +806,14 @@ class PackageTest(unittest.TestCase):
                     self.assertIn("demo/references/metadata-guide.md", files)
                     self.assertIn(r'href=\"references/metadata-guide.md#guide\"', files["demo/SKILL.md"])
 
+    def test_escaped_yaml_line_break_preserves_markdown_blank_lines(self):
+        header = 'description: "Overview' + chr(92) + '\n\n\n'
+        header += '  [guide]: ../../references/handbook.md\n\n\n  Read [guide]."\n'
+        self.write(SKILL, f"---\nname: demo\n{header}---\n")
+        self.write(f"{PLUGIN}/references/handbook.md", "# Handbook\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/handbook.md", self.read_zip("skills/demo.zip"))
+
     def test_quoted_metadata_preserves_a_three_space_markdown_indent(self):
         self.write(SKILL, '---\nname: demo\ndescription: "   [Guide](../../references/quoted.md)"\n---\n')
         self.write(f"{PLUGIN}/references/quoted.md", "# Guide\n")
@@ -1264,6 +1272,17 @@ class PackageTest(unittest.TestCase):
                 files = self.read_zip("skills/demo.zip")
                 self.assertIn("demo/references/manual.md", files)
                 self.assertNotIn("../../references/manual.md", files["demo/SKILL.md"])
+
+    def test_markdown_citations_preserve_url_escapes_queries_and_visible_heading_labels(self):
+        self.write(SKILL, "Read [the guide][guide] and [also](../../references/reading%20notes.md?mode=full#reading-notes).\n\n"
+                   "[guide]: ../../references/reading%20notes.md?view=full#reading-notes\n")
+        self.write(f"{PLUGIN}/references/reading notes.md", "# [Reading notes][source]\n\n[source]: https://owasp.org/\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/references/reading notes.md", files)
+        self.assertIn("[guide]: references/reading%20notes.md?view=full#reading-notes", files["demo/SKILL.md"])
+        self.assertIn("[also](references/reading%20notes.md?mode=full#reading-notes)", files["demo/SKILL.md"])
+        self.assertEqual(load_zip.skill_errors(self.root / "dist/skills/demo.zip", "demo"), [])
 
     def test_fenced_definition_cannot_shadow_a_live_markdown_reference(self):
         self.write(SKILL, "Read [guide].\n\n```md\n[guide]: example.md\n```\n\n"

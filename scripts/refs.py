@@ -107,10 +107,10 @@ class Ref(NamedTuple):
     html_text: bool = False
 
     def path_component(self, target):
-        return target.partition("?")[0] if self.raw_target is not None else target
+        return target.partition("?")[0] if self.kind == "link" else target
 
     def file_path(self, target):
-        return unquote(self.path_component(target)) if self.raw_target is not None else target
+        return unquote(self.path_component(target)) if self.kind == "link" else target
 
     def partition_target(self, literal_exists=None):
         if self.kind == "link":
@@ -759,17 +759,48 @@ def image_link(text, label_start):
 REFERENCE_USE = re.compile(r"\[((?:\\.|[^\[\]\\])*)\]")
 
 
-def reference_uses(source, original, blocks, definitions):
+def normalized_reference(label):
+    return " ".join(label.casefold().split())
+
+
+def named_references(definitions):
     links = {}
-
-    def normalized(label):
-        return " ".join(label.casefold().split())
-
     for number in sorted(definitions):
         definition = definitions[number]
         if definition is not None:
             label, ref = definition
-            links.setdefault(normalized(label), ref)
+            links.setdefault(normalized_reference(label), ref)
+    return links
+
+
+def reference_spans(source, original, start, end, links):
+    brackets = []
+    skip_until = start
+    for token in BRACKETS.finditer(source, start, end):
+        if token.start() < skip_until:
+            continue
+        if token[0] == "[":
+            brackets.append(token.start())
+        elif token[0] == "]" and brackets:
+            opening = brackets.pop()
+            inline = LINK_DESTINATION.match(source, token.start(), end)
+            if inline:
+                skip_until = inline.end()
+                continue
+            suffix = REFERENCE_USE.match(source, token.end(), end)
+            label = original[suffix.start(1):suffix.end(1)] if suffix and suffix[1] else ""
+            if not label:
+                label = original[opening + 1:token.start()]
+            label = normalized_reference(label)
+            if label in links:
+                skip_until = suffix.end() if suffix else token.end()
+                yield opening, token.start(), skip_until, label
+        elif token[0].startswith("\n"):
+            brackets.clear()
+
+
+def reference_uses(source, original, blocks, definitions):
+    links = named_references(definitions)
     used, images = {}, []
     if not links:
         return [], images
@@ -779,31 +810,10 @@ def reference_uses(source, original, blocks, definitions):
         blank_range(visible, offsets[number - 1], offsets[number])
     source = "".join(visible)
     for start, end in blocks:
-        brackets = []
-        skip_until = start
-        for token in BRACKETS.finditer(source, start, end):
-            if token.start() < skip_until:
-                continue
-            if token[0] == "[":
-                brackets.append(token.start())
-            elif token[0] == "]" and brackets:
-                opening = brackets.pop()
-                inline = LINK_DESTINATION.match(source, token.start(), end)
-                if inline:
-                    skip_until = inline.end()
-                    continue
-                suffix = REFERENCE_USE.match(source, token.end(), end)
-                label = original[suffix.start(1):suffix.end(1)] if suffix and suffix[1] else ""
-                if not label:
-                    label = original[opening + 1:token.start()]
-                label = normalized(label)
-                if label in links:
-                    used[label] = links[label]
-                    skip_until = suffix.end() if suffix else token.end()
-                    if image_link(original, opening):
-                        images.append((opening, skip_until))
-            elif token[0].startswith("\n"):
-                brackets.clear()
+        for opening, _, close, label in reference_spans(source, original, start, end, links):
+            used[label] = links[label]
+            if image_link(original, opening):
+                images.append((opening, close))
     return list(used.values()), images
 
 
@@ -1034,8 +1044,14 @@ def walk_files(folder):
             yield Path(base, name)
 
 
-def slug(heading):
+def slug(heading, links):
     """GitHub's anchor for a heading."""
+    if links:
+        blocks = [(0, len(heading))]
+        masked = "".join(mask_spans(heading, inline_spans(heading, blocks)))
+        spans = list(reference_spans(masked, heading, 0, len(heading), links))
+        for opening, closing, end, _ in reversed(spans):
+            heading = heading[:opening] + heading[opening + 1:closing] + heading[end:]
     text = HEADING_INLINE.sub(lambda token: "" if token[0].startswith("<") else token[0], heading)
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text).strip().lower()
     return re.sub(r"[^\w\- ]", "", text).replace(" ", "-")
@@ -1323,7 +1339,7 @@ YAML_ESCAPES = {
 }
 YAML_QUOTED_BREAK = r"[ \t]*\n(?:[ \t]*\n)*[ \t]*"
 YAML_DOUBLE_ESCAPE = re.compile(
-    r"""\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|\n[ \t]*|[\s\S])""" + "|" + YAML_QUOTED_BREAK
+    r"""\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|\n(?:[ \t]*\n)*[ \t]*|[\s\S])""" + "|" + YAML_QUOTED_BREAK
 )
 YAML_SINGLE_ESCAPE = re.compile("''|" + YAML_QUOTED_BREAK)
 
@@ -1351,7 +1367,7 @@ def decode_metadata(value):
         elif quote == "'":
             decoded = "'"
         elif code.startswith("\n"):
-            decoded = ""
+            decoded = "\n" * (code.count("\n") - 1)
         elif len(code) > 1:
             number = int(code[1:], 16)
             decoded = chr(number) if number <= 0x10FFFF else escape[0]
@@ -1396,6 +1412,7 @@ def anchors(text, headings=None):
     masked = mask_link_markup(source, blocks, image_labels=images)
     seen, used = {}, set()
     result = scan_html(lines, "".join(masked), definitions, container_prefixes=prefixes).ids
+    links = named_references(definitions)
     paragraph = []
     previous_container = None
     last_paragraph_position = None
@@ -1421,7 +1438,7 @@ def anchors(text, headings=None):
                 continue
         paragraph.clear()
         if heading is not None:
-            name = slug(heading)
+            name = slug(heading, links)
             count = seen.get(name, 0)
             anchor = f"{name}-{count}" if count else name
             while anchor in used:
