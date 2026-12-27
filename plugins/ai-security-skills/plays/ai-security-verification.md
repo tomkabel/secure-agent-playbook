@@ -128,7 +128,7 @@ Sections: `../data/aisvs/C4.1.md`, `../data/aisvs/C4.2.md`, `../data/aisvs/C4.3.
 | C4.1.4 L3 | Confidential inference execution settings | A confidential inference service leaves weights unprotected at runtime or fails to isolate the execution environment. |
 | C4.2.1 L2 | GPU firmware versions, signatures and boot records | Accelerator firmware is unpinned or unsigned, or goes unattested at boot. |
 | C4.2.2 L3 | TEE settings and workload evidence | Execution within a TEE lacks hardware-enforced isolation, memory encryption or integrity protection. If there is no TEE, apply the `N/A` rule for this requirement. |
-| C4.2.3 L3 | Hardware attestation configuration and workload records | An accelerator starts a workload without prior hardware-based integrity attestation. |
+| C4.2.3 L3 | Hardware attestation configuration and workload records | An accelerator starts a workload without hardware-based integrity attestation for that workload before it starts. |
 | C4.2.4 L3 | Accelerator memory partitioning and job cleanup | Accelerator memory lacks partition-based isolation between workloads or is left unsanitized between jobs. |
 | C4.2.5 L3 | Accelerator topology and endpoint authentication policy | The interconnect permits unapproved topologies or unauthenticated endpoints. |
 | C4.3.1 L1 | Edge device authentication to central infrastructure | Central infrastructure grants an edge AI device access without strongly authenticating the device. |
@@ -313,7 +313,7 @@ Sections: `../data/aisvs/C11.1.md`, `../data/aisvs/C11.2.md`, `../data/aisvs/C11
 | C11.1.5 L3 | Automated harmful-content evaluator and threshold | There is no automated evaluator that measures harmful-content rate and flags regressions beyond a defined threshold. |
 | C11.1.6 L2 | Adversarial evaluation and baseline report | The report fails to present adversarial results alongside results for the same tasks, scored the same way, with no attack applied. |
 | C11.2.1 L1 | Inference response fields and filtering | An output directly returns a sensitive attribute inferred by the model. |
-| C11.2.2 L1 | Inference endpoint rate limits and extraction threat model | The endpoint lacks a per-principal or global rate limit sized to the extraction threat model. |
+| C11.2.2 L1 | Inference endpoint rate limits and extraction threat model | The endpoint fails to enforce either of the two required limits: the per-principal limit and the global limit. Each limit must be sized to the model extraction threat. |
 | C11.2.3 L2 | Model output calibration and evaluation | Model outputs are not calibrated to reduce overconfident predictions. |
 | C11.2.4 L2 | Optimization settings for training on sensitive datasets | Training on a sensitive dataset does not use differentially private optimization. |
 | C11.2.5 L3 | Membership-inference simulation results on evaluated data | Simulations are absent, or they fail to demonstrate that measured inference accuracy is at most random guessing on the evaluated data. |
