@@ -125,6 +125,7 @@ class Transcript:
 
     def __init__(self):
         self.usage = {}  # message id -> usage, in turn order
+        self.completed_turns = set()
         self.tools = []
         self.ok = set()
         self.result = None
@@ -151,6 +152,7 @@ class Transcript:
             ident = message.get("id")
             self.usage[ident] = {**self.usage.get(ident, {}), **usage_counters(message.get("usage"))}
             turn = list(self.usage).index(ident) + 1
+            self.completed_turns.add(turn)
             content = message.get("content")
             for block in content if isinstance(content, list) else []:
                 if isinstance(block, dict) and block.get("type") == "tool_use":
@@ -364,11 +366,10 @@ def run_trial(trial, cfg, args, plugins, auth, out):
         if decided and cfg["kind"] == "trigger":
             follow = cfg.get("follow", False)
             call = scored_trigger_skill(stream.skill_calls(), skill_names(plugins))
-            completed_turns = len(stream.usage) - int(stream.open is not None)
             if stop == "error_max_turns":
-                decided = bool(completed_turns)
+                decided = bool(stream.completed_turns)
             elif call is None:
-                decided = completed_turns >= TRIGGER_WINDOW
+                decided = all(turn in stream.completed_turns for turn in range(1, TRIGGER_WINDOW + 1))
             else:
                 follow_up_incomplete = follow and not stream.opened(plugins)
         missing = (not result and not stopped) or (failed and not decided)
@@ -552,7 +553,8 @@ def grade_trigger(rows, queries, skills, k, follow):
         near_miss_fp=count(of_kind("near_miss"), lambda t: t["call"] == t["q"]["target"]),
         empty_expected_fp=count(empty, lambda t: t["call"] is not None),
         play_opened=count(started, lambda t: t["opened"]) if follow else None,
-        follow_up_incomplete=sum(bool(row.get("follow_up_incomplete")) for row in rows) if follow else None,
+        follow_up_incomplete=(sum(bool(row["follow_up_incomplete"]) for row in rows)
+                              if follow and all("follow_up_incomplete" in row for row in rows) else None),
         **passes(by_unit, k), per_skill=per,
         confusion=[[a, b, n] for (a, b), n in wrong.most_common(30)])
 

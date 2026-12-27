@@ -441,6 +441,15 @@ class CommandLineTest(unittest.TestCase):
                 self.assertEqual(report["trigger"]["play_opened"], [0, pending])
                 self.assertEqual(report["trigger"]["cost_usd"], .01)
 
+    def test_budget_cutoff_after_final_assistant_message_before_usage_finalizes(self):
+        third_open = json.dumps({"type": "stream_event", "event": {
+            "type": "message_start", "message": {"id": "c", "usage": {}}}})
+        lines = [assistant("a"), assistant("b"), third_open, assistant("c"),
+                 final("", subtype="error_max_budget_usd", cost=.01, error=True)]
+        code, report, _, _ = self.run_fake(lines, "trigger", "--follow", "--limit", "1")
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["trials"], 1)
+
     def test_malformed_result_subtype_retains_the_charge(self):
         code, report, _, _ = self.run_fake([final("", subtype=[], cost=.05, error=True)], "detection", "--limit", "1")
         self.assertEqual(code, 0)
