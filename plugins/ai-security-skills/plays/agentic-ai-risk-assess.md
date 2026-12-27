@@ -159,6 +159,7 @@ Give each risk one status: `Finding` if any check found one; else `Not tested` i
 
 - For each finding, reopen the cited lines and look for a control elsewhere (gateway, IAM, sandbox), an unreachable path or test-only code. Drop or downgrade what does not hold.
 - Use static review and supplied sanitized evidence by default. State the check that would verify the fix and record the post-fix result when evidence is available.
+- Before any test that sends traffic, payloads or load to a running system, get the user’s confirmation of authorization, scope and a non-production target.
 - Before executing any fixture, including from the skill entry point, through a local handler or harness, or after a fix, apply the [fixture gate](prompt-injection-testing.md#1-scope-and-input-surface-mapping). Require every condition below for the reviewed revision.
 
 | Prerequisite | Evidence to confirm before execution |
