@@ -676,13 +676,35 @@ class PackageTest(unittest.TestCase):
                 self.assertIn("demo/references/from-description.md", files)
                 self.assertIn("`references/from-description.md`", files["demo/SKILL.md"])
 
+    def test_skill_description_keeps_markdown_links_and_prose_paths(self):
+        self.write(SKILL, '---\nname: demo\ndescription: |\n'
+                   '  See [the guide](../../references/description-link.md).\n'
+                   '  Also read ../../references/description-path.md.\n---\n# Demo\n')
+        for name in ("description-link", "description-path"):
+            self.write(f"{PLUGIN}/references/{name}.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("[the guide](references/description-link.md)", files["demo/SKILL.md"])
+        self.assertIn("read references/description-path.md.", files["demo/SKILL.md"])
+
+    def test_inline_url_masking_stops_before_adjacent_quoted_path(self):
+        self.write(SKILL, '`["https://owasp.org/","../../references/adjacent.md"]`\n')
+        self.write(f"{PLUGIN}/references/adjacent.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/references/adjacent.md", self.read_zip("skills/demo.zip"))
+
     def test_local_form_action_is_staged_and_rebased(self):
-        self.write(SKILL, '<form action="../../references/quickstart.md"></form>\n')
-        self.write(f"{PLUGIN}/references/quickstart.md", "# Quickstart\n")
+        self.write(SKILL, '<form action="../../references/quickstart.md">\n'
+                   '<button formaction="../../references/button.md">Send</button>\n'
+                   '<input type="submit" formaction="../../references/input.md">\n</form>\n')
+        for name in ("quickstart", "button", "input"):
+            self.write(f"{PLUGIN}/references/{name}.md", "# Quickstart\n")
         self.assertEqual(self.run_package(), (0, ""))
         files = self.read_zip("skills/demo.zip")
         self.assertIn("demo/references/quickstart.md", files)
         self.assertIn('action="references/quickstart.md"', files["demo/SKILL.md"])
+        self.assertIn('formaction="references/button.md"', files["demo/SKILL.md"])
+        self.assertIn('formaction="references/input.md"', files["demo/SKILL.md"])
 
     def test_front_matter_html_cannot_hide_the_first_body_link(self):
         self.write(SKILL, '---\nname: demo\ndescription: |\n  <div id="phantom">\n---\n'

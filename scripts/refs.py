@@ -34,7 +34,9 @@ PLAIN_LIST_ITEM = re.compile(r"^[ \t]*(?:[-+*]|([0-9]{1,9})[.)])([ \t]+|$)")
 QUOTE_START = re.compile(r"^[ \t]{0,3}>[ \t]?(?:[ \t]{0,3}>[ \t]?)*")
 FENCE = re.compile(r"^\s*(`{3,}(?!`)|~{3,}(?!~))(.*)$")
 SPAN = re.compile(r"(?<![\\`])(?:\\\\)*(?:\\`)?(`+)(?!`)((?:[^\n]|\n(?![ \t]*\n))+?)(?<!`)\1(?!`)")
-EXTERNAL_URL = re.compile(r"<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]+>|\b(?:https?|ftp)://[^<>\s`|)]+", re.I)
+EXTERNAL_URL = re.compile(
+    r"""<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]+>|\b(?:https?|ftp)://[^<>\s`|)"']+""", re.I,
+)
 ESCAPED_TAG = re.compile(r"(?<!\\)(?:\\\\)*\\<")
 HTML_RAW = re.compile(r"^[ \t]{0,3}(?:<!--|<(pre|script|style|textarea)(?=[ \t>]|$))", re.I)
 HTML_BLOCK = re.compile(
@@ -45,8 +47,8 @@ HTML_BLOCK = re.compile(
     r"title|tr|track|ul)(?=[\s>]|/>|$)", re.I,
 )
 HTML_INLINE = r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"']|"[^"]*"|'[^']*')*>"""
-HTML_DESTINATIONS = {"a": ("href",), "area": ("href",), "audio": ("src",), "blockquote": ("cite",),
-                     "del": ("cite",), "embed": ("src",), "form": ("action",), "iframe": ("src",), "img": ("src", "srcset"),
+HTML_DESTINATIONS = {"a": ("href",), "area": ("href",), "audio": ("src",), "blockquote": ("cite",), "button": ("formaction",),
+                     "del": ("cite",), "embed": ("src",), "form": ("action",), "iframe": ("src",), "img": ("src", "srcset"), "input": ("formaction", "src"),
                      "ins": ("cite",), "link": ("href",), "object": ("data",), "q": ("cite",), "source": ("src", "srcset"),
                      "track": ("src",), "video": ("src", "poster")}
 URL_ATTRIBUTES = {"action", "archive", "background", "cite", "classid", "codebase", "data", "datasrc",
@@ -644,6 +646,9 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None):
     prefixes = {}
     lines = list(lines_outside_fences(text, container_prefixes=prefixes))
     lines = mask_html_examples(text, lines)
+    descriptions = description_lines(text.split("\n"))
+    lines = [(number, descriptions[number], None) if number in descriptions else (number, line, block)
+             for number, line, block in lines]
     offsets, blocks, source, _, definitions = inline_regions(lines, len(text))
     spans = inline_spans(source, blocks)
     raw = list(text)
@@ -674,7 +679,8 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None):
     html_source = list(masked)
     for start, end in image_labels:
         blank_range(html_source, start, end)
-    for ref in scan_html(lines, "".join(html_source), definitions, container_prefixes=prefixes).links:
+    for ref in scan_html(lines, "".join(html_source), definitions | descriptions.keys(),
+                         container_prefixes=prefixes).links:
         links.setdefault(ref.line - 1, {})[ref.start] = ref
         if ref.raw_target is not None:
             start = offsets[ref.line - 1] + ref.start
@@ -716,7 +722,6 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None):
             code_paths.setdefault(index, []).append((position - offsets[index], match[0]))
 
     refs = []
-    description = description_lines(text.split("\n"))
     for index, (number, line, fenced) in enumerate(lines):
         found = links.get(index, {})
         start = offsets[index]
@@ -757,11 +762,6 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None):
                     add(span.start(2) + match.start(), match[0])
             for match in PROSE_PATH.finditer(masked_line):
                 add(match.start(), match[0])
-        if number in description:
-            for span in LINE_SPAN.finditer(description[number]):
-                code = EXTERNAL_URL.sub(lambda url: " " * len(url[0]), span[2])
-                for match in LINE_SPAN_PATH.finditer(code):
-                    add(span.start(2) + match.start(), match[0])
         for match in VAR_PATH.finditer(line):
             if not any(first <= start + match.start() < end for first, end in ignored_html):
                 add(match.start(), match[0])
