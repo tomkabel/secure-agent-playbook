@@ -519,6 +519,18 @@ class CommandLineTest(unittest.TestCase):
                 self.assertEqual(report["trigger"]["play_opened"], [0, 1])
                 self.assertEqual(report["trigger"]["follow_up_incomplete"], 1)
 
+    def test_buffered_terminal_error_survives_trigger_stop(self):
+        terminal = final("fixture execution failed", subtype="error_during_execution", cost=.35, error=True)
+        lines = [assistant(f"m{i}") for i in range(run.TRIGGER_WINDOW)] + [terminal]
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            code, report, _, _ = self.run_fake(lines, "trigger", "--limit", "1", out=out)
+            [row] = run.read_jsonl(out / "trigger.jsonl")
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["missing"], 1)
+        self.assertEqual(report["trigger"]["cost_usd"], .35)
+        self.assertIn("fixture execution failed", row["error"])
+
     def test_malformed_result_subtype_retains_the_charge(self):
         code, report, _, _ = self.run_fake([final("", subtype=[], cost=.05, error=True)], "detection", "--limit", "1")
         self.assertEqual(code, 0)

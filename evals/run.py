@@ -323,14 +323,15 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                                        stdout=subprocess.PIPE, stderr=err, text=True,
                                        encoding="utf-8", errors="replace", start_new_session=True)
 
-            def kill():
+            def kill(signum=signal.SIGTERM):
                 try:
-                    os.killpg(process.pid, signal.SIGTERM)
+                    os.killpg(process.pid, signum)
                 except ProcessLookupError:
                     pass
 
             timer = threading.Timer(cfg["timeout"], kill)
             timer.start()
+            stop_timer = None
             try:
                 try:
                     process.stdin.write(trial["prompt"])
@@ -340,12 +341,18 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                 for line in process.stdout:
                     log.write(line)
                     stream.feed(line)
-                    if stream.result is None and cfg["kind"] == "trigger" and stream.should_stop(cfg["follow"], plugins):
+                    if (not stopped and stream.result is None and cfg["kind"] == "trigger"
+                            and stream.should_stop(cfg["follow"], plugins)):
                         stopped = True
-                        break
+                        kill()
+                        # Drain buffered stdout so a terminal result and charge survive.
+                        stop_timer = threading.Timer(1, kill, args=(signal.SIGKILL,))
+                        stop_timer.start()
             finally:
                 timer.cancel()
-                if stopped or process.poll() is None:
+                if stop_timer is not None:
+                    stop_timer.cancel()
+                if process.poll() is None:
                     kill()
                 process.stdout.close()
                 try:
