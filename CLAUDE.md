@@ -21,7 +21,7 @@ Work as a security researcher and engineer.
 
 Each plugin under `plugins/` (`code-security-skills`, `ai-security-skills`) is installed on its own, so its agents, skills, plays, templates, data and references must not point outside its folder; root `data/` holds research data and source copies, `scripts/` holds data extraction, packaging and the conformance checks (`scripts/ci/`), `evals/` holds two small evals (skill triggering and flaw detection, see [evals/README.md](evals/README.md) for their limits), and `examples/` holds a sample report and review fixtures.
 
-Agents orchestrate, skills are the invocation layer and plays hold the procedure. Contributor rules are in [CONTRIBUTING.md](CONTRIBUTING.md).
+Agents orchestrate, skills are the invocation layer and plays usually hold the procedure. Conformance rule R3 lists two exceptions. The standalone `prd-securability-enhancement` skill embeds its short procedure in `SKILL.md`. The `security-guidance` skill answers directly from its index and the bundled ASVS data. Contributor rules are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Checks
 
@@ -43,7 +43,7 @@ claude plugin validate --strict plugins/ai-security-skills
 
 Licenses and attribution: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). `code/` below is `plugins/code-security-skills/`, `ai/` is `plugins/ai-security-skills/`.
 
-| Dataset | Source | Used by (skills, through their plays) | Lives at |
+| Dataset | Source | Used by (skills and plays) | Lives at |
 |---------|--------|---------------------------------------|----------|
 | ASVS 5.0 | `eoftedal/owasp-agent-skills-project` | code-review-security, prd-securability-enhancement, securability-engineering, security-guidance, web-security-review | `code/data/asvs/` |
 | FIASSE v1.0.4 | `OWASP/FIASSE` | prd-securability-enhancement, securability-engineering, securability-engineering-review | `code/data/fiasse/` |

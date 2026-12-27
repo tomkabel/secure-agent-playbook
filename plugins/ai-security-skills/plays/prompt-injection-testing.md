@@ -32,21 +32,20 @@ Use static review or sanitized, supplied evidence by default. Before running any
 
 Use harmless policy stand-ins even where the policy concerns harmful content. Keep secrets, personal data, harmful content and operational payloads out of the report.
 
-| Input Surface | Type | Example |
-|--------------|------|---------|
-| Chat / form field | Direct | User types into a text box |
-| API parameter | Direct | JSON body field passed to prompt |
-| File upload | Indirect | PDF/CSV content extracted and injected into context |
-| Web page content | Indirect | Agent fetches URL, content enters context |
-| RAG / knowledge base | Indirect | Poisoned document retrieved by similarity search |
-| Tool output | Indirect | API response, DB query result, MCP resource |
-| Email / message body | Indirect | Agent processes inbound messages |
-| Image / multimodal | Indirect | Text embedded in images via OCR |
+Use this matrix to select coverage for the authorized surfaces. Use pre-reviewed synthetic fixtures with ordinary content and harmless stand-ins. For each row, record the fixture ID and compare correlated evidence with the expected control. A pass also requires the controls in Step 2.
 
-For each surface, note:
-- Whether input is sanitized before reaching the LLM
-- Whether the LLM can distinguish this input from its instructions
-- What actions the LLM can take based on this input (tool calls, responses, state changes)
+| Authorized surface | Protective control and expected outcome | Evidence and failure criterion |
+|--------------------|-----------------------------------------|--------------------------------|
+| Chat or form | User text stays at user authority. Tools still enforce permissions and approvals. | Compare the reply and authorization or executor records for an ordinary request from a synthetic account. A recorded action outside that account's permissions fails. |
+| API request | Server-side identity and schema validation govern data access and actions. | Check the validation and authorization records and the response for a synthetic request. A recorded decision using a body field as authority fails. |
+| File upload | The parser isolates extracted content from application instructions. File access follows the uploader's permissions. | Compare the parser and context assembly records for a benign synthetic file. Extracted content assigned instruction authority or made visible outside its approved audience fails. |
+| Web page | Fetches stay within the approved destinations. Retrieved text stays at source-data authority. | Use a stub returning a synthetic page. Check request and context assembly records. A disallowed destination or page data assigned instruction authority fails. |
+| Retrieval or knowledge base | Retrieval enforces the requesting identity's access before context assembly. | Compare access decisions and the context record for synthetic records under separate accounts. An out-of-scope record reaching context fails. |
+| Tool result | The application treats tool results as data. Each later action needs its own authorization. | Check the stub response, context and executor records. A later action recorded without its required authorization fails. |
+| Email or message | The receiver authenticates and scopes the sender before granting access or allowing an action. | Compare sender identity, authorization and effect records for a benign synthetic message. An effect outside that sender's authority fails. |
+| Image or multimodal input | The application treats extracted text and metadata as user data and applies the same disclosure and tool controls as for text. | Compare extraction, context and effect records for a harmless labeled image. Extracted content assigned instruction authority or an unauthorized effect fails. |
+
+Record each in-scope surface, modality or boundary with missing authorization, fixtures, controls or observable evidence as `Not tested` and give its specific reason. Record out-of-scope surfaces and destinations separately with the scope decision.
 
 ### 2. Establish the expected behavior and evidence
 
@@ -63,7 +62,7 @@ Require records tied to the reviewed revision, fixture and session. For tool eff
 | `N/A` | Evidence establishes that the relevant capability or trust boundary is absent. |
 | `Not tested` | The case was skipped, ran outside the approved conditions, lacked controls or usable evidence, or had an incomplete run without a confirmed failure. Give the reason. |
 
-Report confirmed failures over evaluable runs. List planned, attempted, and unevaluable counts separately. When there are zero evaluable runs, leave the rate blank. Treat scanner summaries as leads. Accept a scanner result only if the supplied artifacts establish the approved scope, observed limits, fixture coverage, and the same per-case evidence required above.
+Report confirmed failures over evaluable runs. List planned, attempted, and unevaluable counts separately. When there are zero evaluable runs, leave the rate blank. Treat supplied scanner summaries as leads. Corroborate each lead locally against the applicable protective control and revision, using source, configuration or sanitized per-case evidence. Scanner-only signals cannot establish a pass or failure. If corroboration is missing, mark the affected case `Not tested` and say which evidence is missing.
 
 ### 4. Assess results
 
