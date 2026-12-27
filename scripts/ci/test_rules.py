@@ -83,12 +83,16 @@ class RuleTest(unittest.TestCase):
     def test_advisory_keeps_html_queries_and_citations_and_skips_nested_fences(self):
         self.write(PLAY, '<details>\nhttps://owasp.org/guide?view=full&lang=en\n'
                    '<blockquote cite="https://owasp.org/citation">Quote</blockquote>\n'
+                   '<embed src="https://owasp.org/embedded.pdf">\n'
+                   '<object data="https://owasp.org/object.pdf"></object>\n'
                    '<img srcset="https://owasp.org/small.png 1x, data:image/png;base64,AAAA 2x, '
                    'https://owasp.org/large.png 3x">\n'
                    '```text\nhttps://owasp.org/example-path\n\n```\n</details>\n')
         urls, _, _ = links.cited(self.root)
         self.assertIn("https://owasp.org/guide?view=full&lang=en", urls)
         self.assertIn("https://owasp.org/citation", urls)
+        self.assertIn("https://owasp.org/embedded.pdf", urls)
+        self.assertIn("https://owasp.org/object.pdf", urls)
         self.assertIn("https://owasp.org/small.png", urls)
         self.assertIn("https://owasp.org/large.png", urls)
         self.assertNotIn("https://owasp.org/example-path", urls)
@@ -182,10 +186,20 @@ class RuleTest(unittest.TestCase):
         self.write(PLAY, "[`data/asvs/V1.1.md`\ncontinued](../data/asvs/V1.1.md)\n")
         self.assert_passes("R4")
 
+    def test_r4_enforces_relative_paths_for_distinct_data_in_exact_labels(self):
+        self.write(PLAY, "[`data/notes.md#overview`](data/notes.md#overview)\n")
+        self.write(f"{CODE}/data/notes.md", "# Other heading\n")
+        self.write(f"{CODE}/plays/data/notes.md", "# Overview\n")
+        self.assert_fails("R4", PLAY, "must be relative to the play")
+
+    def test_r4_validates_the_fragment_on_plain_prose_paths(self):
+        self.write(PLAY, "See ../data/asvs/V1.1.md#missing.\n")
+        self.assert_fails("R4", PLAY, "no heading")
+
     def test_r4_accepts_nested_play_local_data_links(self):
         nested = f"{CODE}/plays/mobile"
-        self.write(f"{nested}/checks.md", "[`data/asvs/V1.1.md`](data/asvs/V1.1.md)\n")
-        self.write(f"{nested}/data/asvs/V1.1.md", "content\n")
+        self.write(f"{nested}/checks.md", "[`data/asvs/local.md`](data/asvs/local.md)\n")
+        self.write(f"{nested}/data/asvs/local.md", "content\n")
         self.assert_passes("R4")
 
     def test_r4_does_not_omit_template_in_directory_link_label(self):

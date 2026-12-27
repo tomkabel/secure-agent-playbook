@@ -45,9 +45,10 @@ HTML_BLOCK = re.compile(
     r"title|tr|track|ul)(?=[\s>]|/>|$)", re.I,
 )
 HTML_INLINE = r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>"""
-HTML_DESTINATIONS = {"a": ("href",), "audio": ("src",), "blockquote": ("cite",), "del": ("cite",),
-                     "iframe": ("src",), "img": ("src", "srcset"), "ins": ("cite",), "q": ("cite",),
-                     "source": ("src", "srcset"), "track": ("src",), "video": ("src", "poster")}
+HTML_DESTINATIONS = {"a": ("href",), "area": ("href",), "audio": ("src",), "blockquote": ("cite",),
+                     "del": ("cite",), "embed": ("src",), "iframe": ("src",), "img": ("src", "srcset"),
+                     "ins": ("cite",), "object": ("data",), "q": ("cite",), "source": ("src", "srcset"),
+                     "track": ("src",), "video": ("src", "poster")}
 ATTRIBUTE_ENTITY = re.compile(r"&(#(?:[xX][0-9a-fA-F]+|[0-9]+);?|[A-Za-z][A-Za-z0-9]*;?)")
 HTML_ATTR = re.compile(r"""\s+([^\s="'<>/`]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?""")
 REFERENCE_TITLE = r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\))"""
@@ -76,7 +77,7 @@ SPAN_PATH = re.compile(
 LINE_SPAN_PATH = re.compile(
     rf"(?<![^\s(\[\"'=])(?:\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}|(?:\.\./)*{FOLDERS}/{END})"
 )
-PROSE_PATH = re.compile(rf"(?<![\w/.\-}}])(?:\.\./)*{FOLDERS}/[\w./<>*#-]*\.md(?![\w/-]|\.[\w])")
+PROSE_PATH = re.compile(rf"(?<![\w/.\-}}])(?:\.\./)*{FOLDERS}/[\w./<>*#-]*\.md(?![\w/-]|\.[\w])(?:#[\w./:%#-]+)?")
 VAR_PATH = re.compile(rf"\$\{{CLAUDE_PLUGIN_ROOT\}}/{END}")
 PLACEHOLDER = re.compile(r"[<>*{]|##|XXX|\.\.\.")
 
@@ -104,26 +105,50 @@ class Ref(NamedTuple):
 
 
 
+def attribute_entity(match):
+    entity = match[1]
+    if entity.startswith("#"):
+        return unescape(match[0])
+    if not entity.endswith(";") and match.string[match.end():match.end() + 1] == "=":
+        return match[0]
+    return html5.get(entity, match[0])
+
+
 def decode_attribute(target):
-    def replace(match):
-        entity = match[1]
-        if entity.startswith("#"):
-            return unescape(match[0])
-        if not entity.endswith(";") and target[match.end():match.end() + 1] == "=":
-            return match[0]
-        return html5.get(entity, match[0])
-
-    return ATTRIBUTE_ENTITY.sub(replace, target)
+    return ATTRIBUTE_ENTITY.sub(attribute_entity, target)
 
 
-def responsive_image_urls(value):
-    while value := value.lstrip(" ,\t\r\n"):
-        parts = value.split(None, 1)
-        token = parts[0]
-        yield token.rstrip(",")
-        value = parts[1] if len(parts) == 2 else ""
-        if not token.endswith(","):
-            _, _, value = value.partition(",")
+def responsive_image_urls(raw):
+    decoded, offsets = [], []
+    cursor = 0
+    for entity in ATTRIBUTE_ENTITY.finditer(raw):
+        decoded.append(raw[cursor:entity.start()])
+        offsets.extend((index, index + 1) for index in range(cursor, entity.start()))
+        value = attribute_entity(entity)
+        decoded.append(value)
+        if value == entity[0]:
+            offsets.extend((index, index + 1) for index in range(entity.start(), entity.end()))
+        else:
+            offsets.extend([entity.span()] * len(value))
+        cursor = entity.end()
+    decoded.append(raw[cursor:])
+    offsets.extend((index, index + 1) for index in range(cursor, len(raw)))
+    value = "".join(decoded)
+    cursor = 0
+    candidate_url = re.compile(r"[^, \t\r\n\f][^ \t\r\n\f]*")
+    while candidate := candidate_url.search(value, cursor):
+        first, end = candidate.span()
+        target = value[first:end].rstrip(",")
+        start = offsets[first][0]
+        stop = offsets[first + len(target) - 1][1]
+        yield target, start, stop
+        if len(target) < end - first:
+            cursor = end
+        else:
+            comma = value.find(",", end)
+            if comma == -1:
+                break
+            cursor = comma + 1
 
 
 class HTMLLinks(HTMLParser):
@@ -152,7 +177,7 @@ class HTMLLinks(HTMLParser):
         def add_path(start, target):
             line, column = self.position_in(data, start)
             if line in self.block_lines:
-                self.links.append(Ref(line, column, target, "path"))
+                self.links.append(Ref(line, column, target.rstrip(".:"), "path"))
 
         def mask_url(match):
             line, _ = self.position_in(data, match.start())
@@ -175,6 +200,15 @@ class HTMLLinks(HTMLParser):
         if self.literal_tags and tag == self.literal_tags[-1]:
             self.literal_tags.pop()
 
+    def add_destination(self, target, raw, tag, line, column):
+        if not target or target.startswith("//"):
+            return
+        if URI_SCHEME.match(target):
+            if line in self.block_lines:
+                self.urls.append((line, target))
+        else:
+            self.links.append(Ref(line, column, target, "link", raw, html_tag=tag))
+
     def handle_starttag(self, tag, attrs):
         if tag in ("pre", "code"):
             self.literal_tags.append(tag)
@@ -192,24 +226,18 @@ class HTMLLinks(HTMLParser):
                 raw = attr[group]
                 if not raw:
                     continue
-                line, column = self.position_in(text, attr.start(group))
+                offset = attr.start(group)
+                if name == "srcset":
+                    for target, start, end in responsive_image_urls(raw):
+                        line, column = self.position_in(text, offset + start)
+                        self.add_destination(target, raw[start:end], tag, line, column)
+                    continue
+                line, column = self.position_in(text, offset)
                 pieces = raw.split("\n")
                 target = "\n".join([pieces[0], *(
                     piece[self.quote_prefixes.get(line + offset, 0):] for offset, piece in enumerate(pieces[1:], 1))])
-                target = decode_attribute(target)
-                if name == "srcset":
-                    if line in self.block_lines:
-                        self.urls.extend((line, url) for url in responsive_image_urls(target)
-                                         if URI_SCHEME.match(url))
-                    continue
-                target = target.replace("\r", "").replace("\n", "").replace("\t", "").strip()
-                if not target or target.startswith("//"):
-                    continue
-                if URI_SCHEME.match(target):
-                    if line in self.block_lines:
-                        self.urls.append((line, target))
-                    continue
-                self.links.append(Ref(line, column, target, "link", raw, html_tag=tag))
+                target = decode_attribute(target).replace("\r", "").replace("\n", "").replace("\t", "").strip()
+                self.add_destination(target, raw, tag, line, column)
             if not remaining:
                 break
 

@@ -143,8 +143,6 @@ def references_resolve(repo):
             for ref in refs.find_refs(text, doc=doc, plugin=base):
                 target, (_, _, fragment) = refs.resolve_reference(doc, base, ref)
                 if path in plays and ref.target.startswith("data/") and (ref.kind == "path" or not target.exists()):
-                    if ref.repeated_label:
-                        continue
                     root_ref = ref._replace(target=refs.ROOT_VAR + ref.target)
                     root_target = refs.resolve(doc, base, root_ref)
                     if root_target.exists() and refs.inside(root_target, base):

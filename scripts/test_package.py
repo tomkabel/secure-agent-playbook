@@ -665,6 +665,16 @@ class PackageTest(unittest.TestCase):
         files = self.read_zip("skills/demo.zip")
         self.assertIn('"Two\nlines")\n<a href="references/next.md">Next</a>', files["demo/SKILL.md"])
 
+    def test_local_srcset_variants_rebase_without_changing_descriptors(self):
+        self.write(SKILL, FILES[SKILL] + '\n<img src="../../references/x.png" srcset="'
+                   '../../references/x.png&#32;1x, ../../references/x-large.png 2x">\n')
+        for name in ("x.png", "x-large.png"):
+            self.write(f"{PLUGIN}/references/{name}", "image bytes")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/references/x-large.png", files)
+        self.assertIn('srcset="references/x.png&#32;1x, references/x-large.png 2x"', files["demo/SKILL.md"])
+
     def test_inline_html_stages_an_image_and_keeps_a_link_fragment(self):
         self.write(SKILL, FILES[SKILL] + '\nSee <img src="../../references/picture.png" alt="Picture"> and '
                    '<a href="../../references/inline.md#notes">the notes</a>.\n')
@@ -858,6 +868,11 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(self.run_package(), (0, ""))
         files = self.read_zip("skills/demo.zip")
         self.assertEqual(files["demo/references/linked.md"], "[section](../data/asvs/V1.1.md#section)\n")
+
+    def test_plain_prose_path_keeps_its_fragment_for_archive_validation(self):
+        self.write(PLAY, "# Procedure\n\nSee ../references/guidance.md#missing.\n")
+        self.write(f"{PLUGIN}/references/guidance.md", "# Guidance\n")
+        self.assert_fails("guidance.md#missing (no heading)")
 
     def test_fails_on_missing_heading_in_packaged_inline_path(self):
         self.write(f"{PLUGIN}/data/asvs/V1.1.md", "# Section\n\n`../../data/asvs/V1.1.md#missing`\n")
