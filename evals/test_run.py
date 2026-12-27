@@ -388,6 +388,15 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(report["trigger"]["missing"], 1)
         self.assertEqual(report["trigger"]["cost_usd"], .05)
 
+    def test_trigger_turn_limit_scores_the_observed_trial(self):
+        lines = [assistant(f"m{i}") for i in range(run.TRIGGER_WINDOW)]
+        lines.append(final("", subtype="error_max_turns", cost=.05, error=True))
+        code, report, _, _ = self.run_fake(lines, "trigger", "--limit", "1")
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["trials"], 1)
+        self.assertEqual(report["trigger"]["missing"], 0)
+        self.assertEqual(report["trigger"]["cost_usd"], .05)
+
     def test_malformed_result_subtype_retains_the_charge(self):
         code, report, _, _ = self.run_fake([final("", subtype=[], cost=.05, error=True)], "detection", "--limit", "1")
         self.assertEqual(code, 0)

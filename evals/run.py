@@ -345,7 +345,8 @@ def run_trial(trial, cfg, args, plugins, auth, out):
             errors = [*errors, "invalid result subtype"]
         failed = bool(result.get("is_error") or errors or (stop or "").startswith("error_"))
         decided = stop in LIMIT_STOPS and (
-            cfg["kind"] != "trigger" or stream.should_stop(cfg.get("follow", False), plugins))
+            cfg["kind"] != "trigger" or stream.should_stop(cfg.get("follow", False), plugins)
+            or (stop == "error_max_turns" and bool(stream.usage)))
         missing = (not result and not stopped) or (failed and not decided)
         error = ""
         if missing or failed:
