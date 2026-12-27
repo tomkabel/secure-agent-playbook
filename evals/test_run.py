@@ -99,6 +99,14 @@ class TranscriptTest(unittest.TestCase):
         self.assertEqual(stream.skill_calls(), [{"skill": known, "turn": 1}])
         self.assertTrue(stream.should_stop(False, PLUGINS))
 
+    def test_malformed_assistant_block_cannot_establish_an_absence(self):
+        stream = read([assistant("a"), assistant("b"), assistant("c", None)])
+        self.assertFalse(stream.trigger_window_complete())
+        known = "code-security-skills:sca-audit"
+        stream.feed(assistant("c", use("skill", "Skill", skill=known)))
+        self.assertEqual(stream.skill_calls(), [{"skill": known, "turn": 3}])
+        self.assertFalse(stream.trigger_window_complete())
+
     def test_a_trial_stops_only_when_the_message_is_priced(self):
         def event(**part):
             return json.dumps({"type": "stream_event", "event": part})
@@ -282,14 +290,22 @@ class CommandLineTest(unittest.TestCase):
             self.assertEqual((done.returncode, len(done.stdout.splitlines()), done.stderr), (0, 1, ""))
 
     def run_fake(self, lines, *argv, hang=False, hold_stdout=False, detached=True, final_newline=True,
-                 cleanup=False, cleanup_on_term=False, out=None, error=""):
+                 cleanup=False, cleanup_on_term=False, split_result=False, out=None, error=""):
         """run.py with a launcher that prints canned lines instead of calling claude."""
-        if not hasattr(os, "waitid") or not hasattr(os, "WNOWAIT"):
-            self.skipTest("trial process cleanup requires POSIX waitid with WNOWAIT")
+        if not (run.WAITID_SUPPORTED or run.KQUEUE_SUPPORTED):
+            self.skipTest("trial process cleanup requires waitid with WNOWAIT or kqueue")
         with tempfile.TemporaryDirectory() as folder:
             temp = Path(folder) / "trials"
             temp.mkdir()
             fake = Path(folder) / "fake.py"
+            payload = chr(10).join(lines)
+            if split_result:
+                prefix, terminal = payload.rsplit(chr(10), 1)
+                midpoint = len(terminal) // 2
+                emit = (f"sys.stdout.write({(prefix + chr(10) + terminal[:midpoint])!r})\n"
+                        f"sys.stdout.flush()\ntime.sleep(.03)\nprint({terminal[midpoint:]!r}, flush=True)\n")
+            else:
+                emit = f'print({payload!r}, end={(chr(10) if final_newline else "")!r}, flush=True)\n'
             fake.write_text("import sys, time\n"
                             "if '--version' in sys.argv: print('fake'); raise SystemExit\n"
                             "sys.stdin.read()\n"
@@ -302,7 +318,7 @@ class CommandLineTest(unittest.TestCase):
                             + ("import subprocess\n"
                                "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(5)'], "
                                f"start_new_session={detached})\n" if hold_stdout else "")
-                            + f'print({chr(10).join(lines)!r}, end={(chr(10) if final_newline else "")!r}, flush=True)\n'
+                            + emit
                             + ("import os\nos.close(1)\ntime.sleep(.2)\n"
                                "print('launcher cleanup completed', file=sys.stderr, flush=True)\n" if cleanup else "")
                             + ("time.sleep(60)\n" if hang or cleanup_on_term else ""))
@@ -575,6 +591,14 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(report["trigger"]["missing"], 1)
         self.assertEqual(report["trigger"]["cost_usd"], .35)
         self.assertIn("fixture execution failed", row["error"])
+
+    def test_trigger_stop_preserves_a_terminal_error_split_across_reads(self):
+        call = assistant("a", use("skill", "Skill", skill="code-security-skills:sca-audit"))
+        terminal = final("fixture failure", subtype="error_during_execution", cost=.35, error=True)
+        code, report, _, _ = self.run_fake([call, terminal], "trigger", "--limit", "1", split_result=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["missing"], 1)
+        self.assertEqual(report["trigger"]["cost_usd"], .35)
 
     def test_trigger_stop_bounds_stdout_drain_when_a_descendant_holds_the_pipe(self):
         terminal = final("fixture execution failed", subtype="error_during_execution", cost=.35, error=True)

@@ -8,12 +8,14 @@ Without a subcommand: trigger, then detection, then the report, within one budge
 import argparse
 import collections
 import concurrent.futures
+import contextlib
 import hashlib
 import itertools
 import json
 import os
 import random
 import re
+import select
 import selectors
 import shlex
 import shutil
@@ -47,6 +49,8 @@ PASSED_ENV = ("ANTHROPIC_BASE_URL", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
 FATAL = ("invalid api key", "authentication_error", "please run /login", "oauth token",
          "credit balance", "usage limit")
 ACCOUNTING_VERSION = 2
+WAITID_SUPPORTED = hasattr(os, "waitid") and hasattr(os, "WNOWAIT")
+KQUEUE_SUPPORTED = hasattr(select, "kqueue")
 LIMIT_STOPS = {"error_max_turns", "error_max_budget_usd"}
 
 
@@ -132,6 +136,7 @@ class Transcript:
     def __init__(self):
         self.usage = {}  # message id -> usage, in turn order
         self.completed_turns = set()
+        self.malformed_turns = set()
         self.tools = []
         self.ok = set()
         self.result = None
@@ -167,6 +172,8 @@ class Transcript:
                 return
             turn = list(self.usage).index(ident) + 1
             self.completed_turns.add(turn)
+            if any(not isinstance(block, (str, dict)) for block in content):
+                self.malformed_turns.add(turn)
             for block in content:
                 if isinstance(block, dict) and block.get("type") == "tool_use":
                     tool_id = block.get("id")
@@ -213,7 +220,8 @@ class Transcript:
 
     def trigger_window_complete(self, turn_limit=TRIGGER_WINDOW):
         last_turn = min(turn_limit, TRIGGER_WINDOW)
-        return all(turn in self.completed_turns for turn in range(1, last_turn + 1))
+        return all(turn in self.completed_turns and turn not in self.malformed_turns
+                   for turn in range(1, last_turn + 1))
 
     def trigger_window_closed(self):
         # The next turn proves that all assistant records for the window arrived.
@@ -315,6 +323,30 @@ def child_env(base, auth):
     return env
 
 
+def process_exit_probe(pid, resources):
+    """Observe exit while retaining the PID until all group signals are sent."""
+    if WAITID_SUPPORTED:
+        return lambda: os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+
+    watcher = select.kqueue()
+    resources.callback(watcher.close)
+    event = select.kevent(pid, filter=select.KQ_FILTER_PROC, flags=select.KQ_EV_ADD,
+                          fflags=select.KQ_NOTE_EXIT)
+    try:
+        watcher.control([event], 0, 0)
+    except ProcessLookupError:
+        return lambda: True
+    finished = False
+
+    def exited():
+        nonlocal finished
+        if not finished:
+            finished = bool(watcher.control(None, 1, 0))
+        return finished
+
+    return exited
+
+
 def attempt(trial, cfg, args, plugins, auth, transcript_path):
     base = Path(tempfile.mkdtemp(prefix="sap-eval-")).resolve()
     project = base / "project"
@@ -332,7 +364,8 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
             "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
         stream, stopped = Transcript(), False
         error_path = transcript_path.with_suffix(".err")
-        with open(transcript_path, "w", encoding="utf-8") as log, open(error_path, "w", encoding="utf-8") as err:
+        with (open(transcript_path, "w", encoding="utf-8") as log,
+              open(error_path, "w", encoding="utf-8") as err, contextlib.ExitStack() as resources):
             process = subprocess.Popen(command, cwd=project, env=env, stdin=subprocess.PIPE,
                                        stdout=subprocess.PIPE, stderr=err, start_new_session=True)
 
@@ -342,9 +375,12 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                 except ProcessLookupError:
                     pass
 
-            def exited():
-                # Keep the leader’s PID reserved until after the last group signal.
-                return os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+            try:
+                exited = process_exit_probe(process.pid, resources)
+            except OSError:
+                kill(signal.SIGKILL)
+                process.wait()
+                raise
 
             timeout_at = time.monotonic() + cfg["timeout"]
             timer = threading.Timer(cfg["timeout"], kill)
@@ -362,6 +398,7 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                     pending = bytearray()
                     stop_requested = None
                     while (remaining := deadline - time.monotonic()) > 0:
+                        poll_timeout = .25
                         launcher_exited = exited()
                         if launcher_exited:
                             deadline = min(deadline, time.monotonic() + 1)
@@ -373,14 +410,18 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                                 record = {}
                             if record.get("type") == "result":
                                 stream.result = record
-                            elif time.monotonic() - stop_requested >= .05 or not selector.select(0):
-                                stopped = True
-                                if not launcher_exited:
-                                    kill()
-                                    stop_sent = True
-                                    deadline = min(deadline, time.monotonic() + 10)
-                                remaining = deadline - time.monotonic()
-                        if not selector.select(max(0, min(remaining, 0.25))):
+                            else:
+                                settle = stop_requested + .15 - time.monotonic()
+                                if settle <= 0 or (not pending and not selector.select(0)):
+                                    stopped = True
+                                    if not launcher_exited:
+                                        kill()
+                                        stop_sent = True
+                                        deadline = min(deadline, time.monotonic() + 10)
+                                    remaining = deadline - time.monotonic()
+                                else:
+                                    poll_timeout = min(poll_timeout, settle)
+                        if not selector.select(max(0, min(remaining, poll_timeout))):
                             # A detached descendant can keep stdout open after the launcher exits.
                             if launcher_exited:
                                 break
@@ -933,8 +974,8 @@ def main(argv=None):
                 return 0
             if not args.launcher and not shutil.which("claude"):
                 raise RunnerError("claude is not on PATH")
-            if not hasattr(os, "waitid") or not hasattr(os, "WNOWAIT"):
-                raise RunnerError("running trials requires POSIX waitid with WNOWAIT")
+            if not (WAITID_SUPPORTED or KQUEUE_SUPPORTED):
+                raise RunnerError("running trials requires POSIX waitid with WNOWAIT or kqueue")
             plugins = plugin_dirs(args.plugins)
             (out / "transcripts").mkdir(parents=True, exist_ok=True)
             try:

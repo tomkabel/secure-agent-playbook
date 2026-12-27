@@ -16,7 +16,7 @@ Both plugins are loaded together. The model gets `Skill`, `Read`, `Grep` and `Gl
 
 ## Run
 
-To run trials, you need Python 3.11 or later with POSIX `os.waitid` and `WNOWAIT`, as provided on Linux, and the `claude` CLI on `PATH`. Offline reporting does not launch trial processes.
+To run trials, you need Python 3.11 or later with `waitid` and `WNOWAIT` or `kqueue` process notifications, as provided on Linux or macOS, and the `claude` CLI on `PATH`. Offline reporting does not launch trial processes.
 
 ```bash
 export ANTHROPIC_API_KEY=...                    # without it the runner prints one line and exits 0
