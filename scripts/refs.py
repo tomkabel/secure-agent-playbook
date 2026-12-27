@@ -13,7 +13,7 @@ from bisect import bisect_right
 from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 from urllib.parse import unquote
 
 ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}/"
@@ -65,7 +65,10 @@ class Ref(NamedTuple):
     start: int  # column of the target within the line
     target: str  # as written, anchor included
     kind: str  # "link" or "path"
-    raw_target: str | None = None  # original HTML attribute value
+    raw_target: Optional[str] = None  # original HTML attribute value
+
+    def file_path(self, target):
+        return unquote(target.partition("?")[0]) if self.raw_target is not None else target
 
     def partition_target(self, literal_exists=None):
         if self.kind == "link":
@@ -113,14 +116,17 @@ class HTMLLinks(HTMLParser):
             break
 
 
-def scan_html(lines, *, include_inline=False):
+def scan_html(lines, inline_source=None):
     html = HTMLLinks()
     source = []
-    for _, line, block in lines:
-        if block == "html" or (include_inline and block is None):
-            line = QUOTE_START.sub(lambda match: " " * len(match[0]), line)
+    inline_lines = inline_source.split("\n") if inline_source is not None else None
+    for index, (_, line, block) in enumerate(lines):
+        if block == "html" or (inline_lines is not None and block is None):
             if block is None:
-                line = LINE_SPAN.sub(lambda match: " " * len(match[0]), line)
+                line = inline_lines[index]
+            quote = QUOTE_START.match(lines[index][1])
+            if quote:
+                line = " " * quote.end() + line[quote.end():]
         else:
             line = " " * len(line)
         source.append(line)
@@ -294,11 +300,9 @@ def table_columns(line):
     return 1 + len(pipes) - line.startswith("|") - (pipes[-1].end() == len(line))
 
 
-def find_refs(text, *, doc=None, plugin=None):
-    text = text.replace("\r\n", "\n")
-    lines = list(lines_outside_fences(text))
+def inline_regions(lines, text_length):
     masked_lines, offsets, cursor = [], [], 0
-    boundaries = {0, len(text)}
+    boundaries = {0, text_length}
     paragraph_open, in_list, in_table, quote_depth = False, False, False, 0
     for index, (_, line, fenced) in enumerate(lines):
         offsets.append(cursor)
@@ -348,13 +352,28 @@ def find_refs(text, *, doc=None, plugin=None):
         masked_lines.append(" " * len(line) if fenced else line)
     ordered = sorted(boundaries)
     blocks = list(zip(ordered, ordered[1:]))
-    source = "\n".join(masked_lines)
-    raw = list(text)
+    return offsets, blocks, "\n".join(masked_lines)
+
+
+def inline_spans(source, blocks):
+    return [token for start, end in blocks for token in INLINE_TOKEN.finditer(source, start, end)
+            if token[1] is not None]
+
+
+def mask_spans(source, spans):
     masked = list(source)
-    spans = [token for start, end in blocks for token in INLINE_TOKEN.finditer(source, start, end)
-             if token[1] is not None]
     for span in spans:
         masked[span.start() : span.end()] = ["\n" if char == "\n" else " " for char in span[0]]
+    return masked
+
+
+def find_refs(text, *, doc=None, plugin=None, dedupe_labels=False):
+    text = text.replace("\r\n", "\n")
+    lines = list(lines_outside_fences(text))
+    offsets, blocks, source = inline_regions(lines, len(text))
+    spans = inline_spans(source, blocks)
+    raw = list(text)
+    masked = mask_spans(source, spans)
     source = "".join(masked)
 
     links, labels = {}, []
@@ -416,16 +435,18 @@ def find_refs(text, *, doc=None, plugin=None):
                 return
             ref = Ref(number, column, target, "path")
             position = start + column
-            if doc is not None and placeholder_start(ref.partition_target()[0]) is None:
+            if (doc is not None or dedupe_labels) and placeholder_start(ref.partition_target()[0]) is None:
                 for first, last, destination, display in labels:
                     label_link = Ref(number, column, destination, "link")
                     if not first < position < last or placeholder_start(label_link.partition_target()[0]) is not None:
                         continue
-                    path, (_, _, fragment) = resolve_reference(doc, plugin, ref)
-                    label_path, (_, _, label_fragment) = resolve_reference(doc, plugin, label_link)
-                    if (display == ref.target == destination
-                            or (path == label_path and (not fragment or unquote(fragment) == unquote(label_fragment)))):
+                    if display == ref.target == destination:
                         return
+                    if doc is not None:
+                        path, (_, _, fragment) = resolve_reference(doc, plugin, ref)
+                        label_path, (_, _, label_fragment) = resolve_reference(doc, plugin, label_link)
+                        if path == label_path and (not fragment or unquote(fragment) == unquote(label_fragment)):
+                            return
             found[column] = ref
 
         if not fenced:
@@ -461,7 +482,7 @@ def placeholder_start(target):
 
 def resolve_reference(doc, plugin, ref):
     parts = ref.partition_target(lambda path: resolve_path(doc, plugin, ref, path, expand_placeholder=False).is_file())
-    return resolve_path(doc, plugin, ref, parts[0]), parts
+    return resolve_path(doc, plugin, ref, ref.file_path(parts[0])), parts
 
 
 def resolve(doc, plugin, ref):
@@ -514,8 +535,11 @@ def slug(heading):
 
 
 def anchors(text):
+    text = text.replace("\r\n", "\n")
     lines = list(lines_outside_fences(text))
-    seen, result = {}, scan_html(lines, include_inline=True).ids
+    _, blocks, source = inline_regions(lines, len(text))
+    inline_source = "".join(mask_spans(source, inline_spans(source, blocks)))
+    seen, result = {}, scan_html(lines, inline_source).ids
     paragraph = []
     for _, line, fenced in lines:
         heading = None

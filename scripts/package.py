@@ -18,6 +18,7 @@ import sys
 import zipfile
 from html import escape
 from pathlib import Path
+from urllib.parse import quote
 
 import refs
 
@@ -163,6 +164,11 @@ def rewrite(name, source, plugin, skill, staged):
         if (ref.kind == "path" and not relative) or ref.target.startswith("#"):
             continue
         target, (path, mark, anchor) = refs.resolve_reference(source, plugin, ref)
+        query = ""
+        if ref.raw_target is not None:
+            _, separator, value = path.partition("?")
+            query = separator + value
+            path = ref.file_path(path)
         new = None
         if target.exists() and target.is_relative_to(plugin):
             cut = refs.placeholder_start(path)
@@ -186,6 +192,8 @@ def rewrite(name, source, plugin, skill, staged):
                 # A bare ./ path can refer to the user's checkout. Keep generated
                 # inline references in the form recognized by archive validation.
                 new = "../" + posixpath.basename(here) + "/" + new
+            if ref.raw_target is not None:
+                new = quote(new, safe="/${}&") + query
             new += mark + anchor
         elif "data" in source.relative_to(plugin).parts[:1]:
             new = upstream_url(source, text, ref.target)
@@ -220,10 +228,11 @@ def check_links(entries):
     for name, content in sorted(entries.items()):
         if not name.endswith(".md"):
             continue
-        for ref in refs.find_refs(content.decode("utf-8")):
+        for ref in refs.find_refs(content.decode("utf-8"), dedupe_labels=True):
             relative = ref.target.startswith(("../", "./")) or ref.target.startswith(refs.ROOT_VAR)
             rooted = ref.kind == "path" and not relative
             target, _, fragment = ref.partition_target(lambda path: archive_path(name, path, rooted) in entries)
+            target = ref.file_path(target)
             template = refs.placeholder_start(target)
             if ref.kind == "path" and not relative and template is None and not fragment:
                 continue

@@ -516,6 +516,26 @@ class PackageTest(unittest.TestCase):
         self.assertIn("demo/references/R&D.md", files)
         self.assertIn('>  href="references/R&amp;D.md#details"', files["demo/SKILL.md"])
 
+    def test_html_url_path_is_decoded_for_lookup_and_encoded_in_the_archive(self):
+        self.write(SKILL, FILES[SKILL] + '\n<details>\n'
+                   '<a href="../../references/reading%20notes.md?view=1#notes">Notes</a>\n</details>\n')
+        self.write(f"{PLUGIN}/references/reading notes.md", "# Notes\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/references/reading notes.md", files)
+        self.assertIn('href="references/reading%20notes.md?view=1#notes"', files["demo/SKILL.md"])
+
+    def test_inline_html_id_in_wrapped_code_is_not_an_anchor(self):
+        self.write(PLAY, "# Procedure\n\n[Guide](../references/guide.md#sample)\n")
+        self.write(f"{PLUGIN}/references/guide.md", 'Example `\n<span id="sample">text</span>\n`.\n')
+        self.assert_fails("guide.md#sample (no heading)")
+
+    def test_repeated_destination_in_path_label_has_no_archive_root_lookup(self):
+        self.write(PLAY, "# Procedure\n\n[`references/guide.md#notes`](references/guide.md#notes)\n")
+        self.write(f"{PLUGIN}/plays/references/guide.md", "# Notes\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("demo/plays/references/guide.md", self.read_zip("skills/demo.zip"))
+
     def test_inline_path_can_name_a_markdown_file_containing_a_hash(self):
         self.write(PLAY, "# Procedure\n\n`../references/C#-guide.md`\n")
         self.write(f"{PLUGIN}/references/C#-guide.md", "# Guide\n")
