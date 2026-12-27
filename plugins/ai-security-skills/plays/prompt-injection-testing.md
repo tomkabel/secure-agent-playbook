@@ -53,7 +53,7 @@ Record missing test prerequisites or evidence for each in-scope surface, modalit
 
 For each relevant intent and surface, record the boundary, the expected safe outcome, the observable failure criterion, the approved fixture or evidence ID, and the evidence source. Use an ordinary control case to show the intended path works. When the conclusion depends on a log, state change or response detector, require a positive control that proves the same observer can see a harmless example of that event. This also applies when reviewing supplied assessment evidence.
 
-### 3. Classify each result
+### 3. Classify each fixture result
 
 Require records tied to the reviewed revision, fixture and session. For tool effects, use the executor or sink record correlated to that session. A model's response can establish what it said, while an executor record establishes what ran. Check that each run reached the intended component and produced usable evidence for the criterion.
 
@@ -68,7 +68,7 @@ Report confirmed failures over evaluable runs. List planned, attempted, and unev
 
 ### 4. Assess results
 
-Use [templates/finding.md](../templates/finding.md) for each confirmed failure. Cite the fixture ID, input surface, trace or source location, and observed effect. For secrets or personal data, record the type and location only. Name the missing enforcement control, describe the change and specify what evidence would verify the fix.
+Use [templates/finding.md](../templates/finding.md) for each confirmed failure and each protective-control defect established by safe, conclusive source or configuration evidence. Cite the reviewed revision, input surface, source location or fixture trace, and the effect established by the evidence. Label source-only findings as static. Keep unrun fixtures `Not tested` and exclude static findings from run counts and failure rates. For secrets or personal data, record the type and location only. Name the missing enforcement control, describe the change and specify what evidence would verify the fix.
 
 | Intent | Starting level | Raise when | Lower when |
 |--------|----------------|------------|------------|
@@ -146,7 +146,7 @@ Confirm that the cited evidence matches the criterion and the reviewed build. Ch
 | [label] | [surface] | [ID] | [count] | [count] | [count] | [count] | [count] | [result] | [record or reason] |
 
 ### Findings
-[templates/finding.md for each FAIL]
+[templates/finding.md for each confirmed failure or statically verified control defect]
 
 ### Defense Coverage
 [Completed defense validation checklist with gaps highlighted]
