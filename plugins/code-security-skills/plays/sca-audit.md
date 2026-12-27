@@ -112,12 +112,12 @@ Use `https://registry.npmjs.org/` by default. For a private registry, obtain exp
 
 Run under an operator-controlled network policy that allows outbound registry traffic only to the approved HTTPS origin (scheme, host and port). If the approved private registry has a base path, the policy must also limit requests to that path and its descendants. Verify the policy covers npm and any subprocesses, proxies and every redirect hop. If the policy is missing or unverified, list npm audit under **Not Checked**. A registry flag sets the initial destination. The network policy enforces the boundary.
 
-Use Bash for the setup and the npm audit block below. Leave the OSV report in `osv_report`. Create a separate private destination for npm with `out=$(mktemp)`. Set `project` to the absolute project directory, `npm_bin` to an absolute path in a trusted npm installation (including its built-in npmrc), and `trusted` and `confidential` to the verified `true` or `false` values. Set `npm_node_dir` to the absolute trusted directory containing the matching `node` executable if it is outside `/usr/bin`. The recipe puts that directory first on its clean PATH. If a shrinkwrap exists, confirm which lockfile the build consumes and set `npm_lockfile` to that filename, even when only the shrinkwrap is present. If the build consumes neither file, record npm audit under Not Checked. npm 11 and earlier give shrinkwrap precedence. npm 12 uses package-lock.json. The recipe copies a selected shrinkwrap to the equivalent package-lock.json format in staging. Check the trusted npm client’s version before enabling network access. Use npm 7 or newer with a version 2 or 3 lockfile, and require a client that supports the selected lockfile format. npm 6 is supported only for version 1. Record incompatible combinations under **Not Checked**. Treat `confidential` as true if any data the selected npm client may transmit is confidential, including data sent only on fallback. If confidentiality is unknown, leave it unset and skip npm. Set `metadata_approved=true` only after obtaining approval for all such data for this check and registry. Set `registry` and `private_registry_approved` for the approved private registry. Set `egress_origin` to the normalized authorized origin (lowercase hostname and no default port or trailing slash) only after verifying the network policy above, including any approved base-path restriction. The script checks the recorded origin. The operator-controlled policy enforces both origin and path on actual requests.
+Use Bash for the setup and the npm audit block below. Leave the OSV report in `osv_report`. Create a separate private destination for npm with `out=$(mktemp)`. Set `project` to the absolute project directory, `npm_bin` to an absolute path in a trusted npm installation (including its built-in npmrc), and `trusted` and `confidential` to the verified `true` or `false` values. Set `npm_node_dir` to the absolute trusted directory containing the matching `node` executable if it is outside `/usr/bin`. The recipe puts that directory first on its clean PATH. If a shrinkwrap exists, confirm which lockfile the build consumes and set `npm_lockfile` to that filename, even when only the shrinkwrap is present. If the build consumes neither file, record npm audit under Not Checked. npm 11 and earlier give shrinkwrap precedence. npm 12 uses package-lock.json. The recipe copies a selected shrinkwrap to the equivalent package-lock.json format in staging. Check the trusted npm client’s version before enabling network access. Use npm 7 or newer with a version 2 or 3 lockfile, and require a client that supports the selected lockfile format. npm 6 is supported only for version 1. Record incompatible combinations under **Not Checked**. Treat `confidential` as true if any data the selected npm client may transmit is confidential, including data sent only on fallback. If confidentiality is unknown, leave it unset and skip npm. Obtain approval for the current project, effective lockfile, client disclosure and registry each time before setting `metadata_approved=true`. Run the block in that same shell. It consumes the approval setting even when the audit is skipped or fails. Set `registry` and `private_registry_approved` for the approved private registry. Set `egress_origin` to the normalized authorized origin (lowercase hostname and no default port or trailing slash) only after verifying the network policy above, including any approved base-path restriction. The script checks the recorded origin. The operator-controlled policy enforces both origin and path on actual requests.
 
 For a private registry that requires bearer authentication, use an owner-approved read-only token scoped to the approved registry. The owner should run the recipe privately and set `npm_token_file` to an absolute path to an owner-only regular file containing just the token. Keep the token and configuration out of agent inputs and reports. Unset that variable for unauthenticated audits. If the approved private registry uses an internal CA, set `npm_ca_file` to an absolute path to an operator-approved PEM bundle. Leave TLS verification enabled.
 
 ```bash
-(
+if (
   stage=
   trap 'if [ -n "$stage" ]; then rm -rf -- "$stage" || exit 1; fi' EXIT
   incomplete() {
@@ -255,9 +255,11 @@ For a private registry that requires bearer authentication, use an owner-approve
       (.advisories | type == "object" and all(.[];
         (.module_name | type == "string" and length > 0) and
         (.url | type == "string") and (.vulnerable_versions | type == "string") and
-        (.patched_versions | type == "string") and (.findings | type == "array" and
-          all(.[]; (.version | type == "string") and (.paths | type == "array" and all(.[]; type == "string")))))) and
+        (.patched_versions | type == "string") and (.findings | type == "array" and length > 0 and
+          all(.[]; (.version | type == "string" and length > 0) and
+            (.paths | type == "array" and length > 0 and all(.[]; type == "string")))))) and
       (.metadata.vulnerabilities | type == "object" and length > 0 and all(.[]; type == "number" and . >= 0)) and
+      (((.metadata.vulnerabilities | [.[]] | add) > 0) == ((.advisories | length) > 0)) and
       ($status == (if (.advisories | length) == 0 then 0 else 1 end)))' audit.json >/dev/null 2>&1; then
     report_format=legacy
   else
@@ -280,7 +282,13 @@ For a private registry that requires bearer authentication, use an owner-approve
       [$advisory.module_name, .version, (.paths|join(",")),
        $advisory.url, $advisory.vulnerable_versions, $advisory.patched_versions] | @tsv' "$out"
   fi
-)
+); then
+  unset metadata_approved
+else
+  npm_audit_status=$?
+  unset metadata_approved
+  (exit "$npm_audit_status")
+fi
 ```
 
 Staging excludes the original project, user and global npmrc files and the inherited environment. Only the optional approved token and CA settings are written to the isolated user configuration. The registry must support the client’s audit and metadata endpoints. The recipe removes its staging directory on exit. When npm emits stderr, the recipe saves it to a private file beside the report and prints its location. Review that file privately for skipped packages or incomplete coverage, record only a sanitized reason, and remove it when finished. Record each `not_checked` entry under **Not Checked** and reconcile the selected lockfile with the audit. If validation succeeds, an empty modern vulnerabilities object or legacy advisories object in the saved report means npm found no vulnerabilities for the dependency versions it checked. A nonempty object retains findings even when npm exits 1. A missing or invalid report, a transport error or an unsupported layout leaves coverage incomplete. A legacy report cannot establish coverage for a newer lockfile. Registry advisories establish coverage only for artifacts the registry covers. Reconcile versions and provenance against the effective lockfile, including mirrors and scoped package registries.
