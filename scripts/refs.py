@@ -88,7 +88,7 @@ def find_refs(text, *, doc=None, plugin=None):
         quote = QUOTE_START.match(line)
         depth = quote[0].count(">") if quote else 0
         item = LIST_ITEM.match(line)
-        standalone = fenced or BLOCK_LINE.match(line) or TABLE_ROW.match(line)
+        standalone = fenced or BLOCK_LINE.match(line) or TABLE_ROW.match(line) or (quote and not line[quote.end():].strip())
         if not quote and paragraph_open and line.strip() and not standalone and not item:
             depth = quote_depth  # a lazy continuation of the quoted paragraph
         if depth != quote_depth:
