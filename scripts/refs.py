@@ -16,7 +16,7 @@ from urllib.parse import unquote
 ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}/"
 FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 SPAN = re.compile(r"(`+)(.+?)\1")
-LINK = re.compile(r"\]\(\s*<?([^)<>\s]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+LINK = re.compile(r"\[(?:\\.|[^\\\[\]]|\[[^\[\]]*\])*\]\(\s*<?([^)<>\s]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 FOLDERS = r"(?:plays|templates|data|references)"
 END = r"[^\s\"'`)\],;|]*"
 SPAN_PATH = re.compile(
@@ -60,24 +60,26 @@ def find_refs(text):
             if target:
                 found.setdefault(start, Ref(number, start, target, kind))
 
-        for match in VAR_PATH.finditer(line):
-            add(match.start(), match[0], "path")
+        raw = list(line)
         if not fenced:
             masked = list(line)
             for span in SPAN.finditer(line):
-                for match in SPAN_PATH.finditer(span[2]):
-                    add(span.start(2) + match.start(), match[0], "path")
                 masked[span.start() : span.end()] = " " * len(span[0])
-            rest = "".join(masked)
-            # A link label may hold a code span, so links are matched on the
-            # masked line, where the "](target)" part survives.
-            for match in LINK.finditer(rest):
+            # Match links on the span-masked line to ignore code examples and
+            # handle code spans in labels. Only the destination is a reference.
+            for match in LINK.finditer("".join(masked)):
                 target = match[1]
                 if not re.match(r"[a-z][a-z0-9+.-]*:", target, re.I):
                     add(match.start(1), target, "link")
-                rest = rest[: match.start()] + " " * len(match[0]) + rest[match.end() :]
-            for match in PROSE_PATH.finditer(rest):
+                raw[match.start() : match.end()] = " " * len(match[0])
+                masked[match.start() : match.end()] = " " * len(match[0])
+            for span in SPAN.finditer("".join(raw)):
+                for match in SPAN_PATH.finditer(span[2]):
+                    add(span.start(2) + match.start(), match[0], "path")
+            for match in PROSE_PATH.finditer("".join(masked)):
                 add(match.start(), match[0], "path")
+        for match in VAR_PATH.finditer("".join(raw)):
+            add(match.start(), match[0], "path")
         refs.extend(found[key] for key in sorted(found))
     return refs
 

@@ -114,6 +114,14 @@ class PackageTest(unittest.TestCase):
         self.write(f"{PLUGIN}/data/asvs/V1.1.md", "[x](gone.md)\n")
         self.assert_fails("do not resolve")
 
+    def test_root_link_keeps_its_anchor_when_packaged(self):
+        self.write(f"{PLUGIN}/data/asvs/V1.1.md", "# Section\n")
+        self.write(f"{PLUGIN}/references/linked.md",
+                   "[section](${CLAUDE_PLUGIN_ROOT}/data/asvs/V1.1.md#section)\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertEqual(files["demo/references/linked.md"], "[section](../data/asvs/V1.1.md#section)\n")
+
     def test_fails_on_missing_heading_in_packaged_markdown(self):
         self.write(f"{PLUGIN}/references/linked.md",
                    "[back](../plays/demo.md#missing-heading)\n")

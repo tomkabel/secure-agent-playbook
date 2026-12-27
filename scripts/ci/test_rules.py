@@ -131,6 +131,10 @@ class RuleTest(unittest.TestCase):
                 self.write(PLAY, text + "\n")
                 self.assert_fails("R4", PLAY, fragment)
 
+    def test_r4_uses_the_link_destination_for_a_path_label(self):
+        self.write(PLAY, "[`data/asvs/V1.1.md`](../data/asvs/V1.1.md)\n")
+        self.assert_passes("R4")
+
     def test_r5_symlinks(self):
         os.symlink("../templates", self.root / CODE / "plays" / "inside")
         self.assert_passes("R5")
