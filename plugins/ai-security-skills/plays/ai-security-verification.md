@@ -104,7 +104,7 @@ Sections: `../data/aisvs/C3.1.md`, `../data/aisvs/C3.2.md`, `../data/aisvs/C3.3.
 | C3.1.2 L2 | Authorized signers and model artifact signatures | A weight, configuration, tokenizer, base model, fine-tune, adapter, safety or policy model, or other model artifact lacks an authorized cryptographic signature. |
 | C3.1.3 L2 | Deployment admission policy and model loader | Model signatures go unverified at deployment admission or on load. |
 | C3.2.1 L1 | Pre-deployment CI and model test results | Before deployment the model lacks automated testing for input validation, safety evaluation or output sanitization. |
-| C3.2.2 L2 | Compressed artifact and safety and alignment results | After post-training quantization, the compressed artifact was deployed before re-evaluation with the same safety and alignment suite. |
+| C3.2.2 L2 | Compressed artifact and safety and alignment results | After post-training quantization, a release gate permits deployment or the compressed artifact is deployed without re-evaluation using the same safety and alignment test suite. |
 | C3.2.3 L3 | Provider model, version and routing records and evaluation results | Use continues after a provider model, version or routing change without a security re-evaluation. |
 | C3.3.1 L2 | Production deployment configuration | A production deployment lacks a rollout mechanism with automated rollback triggers. |
 | C3.3.2 L2 | Rollback configuration and restoration records | Rollback leaves any part of the model state unrestored. |
@@ -144,7 +144,7 @@ Sections: `../data/aisvs/C5.1.md`, `../data/aisvs/C5.2.md`, `../data/aisvs/C5.3.
 | Requirement | Inspect for evidence | Fail when |
 |---|---|---|
 | C5.1.1 L3 | Identity-provider policy for deployment, weight export, training data access and production configuration changes | A high-risk AI operation lacks a step-up authentication requirement. |
-| C5.1.2 L3 | Agent token and authentication policy for federated or multi-system deployments | In a federated or multi-system deployment, a downstream system accepts an agent connection without authenticating it using a short-lived, minimally scoped, cryptographically signed token. |
+| C5.1.2 L3 | Agent token and authentication policy for federated or multi-system deployments | In a federated or multi-system deployment, an agent is granted access without authentication, or its authentication does not use a short-lived, minimally scoped, cryptographically signed token. |
 | C5.2.1 L2 | Policies for datasets, endpoints, vector collections, embedding indices and compute | An AI resource lacks explicit access allow-lists or default-deny enforcement. |
 | C5.2.2 L2 | Identity and authorization checks throughout retrieval and assembly | Any stage fails to enforce the end user's authorization context. |
 | C5.2.3 L2 | Sensitive data inventory and retrieval paths | Sensitive data is retrieved outside a retrieval pipeline or stored permanently in a model. |
@@ -238,7 +238,7 @@ For C9.2, apply trusted approval checkpoints to privileged, high-impact or hard-
 | C9.3.6 L2 | Architecture of tool output processing and agent operations | Processing untrusted tool outputs is not architecturally separated from agent operations. |
 | C9.3.7 L2 | Resource allow-list or approved registry checks | The agent installs or invokes an external resource named by the model without first verifying it against an approved allow-list or registry. |
 | C9.3.8 L3 | Tool containment rules and event records | A policy violation fails to trigger automatic containment of the affected tools. |
-| C9.3.9 L2 | Isolation policy and enforcement in services reachable from agent or tool sandboxes | A reachable service fails to enforce the defined run, task or tenant isolation policy on agent-writable state, including object names. |
+| C9.3.9 L2 | Isolation policy and enforcement in services reachable from agent or tool sandboxes | A service reachable from an agent or tool sandbox exposes agent-writable state without a defined run, task or tenant isolation policy, or fails to enforce that policy on the state and its object names. |
 | C9.4.1 L2 | Instance identities and downstream authentication | An agent instance lacks a unique cryptographic identity or fails to authenticate downstream as a first-class principal. |
 | C9.4.2 L2 | Execution chain records and binding verification | An agent-initiated action is not cryptographically bound to each step of the execution chain for non-repudiation. |
 | C9.4.3 L3 | Agent identity credential rotation schedule and records | Agent identity credentials lack a defined rotation schedule or do not rotate on that schedule. |
