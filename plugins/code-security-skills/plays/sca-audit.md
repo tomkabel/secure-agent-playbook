@@ -112,7 +112,7 @@ Use `https://registry.npmjs.org/` by default. For a private registry, obtain exp
 
 Run under an operator-controlled network policy that allows outbound registry traffic only to the approved HTTPS origin (scheme, host and port). If the approved private registry has a base path, the policy must also limit requests to that path and its descendants. Verify the policy covers npm and any subprocesses, proxies and every redirect hop. If the policy is missing or unverified, list npm audit under **Not Checked**. A registry flag sets the initial destination. The network policy enforces the boundary.
 
-Use Bash for the setup and the npm audit block below. Save the OSV report path before running npm audit. Set `out=$(mktemp)` again to create a separate private report file for npm. Set `project` to the absolute project directory, `npm_bin` to an absolute path in a trusted npm installation (including its built-in npmrc), and `trusted` and `confidential` to the verified `true` or `false` values. Set `npm_node_dir` to the absolute trusted directory containing the matching `node` executable if it is outside `/usr/bin`. The recipe puts that directory first on its clean PATH. If both npm lockfiles exist, set `npm_lockfile` to the one the project’s build uses. npm 11 and earlier give shrinkwrap precedence. npm 12 uses package-lock.json. The recipe copies a selected shrinkwrap to the equivalent package-lock.json format in staging. Treat `confidential` as true if any data the selected npm client may transmit is confidential, including data sent only on fallback. If confidentiality is unknown, leave it unset and skip npm. Set `metadata_approved=true` only after obtaining approval for all such data for this check and registry. Set `registry` and `private_registry_approved` for the approved private registry. Set `egress_origin` to the authorized origin without a trailing slash only after verifying the network policy above, including any approved base-path restriction. The script checks the recorded origin. The operator-controlled policy enforces both origin and path on actual requests.
+Use Bash for the setup and the npm audit block below. Save the OSV report path before running npm audit. Set `out=$(mktemp)` again to create a separate private report file for npm. Set `project` to the absolute project directory, `npm_bin` to an absolute path in a trusted npm installation (including its built-in npmrc), and `trusted` and `confidential` to the verified `true` or `false` values. Set `npm_node_dir` to the absolute trusted directory containing the matching `node` executable if it is outside `/usr/bin`. The recipe puts that directory first on its clean PATH. If a shrinkwrap exists, confirm which lockfile the build consumes and set `npm_lockfile` to that filename, even when only the shrinkwrap is present. If the build consumes neither file, record npm audit under Not Checked. npm 11 and earlier give shrinkwrap precedence. npm 12 uses package-lock.json. The recipe copies a selected shrinkwrap to the equivalent package-lock.json format in staging. Treat `confidential` as true if any data the selected npm client may transmit is confidential, including data sent only on fallback. If confidentiality is unknown, leave it unset and skip npm. Set `metadata_approved=true` only after obtaining approval for all such data for this check and registry. Set `registry` and `private_registry_approved` for the approved private registry. Set `egress_origin` to the authorized origin without a trailing slash only after verifying the network policy above, including any approved base-path restriction. The script checks the recorded origin. The operator-controlled policy enforces both origin and path on actual requests.
 
 ```bash
 (
@@ -149,11 +149,7 @@ Use Bash for the setup and the npm audit block below. Save the OSV report path b
   stage=$(mktemp -d "$scratch_root/sca-npm.XXXXXXXXXX") || incomplete 'cannot create private staging directory'
   lockfile=${npm_lockfile:-}
   if [[ -e $project/npm-shrinkwrap.json || -L $project/npm-shrinkwrap.json ]]; then
-    if [[ -e $project/package-lock.json || -L $project/package-lock.json ]]; then
-      [ -n "$lockfile" ] || incomplete 'choose the lockfile used by the build'
-    else
-      lockfile=${lockfile:-npm-shrinkwrap.json}
-    fi
+    [ -n "$lockfile" ] || incomplete 'confirm the lockfile used by the build'
   fi
   lockfile=${lockfile:-package-lock.json}
   case $lockfile in package-lock.json|npm-shrinkwrap.json) ;; *) incomplete 'unsupported lockfile name' ;; esac
@@ -176,14 +172,19 @@ Use Bash for the setup and the npm audit block below. Save the OSV report path b
     incomplete 'invalid input or unsupported workspace, local dependency or lockfile layout'
   fi
   jq -c '
-    def unversioned: (.version | type != "string" or length == 0);
+    def version_gap:
+      if (.version | type != "string" or length == 0) then "no recorded version"
+      elif (.version | test("^[0-9]+\\.[0-9]+\\.[0-9]+([+-][0-9A-Za-z.+-]+)?$") | not)
+      then "non-registry version or locator; verify advisory coverage separately"
+      else empty end;
     def dependencies($trail):
       (.dependencies // {} | to_entries[]) as $entry
       | ($trail + [$entry.key]) as $path
-      | ($entry.value | if unversioned then $path else empty end), ($entry.value | dependencies($path));
+      | ($entry.value | version_gap | {"not_checked": $path, "reason": .}), ($entry.value | dependencies($path));
     if .lockfileVersion == 1 then dependencies([])
-    else .packages | to_entries[] | select(.key != "" and (.value | unversioned)) | .key
-    end | {"not_checked": ., "reason": "no recorded version"}
+    else .packages | to_entries[] | select(.key != "") as $entry
+      | ($entry.value | version_gap) | {"not_checked": $entry.key, "reason": .}
+    end
   ' package-lock.json || incomplete 'cannot reconcile unversioned dependencies'
   touch user.npmrc global.npmrc || incomplete 'cannot create clean config files'
   status=0
