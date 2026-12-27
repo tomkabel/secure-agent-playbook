@@ -100,6 +100,17 @@ class TranscriptTest(unittest.TestCase):
         self.assertAlmostEqual(cost, (1000 * 2.0 + 100 * 10.0) / 1e6)
         self.assertEqual(read([final("ok", cost=0.5)]).cost(), (0.5, False))
 
+    def test_usable_terminal_usage_takes_priority_over_stream_usage(self):
+        for usage, expected in [
+            ({"unpriced_counter": 1, "input_tokens": None}, .003),
+            ({"cache_creation": "unavailable", "input_tokens": "unavailable"}, .003),
+            ({"input_tokens": 2000, "output_tokens": 100}, .005),
+            ({"input_tokens": 0}, 0),
+        ]:
+            with self.subTest(usage=usage):
+                terminal = json.dumps({"type": "result", "usage": usage})
+                self.assertEqual(read([assistant("m1", output=100), terminal]).cost(), (expected, True))
+
 
 class DetectionGradingTest(unittest.TestCase):
     def setUp(self):
@@ -212,7 +223,7 @@ class CommandLineTest(unittest.TestCase):
                                   env=env, capture_output=True, text=True, timeout=30)
             self.assertEqual((done.returncode, len(done.stdout.splitlines()), done.stderr), (0, 1, ""))
 
-    def run_fake(self, lines, *argv, hang=False):
+    def run_fake(self, lines, *argv, hang=False, out=None, error=""):
         """run.py with a launcher that prints canned lines instead of calling claude."""
         with tempfile.TemporaryDirectory() as folder:
             temp = Path(folder) / "trials"
@@ -221,9 +232,10 @@ class CommandLineTest(unittest.TestCase):
             fake.write_text("import sys, time\n"
                             "if '--version' in sys.argv: print('fake'); raise SystemExit\n"
                             "sys.stdin.read()\n"
+                            f"print({error!r}, file=sys.stderr, flush=True)\n"
                             f"print({chr(10).join(lines)!r}, flush=True)\n"
                             + ("time.sleep(60)\n" if hang else ""))
-            out = Path(folder) / "out"
+            out = out or Path(folder) / "out"
             stdout, stderr = io.StringIO(), io.StringIO()
             with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "EXAMPLE_KEY"}), \
                     mock.patch.object(tempfile, "tempdir", str(temp)), \
@@ -247,6 +259,84 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(report["trigger"]["success"], [1, 1])
         self.assertEqual(report["trigger"]["cost_estimated_trials"], 1)
 
+    def test_mixed_blocks_still_grade_and_zero_cost_wins_over_usage(self):
+        lines = [
+            assistant("m1", "text", None, use("a", "Skill", skill="code-security-skills:sca-audit")),
+            # Wait for the final token count so the CLI can report its cost before the runner stops.
+            json.dumps({"type": "stream_event", "event": {
+                "type": "message_start", "message": {"id": "m2", "usage": {"input_tokens": 1000}}}}),
+            assistant("m2", False, use("b", "Read", file_path=PLAY)),
+            json.dumps({"type": "user", "message": {"content": [
+                "text", 23, {"type": "tool_result", "tool_use_id": "b"}]}}),
+            final(answer(), cost=0),
+        ]
+        code, report, _, _ = self.run_fake(lines, "trigger", "--follow", "--k", "1", "--only", "TR-02-P1-")
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["success"], [1, 1])
+        self.assertEqual(report["trigger"]["play_opened"], [1, 1])
+        self.assertEqual(report["trigger"]["cost_usd"], 0)
+        self.assertEqual(report["trigger"]["cost_estimated_trials"], 0)
+        self.assertEqual(report["trigger"]["cost_unknown_attempts"], 0)
+
+    def test_billed_error_is_missing_and_constrains_workers_and_resume(self):
+        billed_error = json.dumps({"type": "result", "subtype": "error_during_execution",
+                                   "errors": ["terminal detail"], "result": answer(),
+                                   "is_error": True, "total_cost_usd": 0.35})
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            args = ("detection", "--limit", "2", "--workers", "2", "--budget-usd", "0.90")
+            for _ in range(2):
+                code, report, stdout, stderr = self.run_fake([billed_error], *args, out=out, error="stderr detail")
+                self.assertEqual(code, 0)
+                self.assertIn("the budget of USD 0.9 ran out", stdout)
+                self.assertEqual((report["detection"]["trials"], report["detection"]["missing"]), (0, 1))
+                self.assertEqual(report["detection"]["cost_usd"], .35)
+                self.assertEqual(report["detection"]["cost_unknown_attempts"], 0)
+                rows = run.read_jsonl(out / "detection.jsonl")
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0]["attempts"], 1)
+                self.assertIn("terminal detail stderr detail", rows[0]["error"])
+                self.assertEqual(run.total_cost(out), .35)
+            code, report, _, _ = self.run_fake([final(answer(), cost=.01)], *args, "--budget-usd", "2", out=out)
+            self.assertEqual(code, 0)
+            self.assertEqual((report["detection"]["trials"], report["detection"]["missing"]), (2, 0))
+            self.assertEqual(report["detection"]["cost_usd"], .37)
+
+    def test_timeout_with_usage_counts_cost_and_excludes_partial_trigger_score(self):
+        call = assistant("m1", use("a", "Skill", skill="code-security-skills:sca-audit"))
+        settings = run.settings
+        with mock.patch.object(run, "settings", side_effect=lambda *args: dict(settings(*args), timeout=.5)):
+            code, report, _, _ = self.run_fake([call], "trigger", "--follow", "--k", "1", "--only", "TR-02-P1-",
+                                               hang=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["trigger"]["success"], [0, 0])
+        self.assertEqual(report["trigger"]["missing"], 1)
+        self.assertEqual(report["trigger"]["cost_usd"], .0021)
+        self.assertEqual(report["trigger"]["cost_estimated_trials"], 1)
+
+    def test_unbillable_pre_output_error_retries_with_unknown_cost(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            code, report, _, _ = self.run_fake(
+                [final("temporary error", subtype="error_during_execution", cost=None, error=True)],
+                "detection", "--limit", "1", out=out)
+            [row] = run.read_jsonl(out / "detection.jsonl")
+        self.assertEqual(code, 0)
+        self.assertEqual(row["attempts"], 3)
+        self.assertEqual(report["detection"]["missing"], 1)
+        self.assertEqual(report["detection"]["cost_estimated_trials"], 0)
+        self.assertEqual(report["detection"]["cost_unknown_attempts"], 3)
+
+    def test_limit_results_are_graded_as_abstentions(self):
+        for stop in run.LIMIT_STOPS:
+            with self.subTest(stop=stop):
+                code, report, _, _ = self.run_fake([final(answer(), subtype=stop, error=True)],
+                                                   "detection", "--limit", "1")
+                self.assertEqual(code, 0)
+                self.assertEqual(report["detection"]["missing"], 0)
+                self.assertEqual(report["detection"]["abstain"], 1)
+                self.assertEqual(report["detection"]["cost_usd"], .01)
+
     def test_budget_stops_cleanly(self):
         code, report, out, _ = self.run_fake([final(answer(), cost=0.6)], "detection", "--budget-usd", "1.3",
                                              "--workers", "3")
@@ -255,7 +345,8 @@ class CommandLineTest(unittest.TestCase):
         self.assertIn("2 of 48 trials ran; the budget of USD 1.3 ran out", out)
 
     def test_an_api_error_is_the_runners_error(self):
-        code, report, _, err = self.run_fake([final("Invalid API key", error=True)], "detection", "--workers", "1")
+        terminal = json.dumps({"type": "result", "errors": ["Invalid API key"], "is_error": True})
+        code, report, _, err = self.run_fake([terminal], "detection", "--workers", "1")
         self.assertEqual(code, 1)
         self.assertEqual(report["meta"]["detection"]["missing"], 1)
         self.assertIn("Invalid API key", err)

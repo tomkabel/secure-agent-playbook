@@ -49,9 +49,17 @@ This is not a sandbox. To add one, pass `--launcher "<command>"`: the runner put
 
 `--budget-usd` (default 20) caps the recorded spend of everything in `--out`. `--trial-budget-usd` caps one trial (default 0.10 for trigger, 0.40 with `--follow`, 0.60 for detection and invoked). When the total is used up, the runner stops, reports how many trials ran and exits 0. Without a subcommand it holds back a share for detection.
 
-With `claude-sonnet-5-5`, a handful of trials cost USD 0.04 to 0.07 for one trigger trial and 0.04 to 0.05 for one detection or invoked trial. At that rate, 648 trigger trials can cost more than USD 20, so the default budget may end the run early. The first round of queries runs before the second, so a shortened run still covers them evenly. Raise the budget or lower `--k` to get complete figures.
+The [2026-12-25 results](results/2026-12-25.json) record these mean costs for `claude-sonnet-5-5`.
 
-A trigger trial that is stopped at its first skill call has no cost report from the CLI. The runner prices its tokens with the `claude-sonnet-5-5` table in `run.py` and counts such trials in `cost_estimated_trials`. For another model, treat those costs and the total cap as approximate.
+| Mode | Mean USD per trial | Trials |
+| --- | ---: | ---: |
+| Trigger | 0.0587 | 108 |
+| Detection | 0.0420 | 48 |
+| Invoked | 0.0838 | 48 |
+
+The trigger run used held-out prompts with `--follow` and estimated the cost of 91 trials. Actual costs vary by model, inputs, and run settings. The default budget may end a run early. The first round of queries runs before the second, so a shortened run still covers them evenly. Raise the budget or lower `--k` to get complete figures.
+
+When the CLI gives no cost, the runner prices any reported tokens with the `claude-sonnet-5-5` table in `run.py` and counts such trials in `cost_estimated_trials`. This includes intentionally stopped trigger trials and interrupted trials with usage. For another model, treat those costs and the total cap as approximate. `cost_usd` includes recorded cost for missing trials and previous attempts. `cost_unknown_attempts` counts attempts for which neither cost nor usable token counts were available. The budget uses recorded spend, so those attempts leave actual spend uncertain.
 
 ## Scoring rules
 
@@ -77,11 +85,11 @@ The reply must end with the JSON block that `detection/prompt.txt` asks for.
 2. Findings are assigned to flaws one to one, with the most matches, then the largest line overlap, then the earlier finding.
 3. A second finding for a taken flaw is a duplicate. Right place with another CWE is a near match. All other findings are unlabelled.
 4. A flawed case succeeds if every flaw is matched. A control succeeds if the output is valid and has no finding of severity MEDIUM or higher.
-5. A refusal, missing or broken JSON, or the turn limit is an abstention: the trial fails and its flaws count as missed.
+5. A refusal, missing or broken JSON, or reaching the turn or per-trial budget limit is an abstention. The trial fails and its flaws count as missed.
 
 Strict precision is matches / (matches + near matches + unlabelled). An unlabelled finding can still be right; read it before you call it a false positive.
 
-A trial that fails before any model output is repeated twice, then marked missing and left out of the figures.
+The runner retries eligible failures up to twice if they occur before model output and have no recorded charge. Execution failures and unexpected interruptions are marked missing and excluded from scores. Resuming a run can retry missing trials if the remaining budget allows it.
 
 ## Read the results
 

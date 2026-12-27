@@ -37,13 +37,14 @@ INVOKED_SKILL = {
     "MCP server": "ai-security-skills:mcp-server-review",
     "agentic/LLM app": "ai-security-skills:llm-risk-assess",
 }
-# USD per million tokens (claude-sonnet-5-5). Used only for trials stopped before their result event.
+# USD per million tokens (claude-sonnet-5-5), used when the CLI gives no cost.
 PRICES = {"input_tokens": 2.0, "output_tokens": 10.0, "cache_read_input_tokens": 0.1,
           "ephemeral_5m_input_tokens": 2.5, "ephemeral_1h_input_tokens": 4.0}
 PASSED_ENV = ("ANTHROPIC_BASE_URL", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
               "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE")
 FATAL = ("invalid api key", "authentication_error", "please run /login", "oauth token",
          "credit balance", "usage limit")
+LIMIT_STOPS = {"error_max_turns", "error_max_budget_usd"}
 
 
 class RunnerError(Exception):
@@ -119,15 +120,17 @@ class Transcript:
                 self.usage[self.open] = {**self.usage[self.open], **(part.get("usage") or {})}
                 self.open = None
         elif kind == "assistant":
-            self.usage[message.get("id")] = message.get("usage") or {}
-            turn = list(self.usage).index(message.get("id")) + 1
-            for block in message.get("content") or []:
-                if block.get("type") == "tool_use":
+            ident = message.get("id")
+            self.usage[ident] = {**self.usage.get(ident, {}), **(message.get("usage") or {})}
+            turn = list(self.usage).index(ident) + 1
+            content = message.get("content")
+            for block in content if isinstance(content, list) else []:
+                if isinstance(block, dict) and block.get("type") == "tool_use":
                     self.tools.append({"id": block.get("id"), "name": block.get("name"),
                                        "input": block.get("input") or {}, "turn": turn})
         elif kind == "user" and isinstance(message.get("content"), list):
             for block in message["content"]:
-                if block.get("type") == "tool_result" and not block.get("is_error"):
+                if isinstance(block, dict) and block.get("type") == "tool_result" and not block.get("is_error"):
                     self.ok.add(block.get("tool_use_id"))
         elif kind == "result":
             self.result = event
@@ -162,14 +165,26 @@ class Transcript:
         return len(self.usage) > TRIGGER_WINDOW
 
     def cost(self):
-        """(USD, estimated). A stopped trial has no result event, so tokens are priced here."""
+        """(USD or None, estimated). Prefer the CLI's cost, then price its usage."""
         if self.result and self.result.get("total_cost_usd") is not None:
             return self.result["total_cost_usd"], False
-        total = 0.0
-        for usage in self.usage.values():
-            written = usage.get("cache_creation") or {"ephemeral_5m_input_tokens": usage.get("cache_creation_input_tokens")}
-            total += sum((source.get(k) or 0) * price for k, price in PRICES.items() for source in (usage, written))
-        return total / 1e6, True
+        terminal_usage = (self.result or {}).get("usage")
+        for usages in ([terminal_usage], self.usage.values()):
+            total, known = 0.0, False
+            for usage in usages:
+                if not isinstance(usage, dict):
+                    continue
+                written = usage.get("cache_creation")
+                if not isinstance(written, dict) or not written:
+                    written = {"ephemeral_5m_input_tokens": usage.get("cache_creation_input_tokens")}
+                for key, price in PRICES.items():
+                    tokens = written.get(key, usage.get(key))
+                    if type(tokens) in (int, float):
+                        total += tokens * price
+                        known = True
+            if known:
+                return total / 1e6, True
+        return None, False
 
 
 # ---------------------------------------------------------------- running
@@ -270,7 +285,7 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
                 for line in process.stdout:
                     log.write(line)
                     stream.feed(line)
-                    if cfg["kind"] == "trigger" and stream.should_stop(cfg["follow"], plugins):
+                    if stream.result is None and cfg["kind"] == "trigger" and stream.should_stop(cfg["follow"], plugins):
                         stopped = True
                         break
             finally:
@@ -292,22 +307,33 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
 
 def run_trial(trial, cfg, args, plugins, auth, out):
     started, spent = time.time(), 0.0
+    estimated, unknown = False, 0
     for number in range(1, 4):  # repeat only errors that came before any model output
         stream, stopped, stderr = attempt(trial, cfg, args, plugins, auth,
                                           out / "transcripts" / f"{cfg['kind']}-{trial['key']}.jsonl")
         result = stream.result or {}
-        cost, estimated = stream.cost()
-        spent += cost
-        missing = not stream.usage and (not result or bool(result.get("is_error")))
-        error = (str(result.get("result") or "") + " " + stderr).strip() if result.get("is_error") or missing else ""
-        fatal = any(s in error.lower() for s in FATAL)
-        if not missing or fatal or number == 3:
+        cost, attempt_estimated = stream.cost()
+        spent += cost or 0
+        estimated |= attempt_estimated
+        unknown += cost is None
+        stop = result.get("subtype")
+        errors = result.get("errors") or []
+        if not isinstance(errors, list):
+            errors = [errors]
+        failed = bool(result.get("is_error") or errors or str(stop).startswith("error_"))
+        missing = (not result and not stopped) or (failed and stop not in LIMIT_STOPS)
+        error = ""
+        if missing or failed:
+            error = " ".join(str(part).strip() for part in [result.get("result"), *errors, stderr] if part).strip()
+        fatal = missing and any(s in error.lower() for s in FATAL)
+        if not missing or fatal or stream.usage or cost or number == 3:
             break
         time.sleep(args.retry_wait)
     return {"key": trial["key"], "unit": trial["unit"], "k": trial["k"], "named": trial.get("named"),
-            "stop": result.get("subtype"), "stopped": stopped, "text": result.get("result") or "",
+            "stop": stop, "stopped": stopped, "text": result.get("result") or "",
             "skill_calls": stream.skill_calls(), "opened": stream.opened(plugins),
-            "cost": round(spent, 6), "estimated": estimated, "usage": result.get("usage") or {},
+            "cost": round(spent, 6), "estimated": estimated, "cost_unknown_attempts": unknown,
+            "usage": result.get("usage") or {},
             "seconds": round(time.time() - started, 1), "attempts": number, "missing": missing,
             "fatal": fatal, "error": error[:300]}
 
@@ -611,7 +637,7 @@ def build_report(out):
                                 ("model", "claude", "date", "k", "follow", "max_turns", "trial_budget",
                                  "seed", "plugins", "data")}
         report["meta"][kind]["missing"] = len(latest) - len(rows)
-        if not rows:
+        if not every:
             continue
         if kind == "trigger":
             queries = load_queries()
@@ -625,8 +651,9 @@ def build_report(out):
         section.update(planned=planned, missing=len(latest) - len(rows),
                        cost_usd=round(sum(r["cost"] for r in every), 4),
                        cost_estimated_trials=sum(bool(r["estimated"]) for r in every),
-                       mean_cost_usd=round(sum(r["cost"] for r in rows) / len(rows), 4),
-                       mean_seconds=round(sum(r["seconds"] for r in rows) / len(rows), 1))
+                       cost_unknown_attempts=sum(r.get("cost_unknown_attempts", 0) for r in every),
+                       mean_cost_usd=round(sum(r["cost"] for r in rows) / len(rows), 4) if rows else None,
+                       mean_seconds=round(sum(r["seconds"] for r in rows) / len(rows), 1) if rows else None)
         report[kind] = section
     return report
 
@@ -653,10 +680,10 @@ def table(head, rows):
 METRICS = {
     "trigger": ("trials", "success", "success_ci", "recall", "micro_precision", "macro_precision", "macro_recall",
                 "macro_f1", "near_miss_fp", "empty_expected_fp", "play_opened", "pass_at_1", "pass_at_k",
-                "pass_all_k", "majority", "missing", "cost_usd"),
+                "pass_all_k", "majority", "missing", "cost_usd", "cost_unknown_attempts"),
     "detection": ("trials", "skill_loaded", "recall", "macro_recall", "macro_recall_ci", "strict_precision",
                   "control_false_alarms", "pass_at_1", "pass_at_k", "pass_all_k", "play_opened", "abstain",
-                  "missing", "cost_usd"),
+                  "missing", "cost_usd", "cost_unknown_attempts"),
 }
 METRICS["invoked"] = METRICS["detection"]
 
