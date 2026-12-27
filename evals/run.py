@@ -44,6 +44,7 @@ PASSED_ENV = ("ANTHROPIC_BASE_URL", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
               "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE")
 FATAL = ("invalid api key", "authentication_error", "please run /login", "oauth token",
          "credit balance", "usage limit")
+ACCOUNTING_VERSION = 2
 LIMIT_STOPS = {"error_max_turns", "error_max_budget_usd"}
 
 
@@ -166,24 +167,35 @@ class Transcript:
 
     def cost(self):
         """(USD or None, estimated). Prefer the CLI's cost, then price its usage."""
-        if self.result and self.result.get("total_cost_usd") is not None:
-            return self.result["total_cost_usd"], False
-        terminal_usage = (self.result or {}).get("usage")
-        for usages in ([terminal_usage], self.usage.values()):
-            total, known = 0.0, False
-            for usage in usages:
-                if not isinstance(usage, dict):
-                    continue
-                written = usage.get("cache_creation")
-                if not isinstance(written, dict) or not written:
-                    written = {"ephemeral_5m_input_tokens": usage.get("cache_creation_input_tokens")}
-                for key, price in PRICES.items():
-                    tokens = written.get(key, usage.get(key))
-                    if type(tokens) in (int, float):
-                        total += tokens * price
-                        known = True
-            if known:
-                return total / 1e6, True
+        def valid(value):
+            return type(value) in (int, float) and 0 <= value < float("inf")
+
+        def priced(usage):
+            if not isinstance(usage, dict):
+                return {}
+            amounts = {key: usage[key] * price for key, price in PRICES.items()
+                       if not key.startswith("ephemeral_") and valid(usage.get(key))}
+            written = usage.get("cache_creation")
+            breakdown = {key: written[key] * price for key, price in PRICES.items()
+                         if key.startswith("ephemeral_") and isinstance(written, dict) and valid(written.get(key))}
+            if breakdown:
+                amounts["cache_creation"] = sum(breakdown.values())
+            elif valid(usage.get("cache_creation_input_tokens")):
+                amounts["cache_creation"] = usage["cache_creation_input_tokens"] * PRICES["ephemeral_5m_input_tokens"]
+            return amounts
+
+        result = self.result or {}
+        if valid(result.get("total_cost_usd")):
+            return result["total_cost_usd"], False
+        streamed = collections.Counter()
+        for usage in self.usage.values():
+            streamed.update(priced(usage))
+        terminal = priced(result.get("usage"))
+        # The terminal summary and transcript overlap. A partial summary can omit
+        # counters or report zero, so keep the greater observed amount per category.
+        keys = streamed.keys() | terminal.keys()
+        if keys:
+            return sum(max(streamed[key], terminal.get(key, 0)) for key in keys) / 1e6, True
         return None, False
 
 
@@ -357,7 +369,7 @@ def claude_version(args):
 
 def run_kind(kind, args, plugins, auth, out, budget):
     cfg = dict(settings(kind, args), kind=kind)
-    config = {"model": args.model, "follow": cfg["follow"], "max_turns": cfg["max_turns"],
+    config = {"accounting_version": ACCOUNTING_VERSION, "model": args.model, "follow": cfg["follow"], "max_turns": cfg["max_turns"],
               "trial_budget": cfg["trial_budget"], "seed": args.seed, "claude": claude_version(args),
               "plugins": tree_hash(*plugins), "skills": skill_names(plugins),
               "data": tree_hash(PROMPTS.parent if kind == "trigger" else DETECTION)}
@@ -635,7 +647,7 @@ def build_report(out):
         rows = [r for r in latest.values() if not r["missing"]]
         report["meta"][kind] = {key: config.get(key) for key in
                                 ("model", "claude", "date", "k", "follow", "max_turns", "trial_budget",
-                                 "seed", "plugins", "data")}
+                                 "seed", "plugins", "data", "accounting_version")}
         report["meta"][kind]["missing"] = len(latest) - len(rows)
         if not every:
             continue
@@ -651,7 +663,8 @@ def build_report(out):
         section.update(planned=planned, missing=len(latest) - len(rows),
                        cost_usd=round(sum(r["cost"] for r in every), 4),
                        cost_estimated_trials=sum(bool(r["estimated"]) for r in every),
-                       cost_unknown_attempts=sum(r.get("cost_unknown_attempts", 0) for r in every),
+                       cost_unknown_attempts=(sum(r["cost_unknown_attempts"] for r in every)
+                                              if all("cost_unknown_attempts" in r for r in every) else None),
                        mean_cost_usd=round(sum(r["cost"] for r in rows) / len(rows), 4) if rows else None,
                        mean_seconds=round(sum(r["seconds"] for r in rows) / len(rows), 1) if rows else None)
         report[kind] = section

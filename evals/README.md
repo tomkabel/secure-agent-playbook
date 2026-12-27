@@ -29,7 +29,7 @@ python -m unittest discover -s evals            # tests of the runner; no networ
 
 `--use-login` uses your local `claude` login instead of an API key. `python evals/run.py --help` lists the other options.
 
-Results go to `--out` (default `evals/runs/default`, ignored by git): `trigger.jsonl`, `detection.jsonl` and `invoked.jsonl` with one line per trial, `transcripts/`, `report.json` and `report.md`. Run the same command again to resume. The runner refuses to resume if the model, the Claude Code version, the plugins, the data or the trial limits have changed.
+Results go to `--out` (default `evals/runs/default`, ignored by git): `trigger.jsonl`, `detection.jsonl` and `invoked.jsonl` with one line per trial, `transcripts/`, `report.json` and `report.md`. Run the same command again to resume. The runner refuses to resume if the model, the Claude Code version, the plugins, the data, the trial limits or the accounting version have changed. Use a new output directory for runs created before accounting version 2. Existing directories can still regenerate reports under their recorded scoring rules.
 
 To compare two versions of the plugins, run each into its own folder:
 
@@ -59,7 +59,7 @@ The [2026-12-25 results](results/2026-12-25.json) record these mean costs for `c
 
 The trigger run used held-out prompts with `--follow` and estimated the cost of 91 trials. Actual costs vary by model, inputs, and run settings. The default budget may end a run early. The first round of queries runs before the second, so a shortened run still covers them evenly. Raise the budget or lower `--k` to get complete figures.
 
-When the CLI gives no cost, the runner prices any reported tokens with the `claude-sonnet-5-5` table in `run.py` and counts such trials in `cost_estimated_trials`. This includes intentionally stopped trigger trials and interrupted trials with usage. For another model, treat those costs and the total cap as approximate. `cost_usd` includes recorded cost for missing trials and previous attempts. `cost_unknown_attempts` counts attempts for which neither cost nor usable token counts were available. The budget uses recorded spend, so those attempts leave actual spend uncertain.
+When the CLI gives no cost, the runner prices any reported tokens with the `claude-sonnet-5-5` table in `run.py` and counts such trials in `cost_estimated_trials`. This includes intentionally stopped trigger trials and interrupted trials with usage. For another model, treat those costs and the total cap as approximate. `cost_usd` includes recorded cost for missing trials and previous attempts. `cost_unknown_attempts` counts attempts for which neither cost nor usable token counts were available. For legacy rows that did not record this metric, the report shows it as unavailable. The budget uses recorded spend, so unknown attempts leave actual spend uncertain.
 
 ## Scoring rules
 

@@ -100,12 +100,13 @@ class TranscriptTest(unittest.TestCase):
         self.assertAlmostEqual(cost, (1000 * 2.0 + 100 * 10.0) / 1e6)
         self.assertEqual(read([final("ok", cost=0.5)]).cost(), (0.5, False))
 
-    def test_usable_terminal_usage_takes_priority_over_stream_usage(self):
+    def test_terminal_usage_preserves_recorded_stream_counters(self):
         for usage, expected in [
             ({"unpriced_counter": 1, "input_tokens": None}, .003),
             ({"cache_creation": "unavailable", "input_tokens": "unavailable"}, .003),
             ({"input_tokens": 2000, "output_tokens": 100}, .005),
-            ({"input_tokens": 0}, 0),
+            ({"input_tokens": 0}, .003),
+            ({"input_tokens": 2000}, .005),
         ]:
             with self.subTest(usage=usage):
                 terminal = json.dumps({"type": "result", "usage": usage})
@@ -245,6 +246,28 @@ class CommandLineTest(unittest.TestCase):
             self.assertEqual(list(temp.iterdir()), [], "trial copies were left behind")
             report = json.loads((out / "report.json").read_text())
             return code, report, stdout.getvalue(), stderr.getvalue()
+
+    def test_legacy_run_reports_incomplete_accounting_and_cannot_resume(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            args = ("detection", "--limit", "1", "--k", "1")
+            self.run_fake([final(answer())], *args, out=out)
+            config_path = out / "detection.config.json"
+            rows_path = out / "detection.jsonl"
+            config = json.loads(config_path.read_text())
+            config.pop("accounting_version", None)
+            config_path.write_text(json.dumps(config))
+            row = json.loads(rows_path.read_text())
+            row.pop("cost_unknown_attempts", None)
+            rows = json.dumps(row) + "\n"
+            rows_path.write_text(rows)
+
+            code, report, _, stderr = self.run_fake([final(answer())], *args, out=out)
+            self.assertEqual(code, 1)
+            self.assertIn("accounting_version", stderr)
+            self.assertEqual(rows_path.read_text(), rows)
+            self.assertIsNone(report["detection"]["cost_unknown_attempts"])
+            self.assertIsNone(report["meta"]["detection"]["accounting_version"])
 
     def test_default_runs_trigger_then_detection(self):
         code, report, out, _ = self.run_fake([final(answer())], "--k", "1", "--limit", "2")
