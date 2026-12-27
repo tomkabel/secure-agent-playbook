@@ -197,6 +197,15 @@ class RuleTest(unittest.TestCase):
         self.assertIn("https://owasp.org/autolink", urls)
         self.assertNotIn("https://owasp.org/tooltip", urls)
 
+    def test_advisory_ignores_code_contents_in_inline_html(self):
+        self.write(PLAY, r'---' + "\n" + r'description: "Read <code>https:\/\/owasp.org/example</code>."'
+                   + "\n---\n\n" + "See <code><span>https://owasp.org/inline-example</span> "
+                   "[Example](https://owasp.org/inline-markdown)</code> and https://owasp.org/real.\n")
+        urls, _, _ = links.cited(self.root)
+        self.assertIn("https://owasp.org/real", urls)
+        for path in ("example", "inline-example", "inline-markdown"):
+            self.assertNotIn(f"https://owasp.org/{path}", urls)
+
     def test_advisory_skips_multiline_code_spans_in_paragraphs(self):
         self.write(PLAY, "Example follows\n    ```\n"
                    "    https://owasp.org/literal-inline\n    ```\n\nhttps://owasp.org/visible\n")

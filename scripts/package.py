@@ -368,11 +368,12 @@ def archive_path(name, target, rooted):
     return "" if path == "." else path
 
 
-def archive_refs(text, paths, **kwargs):
+def archive_refs(name, text, paths, **kwargs):
     # Rebased inline paths can look exactly like paths in the user's checkout.
     found = {(ref.line, ref.start): (ref, document_relative(ref)) for ref in refs.find_refs(text, **kwargs)}
     found.update({(ref.line, ref.start): (ref, True) for ref in paths})
-    return [found[key] for key in sorted(found)]
+    return [(ref, relative) for ref, relative in (found[key] for key in sorted(found))
+            if relative or ref.kind != "path" or not name.startswith("data/")]
 
 
 def inline_path_comment(content, paths):
@@ -417,13 +418,13 @@ def redirect_heading_links(entries, redirects, rebased=None):
         return
     documents = {name: content.decode("utf-8") for name, content in entries.items() if name.endswith(".md")}
     # Each pass consumes at least one fragment reference. Bound cyclic rewrites.
-    remaining = sum(len(archive_refs(text, rebased.get(name, []))) for name, text in documents.items())
+    remaining = sum(len(archive_refs(name, text, rebased.get(name, []))) for name, text in documents.items())
     while redirects:
         pending = {}
         for name, text in documents.items():
             replacements = []
             paths = rebased.get(name, [])
-            for ref, relative in reversed(archive_refs(text, paths)):
+            for ref, relative in reversed(archive_refs(name, text, paths)):
                 rooted = ref.kind == "path" and not relative
                 path, separator, fragment = ref.partition_target(lambda literal: archive_path(name, literal, rooted) in entries)
                 if not fragment:
@@ -469,9 +470,7 @@ def check_links(entries, *, staged=None, plugin=None, rebased=None):
         text = content.decode("utf-8")
         upstream_mastg = name.startswith("data/mastg/") and MASTG_SOURCE.search(text)
         paths = rebased.get(name, []) if rebased is not None else []
-        for ref, relative in archive_refs(text, paths, archive_has_path=archive_has_path):
-            if name.startswith("data/") and ref.kind == "path" and not relative:
-                continue
+        for ref, relative in archive_refs(name, text, paths, archive_has_path=archive_has_path):
             rooted = ref.kind == "path" and not relative
             target, _, fragment = ref.partition_target(lambda path: archive_path(name, path, rooted) in entries)
             path = archive_path(name, ref.file_path(target), rooted)

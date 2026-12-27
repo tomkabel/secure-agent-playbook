@@ -182,6 +182,8 @@ class HTMLLinks(HTMLParser):
         self.urls = []
         self.ids = set()
         self.literal_tags = []
+        self.literal_start = None
+        self.literal_ranges = []
         self.source_lines = []
         self.text_parts = []
         self.text_origin = None
@@ -266,10 +268,15 @@ class HTMLLinks(HTMLParser):
         self.flush_text()
         if self.literal_tags and tag == self.literal_tags[-1]:
             self.literal_tags.pop()
+            if not self.literal_tags:
+                self.literal_ranges.append((self.literal_start, self.getpos()))
+                self.literal_start = None
 
     def close(self):
         super().close()
         self.flush_text()
+        if self.literal_start is not None:
+            self.literal_ranges.append((self.literal_start, None))
 
     def add_destination(self, target, raw, tag, line, column, *, bundle):
         if not target or target.startswith("//"):
@@ -283,6 +290,8 @@ class HTMLLinks(HTMLParser):
     def handle_starttag(self, tag, attrs):
         self.flush_text()
         if tag in ("pre", "code"):
+            if not self.literal_tags:
+                self.literal_start = self.getpos()
             self.literal_tags.append(tag)
         bundled = HTML_DESTINATIONS.get(tag, ())
         remaining = URL_ATTRIBUTES | {"id"}

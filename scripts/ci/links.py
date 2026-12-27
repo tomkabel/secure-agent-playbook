@@ -50,16 +50,23 @@ def url_positions(text):
     markdown_targets = []
     masked = refs.mask_link_markup(source, inline_blocks, markdown_targets)
     inline_html = "".join(masked)
+    html = refs.scan_html(blocks, inline_html, definitions, container_prefixes=prefixes, inline_urls=True)
+    literal_ranges = []
+    for (line, column), end in html.literal_ranges:
+        first = offsets[line - 1] + column
+        last = offsets[end[0] - 1] + end[1] if end is not None else len(text)
+        literal_ranges.append((first, last))
+        refs.blank_range(masked, first, last)
     for token in refs.HEADING_INLINE.finditer(inline_html):
         if token[0].startswith("<"):
             refs.blank_range(masked, token.start(), token.end())
     prose = "".join(masked).split("\n")
-    targets = list(markdown_targets)
+    targets = [(offset, target) for offset, target in markdown_targets
+               if not any(first <= offset < last for first, last in literal_ranges)]
     for number, _, block in blocks:
         if block is None:
             for match in refs.BARE_HTTP_URL.finditer(prose[number - 1]):
                 targets.append((offsets[number - 1] + match.start(), match[0].rstrip(".,:;")))
-    html = refs.scan_html(blocks, inline_html, definitions, container_prefixes=prefixes, inline_urls=True)
     targets.extend((offsets[number - 1] + column, target) for number, column, target in html.urls)
     return sorted(targets)
 

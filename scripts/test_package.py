@@ -1101,6 +1101,14 @@ class PackageTest(unittest.TestCase):
         self.assertTrue(package.refs.has_anchor(entries["plays/workflow.md"].decode(), "referencesguidemdold"))
         package.check_links(entries)
 
+    def test_heading_redirect_keeps_implicit_checkout_paths_in_data_examples(self):
+        entries = {"references/guide.md": b"# Notes\n\n# Notes\n",
+                   "data/example.md": b"Use `references/guide.md#notes` and `../references/guide.md#notes`.\n"}
+        package.redirect_heading_links(entries, {"references/guide.md": {"notes": "notes-1"}})
+        self.assertEqual(entries["data/example.md"],
+                         b"Use `references/guide.md#notes` and `../references/guide.md#notes-1`.\n")
+        package.check_links(entries)
+
     def test_heading_redirect_uses_literal_archive_name_with_placeholder_spelling(self):
         entries = {"GuideXXX.md": b"# Newpath\n\n# Newpath\n",
                    "SKILL.md": b"[Jump](GuideXXX.md#newpath)\n"}
