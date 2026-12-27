@@ -148,7 +148,9 @@ class PackageTest(unittest.TestCase):
         self.write(PLAY, "# Procedure\n\n"
                    "Run `cat ./README.md` or `cat ./data/sample.md` in the repository under review.\n"
                    "The backup is ./data/sample.md.bak.\n"
-                   "<https://example.invalid/view?file=./data/schema.md>\n")
+                   "<https://example.invalid/view?file=./data/schema.md>\n"
+                   "https://example.invalid/view?file=./data/schema.md\n"
+                   "Run `cat\n./data/sample.md` in that repository.\n")
         self.assertEqual(self.run_package(), (0, ""))
 
     def test_concrete_document_relative_path_keeps_its_prefix(self):
@@ -263,6 +265,10 @@ class PackageTest(unittest.TestCase):
         self.write(f"{PLUGIN}/references/guide.md", "# Guide\n")
         self.assertEqual(self.run_package(), (0, ""))
         self.assertIn("demo/references/guide.md", self.read_zip("skills/demo.zip"))
+
+    def test_escaped_backtick_before_code_span_does_not_expose_its_link(self):
+        self.write(PLAY, "# Procedure\n\n" + r"\``[example](example.md)`" + "\n")
+        self.assertEqual(self.run_package(), (0, ""))
 
     def test_link_label_with_a_fragment_does_not_add_a_second_path(self):
         self.write(PLAY, "# Procedure\n\n"

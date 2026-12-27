@@ -126,6 +126,7 @@ class RuleTest(unittest.TestCase):
             ("See data/asvs/V1.1.md", "must be relative to the play"),
             ("[section](data/asvs/V1.1.md)", "must be relative to the play"),
             ("`../data/asvs/missing.md`", "does not exist"),
+            ("[section](data/asvs/missing.md)", "does not exist"),
         ):
             with self.subTest(text):
                 self.write(PLAY, text + "\n")

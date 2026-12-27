@@ -21,8 +21,8 @@ TABLE_ROW = re.compile(r"^[ \t]*\|.*\|[ \t]*$")
 PLAIN_LIST_ITEM = re.compile(r"^[ \t]*(?:[-+*]|[0-9]{1,9}[.)])[ \t]+")
 QUOTE_START = re.compile(r"^[ \t]{0,3}>[ \t]?(?:[ \t]{0,3}>[ \t]?)*")
 FENCE = re.compile(r"^\s*(`{3,}(?!`)|~{3,}(?!~))(.*)$")
-SPAN = re.compile(r"(?<![\\`])(?:\\\\)*(`+)(?!`)((?:[^\n]|\n(?![ \t]*\n))+?)(?<!`)\1(?!`)")
-AUTOLINK = re.compile(r"<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]+>")
+SPAN = re.compile(r"(?<![\\`])(?:\\\\)*(?:\\`)?(`+)(?!`)((?:[^\n]|\n(?![ \t]*\n))+?)(?<!`)\1(?!`)")
+EXTERNAL_URL = re.compile(r"<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s]+>|\b(?:https?|ftp)://[^<>\s`]+", re.I)
 HTML_INLINE = r"""<!--[\s\S]*?-->|</?[A-Za-z](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*>"""
 BRACKETS = re.compile(HTML_INLINE + r"|\\[^\n]|[\[\]]|\n[ \t]*\n")
 LINE_SPAN = re.compile(r"(`+)(.+?)\1")
@@ -166,7 +166,7 @@ def find_refs(text, *, doc=None, plugin=None):
         raw[match.start() : match.end()] = " " * len(match[0])
         masked[match.start() : match.end()] = " " * len(match[0])
 
-    for match in AUTOLINK.finditer(source):
+    for match in EXTERNAL_URL.finditer(source):
         raw[match.start() : match.end()] = masked[match.start() : match.end()] = " " * len(match[0])
 
     # Preserve existing same-line destination discovery in Markdown blocks
@@ -221,9 +221,6 @@ def find_refs(text, *, doc=None, plugin=None):
             for span in LINE_SPAN.finditer(raw_line):
                 for match in LINE_SPAN_PATH.finditer(span[2]):
                     add(span.start(2) + match.start(), match[0])
-            line_scan = LINE_SPAN.sub(lambda span: " " * len(span[0]), raw_line)
-            for match in PROSE_PATH.finditer(line_scan):
-                add(match.start(), match[0])
             for match in PROSE_PATH.finditer(masked_line):
                 add(match.start(), match[0])
         for match in VAR_PATH.finditer(line):
