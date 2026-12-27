@@ -196,6 +196,13 @@ class RuleTest(unittest.TestCase):
         self.assertIn("https://owasp.org/visible-text", urls)
         self.assertNotIn("https://owasp.org/embedded", urls)
 
+    def test_advisory_does_not_pair_backticks_across_raw_html_paragraphs(self):
+        self.write(PLAY, '<div>\n<p>One literal `.</p>\n'
+                   '<p><a href="https://owasp.org/real">Guide</a></p>\n'
+                   '<p>Another literal `.</p>\n</div>\n')
+        urls, _, _ = links.cited(self.root)
+        self.assertEqual(urls["https://owasp.org/real"], f"{PLAY}:3")
+
     def test_advisory_ignores_backticked_html_inside_a_raw_block(self):
         self.write(PLAY, '<details>\n`<a href="https://owasp.org/example">Example</a>`\n'
                    '<a href="https://owasp.org/real">Guide</a>\n</details>\n')
@@ -284,6 +291,12 @@ class RuleTest(unittest.TestCase):
         self.assert_fails("R3", f"{CODE}/plays/orphan.md", "no SKILL.md")
         self.replace(SKILL, "Read [plays/demo.md](../../plays/demo.md) first.", "")
         self.assert_fails("R3", SKILL, "does not cite its play")
+
+    def test_r3_requires_a_play_citation_beyond_an_image(self):
+        self.write(SKILL, '<img src="../../plays/demo.md" alt="Demo">\n')
+        self.assert_fails("R3", SKILL, "does not cite its play")
+        self.write(SKILL, '<a href="../../plays/demo.md">Read the play</a>\n')
+        self.assert_passes("R3")
 
     def test_r3_uses_the_actual_destination_with_a_repeated_path_label(self):
         self.write(f"{CODE}/skills/demo/plays/demo.md", "# Local play\n")

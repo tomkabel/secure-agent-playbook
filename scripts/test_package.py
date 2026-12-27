@@ -1344,6 +1344,22 @@ class PackageTest(unittest.TestCase):
         self.assertIn('<a id="dataasvs-2"></a>', skill)
         self.assertEqual(load_zip.skill_errors(self.root / "dist/skills/demo.zip", "demo"), [])
 
+    def test_heading_rebase_does_not_redirect_an_earlier_authored_id(self):
+        self.write(SKILL, '<a id="claude_plugin_rootdataasvsvxxxmd"></a>\n\n'
+                   "# `${CLAUDE_PLUGIN_ROOT}/data/asvs/VXXX.md`\n\n"
+                   "[Glossary](#claude_plugin_rootdataasvsvxxxmd)\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        skill = self.read_zip("skills/demo.zip")["demo/SKILL.md"]
+        self.assertIn("[Glossary](#claude_plugin_rootdataasvsvxxxmd)", skill)
+        self.assertIn('<a id="claude_plugin_rootdataasvsvxxxmd"></a>', skill)
+
+    def test_inline_html_comment_does_not_supply_a_path_or_fragment(self):
+        self.write(SKILL, "Guide. <!-- Historical: ../../references/guide.md#former-heading -->\n"
+                   "[Guide](../../references/guide.md)\n")
+        self.write(f"{PLUGIN}/references/guide.md", "# Current heading\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertIn("guide.md#former-heading -->", self.read_zip("skills/demo.zip")["demo/SKILL.md"])
+
     def test_heading_rewrite_keeps_an_existing_glossary_link_unambiguous(self):
         self.write(SKILL, "# Open `${CLAUDE_PLUGIN_ROOT}/data/asvs/VXXX.md`\n\n"
                    '[Glossary](#open-dataasvsvxxxmd)\n\n<a id="open-dataasvsvxxxmd"></a>\n'

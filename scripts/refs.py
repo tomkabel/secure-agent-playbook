@@ -211,7 +211,7 @@ class HTMLLinks(HTMLParser):
         self.container_prefixes = {}
         self.links = []
         self.urls = []
-        self.ids = set()
+        self.ids = {}
         self.literal_tags = []
         self.literal_start = None
         self.literal_ranges = []
@@ -358,7 +358,7 @@ class HTMLLinks(HTMLParser):
                     piece[self.container_prefixes.get(line + offset, 0):] for offset, piece in enumerate(pieces[1:], 1))])
                 target = decode_attribute(target)
                 if name in ("id", "name"):
-                    self.ids.add(target)
+                    self.ids.setdefault(target, (line, column))
                     continue
                 if name in URL_LIST_ATTRIBUTES:
                     for url in target.split():
@@ -379,7 +379,9 @@ def mask_html_code_examples(source, block_lines):
             if start is None:
                 start = position
         elif start is not None:
-            for token in inline_spans(text, [(start, position)]):
+            boundaries = [start, *(tag.start() for tag in HTML_TOKEN.finditer(text, start, position)
+                                   if HTML_BLOCK.match(tag[0]) and tag.start() > start), position]
+            for token in inline_spans(text, zip(boundaries, boundaries[1:])):
                 for tag in HTML_TOKEN.finditer(text, token.start(2), token.end(2)):
                     blank_range(masked, *tag.span())
             start = None
@@ -919,6 +921,10 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
     _, prefixes, html_starts, lines, offsets, blocks, source, _, definitions, spans = markdown_syntax(text, yaml)
     raw = list(text)
     masked = mask_spans(source, spans)
+    for tag in HTML_TOKEN.finditer("".join(masked)):
+        if tag[0].startswith("<!--"):
+            blank_range(masked, *tag.span())
+            blank_range(raw, *tag.span())
     source = "".join(masked)
 
     links = {}
@@ -1513,9 +1519,10 @@ def anchors(text, headings=None, *, explicit_ids=None):
     _, images, _ = reference_uses(source, text, blocks, definitions)
     masked = mask_link_markup(source, blocks, image_labels=images)
     seen, used = {}, set()
-    result = scan_html(lines, "".join(masked), definitions, container_prefixes=prefixes, html_starts=html_starts).ids
+    explicit = scan_html(lines, "".join(masked), definitions, container_prefixes=prefixes, html_starts=html_starts).ids
     if explicit_ids is not None:
-        explicit_ids.update(result)
+        explicit_ids.update(explicit)
+    result = set(explicit)
     links = named_references(definitions)
     paragraph = []
     previous_container = None

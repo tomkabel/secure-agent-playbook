@@ -381,10 +381,10 @@ def replace_targets(text, replacements, paths):
 
 
 def preserve_heading_anchors(original, rewritten, paths):
-    original_headings = []
-    refs.anchors(original, original_headings)
+    original_headings, original_ids = [], {}
+    refs.anchors(original, original_headings, explicit_ids=original_ids)
     while True:
-        rewritten_headings, explicit_ids = [], set()
+        rewritten_headings, explicit_ids = [], {}
         anchors = refs.anchors(rewritten, rewritten_headings, explicit_ids=explicit_ids)
         if len(original_headings) != len(rewritten_headings):
             return rewritten, {}
@@ -405,8 +405,9 @@ def preserve_heading_anchors(original, rewritten, paths):
         rewritten = replace_targets(rewritten, list(reversed(qualifiers)), paths)
 
     redirects, insertions = {}, []
-    for (_, _, old, _), (number, column, new, _) in zip(original_headings, rewritten_headings):
-        if old == new:
+    for (old_line, old_column, old, _), (number, column, new, _) in zip(original_headings, rewritten_headings):
+        authored = original_ids.get(old)
+        if old == new or (authored is not None and authored < (old_line, old_column)):
             continue
         if old in anchors:
             redirects[old] = new

@@ -117,7 +117,7 @@ def skills_and_plays_cite_each_other(repo):
         for path in plugin["skills"]:
             doc = repo.root / path
             found = {refs.resolve(doc, base, r) for r in refs.find_refs(repo.read(path), doc=doc, plugin=base)
-                     if not r.repeated_label}
+                     if not r.repeated_label and not r.image and r.html_tag in (None, "a", "area")}
             found = {p for p in found if p.is_file() and p.is_relative_to(base / "plays")}
             cited |= found
             name = doc.parent.name
