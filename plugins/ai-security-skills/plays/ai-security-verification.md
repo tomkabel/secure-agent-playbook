@@ -131,7 +131,7 @@ Sections: `../data/aisvs/C4.1.md`, `../data/aisvs/C4.2.md`, `../data/aisvs/C4.3.
 | C4.2.3 L3 | Hardware attestation configuration and workload records | An accelerator starts a workload without prior hardware-based integrity attestation. |
 | C4.2.4 L3 | Accelerator memory partitioning and job cleanup | Accelerator memory lacks partition-based isolation between workloads or is left unsanitized between jobs. |
 | C4.2.5 L3 | Accelerator topology and endpoint authentication policy | The interconnect permits unapproved topologies or unauthenticated endpoints. |
-| C4.3.1 L1 | Edge device authentication to central infrastructure | Central infrastructure accepts a connection from an edge AI device without verifying the device through a strong authentication mechanism. |
+| C4.3.1 L1 | Edge device authentication to central infrastructure | Central infrastructure grants an edge AI device access without strongly authenticating the device. |
 | C4.3.2 L2 | Edge and mobile packaging signatures and runtime validation | A model deployed to edge or mobile devices is unsigned at packaging, or the on-device runtime proceeds to loading or inference without validating its signature or checking its checksum against an authenticated expected value. |
 | C4.3.3 L3 | Inference runtime policy | The on-device inference runtime fails to enforce process, memory or file access isolation. |
 | C4.3.4 L3 | Local weights and sensitive parameters, hardware-backed key use | Locally stored model weights or sensitive parameters lack encryption using a hardware-backed key store or secure enclave. |
@@ -179,7 +179,7 @@ Sections: `../data/aisvs/C7.1.md`, `../data/aisvs/C7.2.md`, `../data/aisvs/C7.3.
 | C7.1.2 L1 | Output length and termination controls | Model-generated output lacks a length limit or a termination control. |
 | C7.1.3 L2 | Decision handling for AI-directed actions | The application uses an AI response to decide whether to take an action and proceeds despite a model refusal, reported failure or response it cannot correctly interpret. |
 | C7.2.1 L2 | Answer confidence estimation | The system does not estimate the reliability of generated answers. |
-| C7.2.2 L2 | Score threshold and automatic response handling | Below a defined confidence threshold, the application neither automatically blocks the answer nor switches to a fallback message, or no threshold exists. |
+| C7.2.2 L2 | Score threshold and automatic response handling | No confidence threshold is defined, or a score below it triggers neither automatic blocking nor an automatic switch to a fallback message. |
 | C7.2.3 L3 | High-risk response policy and checks | A response classified as high-risk by policy receives no additional verification. |
 | C7.3.1 L1 | Response classifier and blocking at all output paths | Any response skips automated classification, or content matching a defined harmful category is allowed through. |
 | C7.3.2 L2 | Output filters and response paths | An in-scope response path skips output filtering, or a filter fails to detect and block disclosure of system prompt content or backend data. |
@@ -289,7 +289,7 @@ Sections: `../data/aisvs/C10.1.md`, `../data/aisvs/C10.2.md`, `../data/aisvs/C10
 | C10.4.9 L2 | Proxy authorization for each requesting client under a shared upstream OAuth client identity | A proxy using a shared upstream OAuth client identity allows a requesting MCP client to inherit authorization established for a different MCP client. |
 | C10.4.10 L2 | Client endpoint binding and re-approval workflow | Consent or authorization for an approved server is not bound to its approved endpoint, or the client interacts after the endpoint changes without first obtaining user re-approval. |
 | C10.4.11 L1 | Client checks of mirrored-header annotations | The client retains a tool definition containing an invalid mirrored-header annotation or rejects the whole tool list because of the affected tool. |
-| C10.4.12 L2 | Server decoding and comparison of mirrored request headers | The server fails to decode an encoded mirrored header for comparison or accepts a request whose mirrored header differs from the corresponding body value after decoding. |
+| C10.4.12 L2 | Server decoding and comparison of mirrored request headers | The server compares an encoded mirrored header without decoding it, or accepts a request with an undecodable header or a decoded value that differs from the corresponding body value. |
 | C10.4.13 L2 | Schema validator resource bounds, such as depth, element count or time limits | Schema validation runs without resource bounds. |
 | C10.4.14 L1 | JSON Schema `$ref` resolver settings and external address policy | Network references resolve automatically, or optional external resolution is on by default or permits loopback, link-local or private addresses. |
 | C10.4.15 L2 | Schema validation error handling for external `$ref` | The implementation accepts instead of rejecting a schema that fails validation because an external reference is unresolved. |
