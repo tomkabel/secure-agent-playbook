@@ -299,6 +299,17 @@ class CommandLineTest(unittest.TestCase):
             self.assertIsNone(report["detection"]["cost_unknown_attempts"])
             self.assertIsNone(report["meta"]["detection"]["accounting_version"])
 
+    def test_report_keeps_legacy_follow_metrics_unknown_and_counts_unique_estimated_trials(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            (out / "trigger.config.json").write_text(json.dumps({"skills": [], "k": 1, "follow": True}))
+            row = {"key": "historical", "cost": .01, "missing": True, "estimated": True}
+            (out / "trigger.jsonl").write_text((json.dumps(row) + "\n") * 2)
+            report = run.build_report(out)["trigger"]
+        self.assertEqual(report["cost_usd"], .02)
+        self.assertEqual(report["cost_estimated_trials"], 1)
+        self.assertIsNone(report["follow_up_incomplete"])
+
     def test_default_runs_trigger_then_detection(self):
         code, report, out, _ = self.run_fake([final(answer())], "--k", "1", "--limit", "2")
         self.assertEqual(code, 0)

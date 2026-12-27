@@ -696,6 +696,9 @@ def build_report(out):
         if kind == "trigger":
             queries = load_queries()
             section = grade_trigger(rows, queries, config["skills"], config["k"], config["follow"])
+            if config.get("accounting_version") != ACCOUNTING_VERSION or any(
+                    "follow_up_incomplete" not in row for row in every):
+                section["follow_up_incomplete"] = None
             planned = len(queries) * config["k"]
         else:
             cases = load_cases()
@@ -704,7 +707,7 @@ def build_report(out):
             planned = len(cases) * config["k"]
         section.update(planned=planned, missing=len(latest) - len(rows),
                        cost_usd=round(sum(r["cost"] for r in every), 4),
-                       cost_estimated_trials=sum(bool(r["estimated"]) for r in every),
+                       cost_estimated_trials=len({r["key"] for r in every if r["estimated"]}),
                        cost_unknown_attempts=(sum(r["cost_unknown_attempts"] for r in every)
                                               if all("cost_unknown_attempts" in r for r in every) else None),
                        mean_cost_usd=round(sum(r["cost"] for r in rows) / len(rows), 4) if rows else None,
