@@ -141,7 +141,7 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C8.2.1 | 1 | [C8.2](../data/aisvs/C8.2.md) | Corrected | Restores detection timing and all three permitted treatments. |
 | C8.2.2 | 2 | [C8.2](../data/aisvs/C8.2.md) | Corrected | Requires both flagging and quarantine before production indexing. |
 | C8.2.3 | 2 | [C8.2](../data/aisvs/C8.2.md) | Split | Keeps reachability, source validation and trust scope of writes distinct from contradiction checks. |
-| C8.2.4 | 3 | [C8.2](../data/aisvs/C8.2.md) | Corrected | Restores the pre-vectorization deadline for both detecting malicious or corrupted content and rejecting or quarantining it. |
+| C8.2.4 | 3 | [C8.2](../data/aisvs/C8.2.md) | Corrected | Restores the pre-vectorization deadline for detecting content crafted to manipulate retrieval and rejecting or quarantining it. |
 | C8.2.5 | 3 | [C8.2](../data/aisvs/C8.2.md) | Corrected | Restores checks of new writes against stored content as well as conflict alerts. |
 | C8.3.1 | 2 | [C8.3](../data/aisvs/C8.3.md) | Split | Keeps expired vectors distinct from retained quarantined content. |
 | C8.3.2 | 2 | [C8.3](../data/aisvs/C8.3.md) | Split | Keeps resetability distinct from filtering and quarantine. |
@@ -171,7 +171,7 @@ The failure conditions describe evidence that establishes an unmet requirement. 
 | C9.3.4 | 2 | [C9.3](../data/aisvs/C9.3.md) | Split | Keeps runtime enforcement specific to the controls declared in manifests. |
 | C9.3.5 | 2 | [C9.3](../data/aisvs/C9.3.md) | Corrected | Applies to all components processing untrusted data and includes indirect unauthorized invocations. |
 | C9.3.6 | 2 | [C9.3](../data/aisvs/C9.3.md) | Corrected | Restores architectural separation of untrusted tool output processing from agent operations beyond tool calls. |
-| C9.3.7 | 2 | [C9.3](../data/aisvs/C9.3.md) | Corrected | Requires resource identifiers to be verified against an approved source before they are used. |
+| C9.3.7 | 2 | [C9.3](../data/aisvs/C9.3.md) | Corrected | Makes approval explicit for the allow-list or registry used to check external resources named in model output. The check precedes installation or invocation. |
 | C9.3.8 | 3 | [C9.3](../data/aisvs/C9.3.md) | Split | Keeps automatic containment of affected tools distinct from policy enforcement. |
 | C9.3.9 | 2 | [C9.3](../data/aisvs/C9.3.md) | Corrected | Keeps the boundary on agent-writable state and object names in reachable services. |
 | C9.4.1 | 2 | [C9.4](../data/aisvs/C9.4.md) | Corrected | Restores downstream authentication as a first-class principal. |
