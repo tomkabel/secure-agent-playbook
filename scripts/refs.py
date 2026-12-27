@@ -73,7 +73,7 @@ HEADING_INLINE = re.compile(SPAN.pattern + "|" + ESCAPED_TAG.pattern + "|" + HTM
 BRACKETS = re.compile(HTML_INLINE + r"|\\[^\n]|[\[\]]|\n[ \t]*\n")
 LINE_SPAN = re.compile(r"(`+)(.+?)\1")
 LINK_DESTINATION = re.compile(
-    r"""\]\([ \t]*<?([^)<>\s]+)>?"""
+    r"""\]\([ \t]*<?((?:\\[!-/:-@\[-`{-~]|[^\)<>\s])+)>?"""
     r"""(?:(?:[ \t]|\n(?![ \t]*\n))+"""
     r"""(?:"(?:\\.|[^"\\\n]|\n(?![ \t]*\n))*"|'(?:\\.|[^'\\\n]|\n(?![ \t]*\n))*'"""
     r"""|\((?:\\.|[^)\\\n]|\n(?![ \t]*\n))*\)))?[ \t]*\)"""
@@ -122,6 +122,28 @@ class Ref(NamedTuple):
             return self.target[:mark.start()], "#", self.target[mark.end():]
         return self.target, "", ""
 
+
+
+MARKDOWN_TARGET_TOKEN = re.compile(r"\\([!-/:-@\[-`{-~])|&(#(?:[xX][0-9a-fA-F]+|[0-9]+)|[A-Za-z][A-Za-z0-9]*);")
+
+
+def local_destination(target):
+    return target and not target.startswith("//") and not URI_SCHEME.match(target)
+
+
+def markdown_ref(line, column, spelling, *, image=False, trim=False):
+    def decode(match):
+        escape, entity = match.groups()
+        if escape is not None:
+            return escape
+        if entity.startswith("#"):
+            return unescape(match[0])
+        return html5.get(entity + ";", match[0])
+
+    target = MARKDOWN_TARGET_TOKEN.sub(decode, spelling)
+    if trim and target == spelling and local_destination(target):
+        target = spelling = spelling.rstrip(".:")
+    return Ref(line, column, target, "link", source_target=spelling if spelling != target else None, image=image)
 
 
 def attribute_entity(match):
@@ -660,7 +682,7 @@ def inline_regions(lines, text_length, heading_context=None, container_prefixes=
                     column += target_match.start("target")
                     if target.startswith("<") and target.endswith(">"):
                         target, column = target[1:-1], column + 1
-                    ref = Ref(target_index + 1, column, target, "link")
+                    ref = markdown_ref(target_index + 1, column, target)
                     if target_index != index:
                         definition_lines[target_index + 1] = None
                     definition_lines[index + 1] = (definition["label"], ref)
@@ -840,19 +862,19 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
     links, labels = {}, []
     reference_links, image_labels = reference_uses(source, text, blocks, definitions)
     for ref in reference_links:
-        if ref.target and not URI_SCHEME.match(ref.target):
+        if local_destination(ref.target):
             links.setdefault(ref.line - 1, {})[ref.start] = ref
     ignored_html = []
     destinations = (link for start, end in blocks for link in markdown_links(source, start, end))
     for label_start, match in destinations:
-        target = match[1].rstrip(".:")
         image = image_link(text, label_start)
-        if target and not URI_SCHEME.match(match[1]):
-            line_index = bisect_right(offsets, match.start(1)) - 1
-            start = match.start(1) - offsets[line_index]
-            links.setdefault(line_index, {})[start] = Ref(line_index + 1, start, target, "link", image=image)
+        line_index = bisect_right(offsets, match.start(1)) - 1
+        start = match.start(1) - offsets[line_index]
+        ref = markdown_ref(line_index + 1, start, match[1], image=image, trim=True)
+        if local_destination(ref.target):
+            links.setdefault(line_index, {})[start] = ref
             display = text[label_start + 1 : match.start()].strip().strip("`").strip()
-            labels.append((label_start, match.start(), target, display))
+            labels.append((label_start, match.start(), ref.target, display))
         if image:
             image_labels.append((label_start, match.start()))
         # Keep independent paths in the label and mask the destination.
@@ -893,9 +915,9 @@ def find_refs(text, *, doc=None, plugin=None, archive_has_path=None, inside_meta
         masked_line = "".join(masked[start : start + len(line)])
         line_scan = LINE_SPAN.sub(lambda span: " " * len(span[0]), masked_line)
         for _, match in markdown_links(line_scan, 0, len(line_scan)):
-            target = match[1].rstrip(".:")
-            if target and not URI_SCHEME.match(match[1]):
-                links.setdefault(index, {}).setdefault(match.start(1), Ref(number, match.start(1), target, "link"))
+            ref = markdown_ref(number, match.start(1), match[1], trim=True)
+            if local_destination(ref.target):
+                links.setdefault(index, {}).setdefault(ref.start, ref)
             start = offsets[index] + match.start()
             end = offsets[index] + match.end()
             raw[start:end] = masked[start:end] = " " * len(match[0])

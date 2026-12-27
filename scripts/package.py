@@ -344,6 +344,12 @@ def replace_targets(text, replacements, paths):
             new = escape(new).replace(" ", "&#32;").replace("\t", "&#9;")
         elif ref.html_text:
             new = escape(new, quote=False)
+        elif ref.kind == "link":
+            link_path, mark, fragment = new.partition("#")
+            link_path, separator, query = link_path.partition("?")
+            # Re-encode delimiters introduced by Markdown entity and escape decoding.
+            suffix = separator + query + mark + fragment
+            new = link_path + re.sub(r"[()<>\s\\]", lambda match: quote(match[0], safe=""), suffix)
         if ref.yaml_quote == '"':
             new = json.dumps(new, ensure_ascii=False)[1:-1]
         elif ref.yaml_quote == "'":

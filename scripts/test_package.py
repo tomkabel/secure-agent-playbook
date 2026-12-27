@@ -1293,6 +1293,34 @@ class PackageTest(unittest.TestCase):
         self.assertIn("[also](references/reading%20notes.md?mode=full#reading-notes)", files["demo/SKILL.md"])
         self.assertEqual(load_zip.skill_errors(self.root / "dist/skills/demo.zip", "demo"), [])
 
+    def test_markdown_network_path_destinations_are_external(self):
+        self.write(SKILL, "Read [guide][guide] and [another](//owasp.org/another).\n\n"
+                   "[guide]: //owasp.org/guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        self.assertEqual(self.read_zip("skills/demo.zip")["demo/SKILL.md"],
+                         "Read [guide][guide] and [another](//owasp.org/another).\n\n[guide]: //owasp.org/guide\n")
+
+    def test_reference_definition_decodes_named_entities_in_local_filenames(self):
+        self.write(SKILL, "Read [guide][guide].\n\n[guide]: ../../references/guide&amp;notes.md\n")
+        self.write(f"{PLUGIN}/references/guide&notes.md", "# Guide\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/references/guide&notes.md", files)
+        self.assertIn("[guide]: references/guide&notes.md", files["demo/SKILL.md"])
+
+    def test_markdown_destination_entities_and_escapes_resolve_and_preserve_spans(self):
+        self.write(SKILL, "Read [local][local], [shared][shared], and [inline](../../references/guide.md#notes&#45;and-details).\n\n"
+                   "[local]: #notes&#45;and-details\n"
+                   r"[shared]: ../../references/guide\(draft\).md?view=one&#41;two#notes&#45;and-details" "\n\n"
+                   "## Notes and details\n")
+        for name in ("guide", "guide(draft)"):
+            self.write(f"{PLUGIN}/references/{name}.md", "# Notes and details\n")
+        self.assertEqual(self.run_package(), (0, ""))
+        files = self.read_zip("skills/demo.zip")
+        self.assertIn("demo/references/guide(draft).md", files)
+        self.assertIn("[shared]: references/guide%28draft%29.md?view=one%29two#notes-and-details", files["demo/SKILL.md"])
+        self.assertIn("[inline](references/guide.md#notes-and-details)", files["demo/SKILL.md"])
+
     def test_unused_definition_does_not_validate_a_path_like_destination(self):
         self.write(SKILL, "[Guide](../../references/manual.md)\n\n"
                    "[retired]: ../../references/manual.md#retired-section\n")
