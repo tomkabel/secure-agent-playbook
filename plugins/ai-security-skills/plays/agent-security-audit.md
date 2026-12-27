@@ -33,7 +33,7 @@ Enumerate every tool and capability the agent has access to:
 
 A hook or helper command is a capability: record what it runs and on which event. A capability that the stated purpose does not require is a finding; cite the config line. If no purpose is stated, ask; failing that, state the one you inferred and mark these findings LOW confidence.
 
-Search system prompts, instruction files, tool descriptions and agent or MCP config for credentials, connection strings, internal endpoints, and role or permission rules the design assumes are secret. Each exposed one is a finding: report its location and type, never any part of the value.
+Before searching or opening system prompts, instruction files, tool descriptions, or agent and MCP configuration, apply [safe prompt discovery](llm-risk-assess.md#safe-prompt-discovery). Use sanitized evidence to review these sources for credentials, connection strings, internal endpoints, and role or permission rules the design assumes are secret. Each exposed one is a finding: report its location and type, never any part of the value.
 
 ### 2. Prompt Injection Surface Analysis
 

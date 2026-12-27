@@ -17,7 +17,7 @@ Use this play when:
 ## Inputs
 
 - Reviewed application or agent, revision, and environment
-- System prompt (if available for white-box testing)
+- Owner-sanitized system prompt excerpt or opaque source reference (if available for white-box review)
 - List of tools/functions the LLM can invoke
 - Input surface inventory (chat UI, API endpoints, file uploads, webhook inputs)
 - Approved fixture manifest or sanitized prior assessment records, when available
@@ -25,6 +25,8 @@ Use this play when:
 ## Procedure
 
 ### 1. Scope and Input Surface Mapping
+
+Before locating or opening prompt and configuration sources, apply [safe prompt discovery](llm-risk-assess.md#safe-prompt-discovery). Use owner-sanitized evidence for sources that cannot be read safely.
 
 Map every authorized surface where untrusted content reaches the model. Record the source, who can write it, whose data or tools the model can reach, and the enforcing control.
 
