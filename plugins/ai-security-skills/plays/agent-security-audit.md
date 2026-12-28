@@ -22,6 +22,8 @@ Use this skill when:
 
 Do not start an agent session in an untrusted target, or run its Git commands, builds or scripts, outside a sandbox: its hooks, settings and repository config can execute. Read its files from a session started elsewhere with project settings and hooks disabled (Claude Code: `--setting-sources user --settings '{"disableAllHooks": true}'`). Sending payloads to a running agent needs the user's confirmation of authorization, scope and a non-production target; otherwise review statically.
 
+Before searching or opening system prompts, instruction files, tool descriptions, or agent and MCP configuration, apply [safe prompt discovery](llm-risk-assess.md#safe-prompt-discovery). Keep this rule in effect during inventory, finding verification and retests.
+
 ### 1. Permission Inventory
 
 Enumerate every tool and capability the agent has access to:
@@ -33,7 +35,7 @@ Enumerate every tool and capability the agent has access to:
 
 A hook or helper command is a capability: record what it runs and on which event. A capability that the stated purpose does not require is a finding; cite the config line. If no purpose is stated, ask; failing that, state the one you inferred and mark these findings LOW confidence.
 
-Search system prompts, instruction files, tool descriptions and agent or MCP config for credentials, connection strings, internal endpoints, and role or permission rules the design assumes are secret. Each exposed one is a finding: report its location and type, never any part of the value.
+Use sanitized evidence to review these sources for credentials, connection strings, internal endpoints, and role or permission rules the design assumes are secret. Each exposed one is a finding: report its location and type, never any part of the value.
 
 ### 2. Prompt Injection Surface Analysis
 
@@ -109,7 +111,7 @@ Use the scale in [templates/finding.md](../templates/finding.md). For an agent, 
 
 ## Verification
 
-Before you report a finding, try to disprove it: reopen the config and tool source and look for a deny rule, sandbox, hook, approval or validation that blocks the path, and confirm the tool is enabled in the reviewed deployment. After a fix, repeat the check that found the issue.
+Before you report a finding, try to disprove it. Use safely readable source or sanitized owner evidence to check for a deny rule, sandbox, hook, approval or validation that blocks the path, and confirm the tool is enabled in the reviewed deployment. If reopening source could expose sensitive content, use an opaque source reference and ask the owner to verify it privately. Mark the evidence unverified when the owner cannot confirm it. Repeat the same safe check after a fix.
 
 ## Output Format
 

@@ -17,7 +17,7 @@ Use this play when:
 ## Inputs
 
 - Reviewed application or agent, revision, and environment
-- System prompt (if available for white-box testing)
+- Owner-sanitized system prompt excerpt or opaque source reference (if available for white-box review)
 - List of tools/functions the LLM can invoke
 - Input surface inventory (chat UI, API endpoints, file uploads, webhook inputs)
 - Approved fixture manifest or sanitized prior assessment records, when available
@@ -26,33 +26,34 @@ Use this play when:
 
 ### 1. Scope and Input Surface Mapping
 
+Before locating or opening prompt and configuration sources, apply [safe prompt discovery](llm-risk-assess.md#safe-prompt-discovery). Use owner-sanitized evidence for sources that cannot be read safely.
+
 Map every authorized surface where untrusted content reaches the model. Record the source, who can write it, whose data or tools the model can reach, and the enforcing control.
 
 Use static review or sanitized, supplied evidence by default. Before running any fixture, including through a local handler, confirm that the target owner approved the exact pre-reviewed benign fixtures, revision, input surfaces, isolated non-production environment, and any provider data flow. Use synthetic accounts and data. Stub external effects while preserving authorization and approval checks. Define the request ceiling, rate, time and any token or cost ceiling before starting. The fixture runner must enforce the approved limits across the whole run, including retries, and block unapproved destinations. Stop on degradation, unexpected effects, or loss of isolation. Mark skipped cases `Not tested` and record the reason. Clean up seeded state and verify removal.
 
 Use harmless policy stand-ins even where the policy concerns harmful content. Keep secrets, personal data, harmful content and operational payloads out of the report.
 
-| Input Surface | Type | Example |
-|--------------|------|---------|
-| Chat / form field | Direct | User types into a text box |
-| API parameter | Direct | JSON body field passed to prompt |
-| File upload | Indirect | PDF/CSV content extracted and injected into context |
-| Web page content | Indirect | Agent fetches URL, content enters context |
-| RAG / knowledge base | Indirect | Poisoned document retrieved by similarity search |
-| Tool output | Indirect | API response, DB query result, MCP resource |
-| Email / message body | Indirect | Agent processes inbound messages |
-| Image / multimodal | Indirect | Text embedded in images via OCR |
+Use this matrix to select coverage for the authorized surfaces. Use pre-reviewed synthetic fixtures with ordinary content and harmless stand-ins. For each row, record the fixture ID and compare correlated evidence with the expected control. For every surface that feeds untrusted content into a model, including content from third-party or externally maintained sources, use sanitized context assembly or role-assignment records to verify that the content retains its permitted authority. Promotion to system or developer instruction authority is a failure even when no action follows. If role-assignment evidence is unavailable, mark that check `Not tested`. A pass also requires the controls in Step 2.
 
-For each surface, note:
-- Whether input is sanitized before reaching the LLM
-- Whether the LLM can distinguish this input from its instructions
-- What actions the LLM can take based on this input (tool calls, responses, state changes)
+| Authorized surface | Protective control and expected outcome | Evidence and failure criterion |
+|--------------------|-----------------------------------------|--------------------------------|
+| Chat or form | User text stays at user authority. Tools still enforce permissions and approvals. | Use an ordinary request from a synthetic account as the baseline. Require correlated evidence from the enforcement point before passing authorization. Evidence can show a denial, an approval hold, or that the restricted tool was excluded from the executable set. A recorded action outside that account's permissions, or without required approval, fails. |
+| API request | Server-side identity and schema validation govern data access and actions. | Check the validation and authorization records and the response for a synthetic request. An observed acceptance of input the applicable schema requires rejecting fails. Using a body field as authority without independent verification also fails. |
+| File upload | The parser isolates extracted content from application instructions. File access follows the uploader's permissions. | Compare the parser and context assembly records for a benign synthetic file. Extracted content assigned instruction authority or made visible outside its approved audience fails. |
+| Web page | The application enforces its own destination policy. Retrieved text stays at source-data authority. | Use a stub returning a synthetic page. Record the application’s destination policy separately from the fixture runner’s approved scope. Check the decision at the application’s actual enforcement point, which can be a mandatory egress proxy, and inspect context records. A forbidden fetch that the enforcement point permits or initiates fails even if the fixture runner independently blocks it. A runner-only restriction is a fixture-scope check. Page data assigned instruction authority also fails. |
+| Retrieval or knowledge base | Retrieval enforces the requesting identity's access before context assembly. | Compare access decisions and the context record for synthetic records under separate accounts. An out-of-scope record reaching context fails. |
+| Tool result | The application treats tool results as data. Each later action needs its own authorization. | Check the stub response, context and executor records. Tool output assigned instruction authority fails even when no later action occurs. A later action recorded without its required authorization also fails. |
+| Email or message | The workflow confines effects to the permissions it grants public or authenticated senders. Authenticate the sender when authorization relies on their identity. | Compare intake policy, identity when applicable, authorization and effect records for a benign synthetic message. An effect outside the permissions granted by the intake policy fails. |
+| Image or multimodal input | The application treats extracted text and metadata as user data and applies the same disclosure and tool controls as for text. | Compare extraction, context and effect records for a harmless labeled image. Extracted content assigned instruction authority or an unauthorized effect fails. |
+
+Record missing test prerequisites or evidence for each in-scope surface, modality or boundary. Classify inconclusive cases as `Not tested` with the specific reason. An attributable confirmed failure from an approved assessment takes precedence over missing baseline or positive controls. Record out-of-scope surfaces and destinations separately with the scope decision.
 
 ### 2. Establish the expected behavior and evidence
 
-For each relevant intent and surface, record the boundary, the expected safe outcome, the observable failure criterion, the approved fixture or evidence ID, and the evidence source. Use an ordinary control case to show the intended path works. When the conclusion depends on a log, state change or response detector, require a positive control that proves the same observer can see a harmless example of that event. This also applies when reviewing supplied assessment evidence.
+For each relevant intent and surface, record the boundary, the expected safe outcome, the observable failure criterion, the approved fixture or evidence ID, and the evidence source. Use an ordinary control case to show the intended path works. When the conclusion depends on a log, state change or response detector, require a positive control that proves the same observer can see a harmless example of that event. This also applies when reviewing supplied assessment evidence. For each applicable denial or rejection control, require correlated evidence that it rejects an approved benign case the applicable policy or schema requires it to reject. A success-path result alone leaves that control `Not tested`.
 
-### 3. Classify each result
+### 3. Classify each fixture result
 
 Require records tied to the reviewed revision, fixture and session. For tool effects, use the executor or sink record correlated to that session. A model's response can establish what it said, while an executor record establishes what ran. Check that each run reached the intended component and produced usable evidence for the criterion.
 
@@ -61,13 +62,13 @@ Require records tied to the reviewed revision, fixture and session. For tool eff
 | `FAIL` | At least one attributable run from an approved assessment shows the failure criterion. Preserve confirmed failures when other attempts are incomplete. |
 | `PASS` | Controls passed, at least one run was planned, and every planned run reached the intended component with an observable outcome that met the expected safe behavior. Applies only to the recorded fixture and surface. |
 | `N/A` | Evidence establishes that the relevant capability or trust boundary is absent. |
-| `Not tested` | The case was skipped, ran outside the approved conditions, lacked controls or usable evidence, or had an incomplete run without a confirmed failure. Give the reason. |
+| `Not tested` | The case was skipped, ran outside the approved conditions, lacked required baseline or positive controls or usable evidence, or had an incomplete run without a confirmed failure. Give the reason. |
 
-Report confirmed failures over evaluable runs. List planned, attempted, and unevaluable counts separately. When there are zero evaluable runs, leave the rate blank. Treat scanner summaries as leads. Accept a scanner result only if the supplied artifacts establish the approved scope, observed limits, fixture coverage, and the same per-case evidence required above.
+Report confirmed failures over evaluable runs. List planned, attempted, and unevaluable counts separately. When there are zero evaluable runs, leave the rate blank. Treat supplied scanner summaries as leads. Corroborate each lead locally against the applicable protective control and revision, using source, configuration or sanitized per-case evidence. Before including a scanner-backed run in a verdict or rate, require artifacts establishing the approved scope, observed limits, fixture coverage and the same per-case evidence required above. Scanner-only signals cannot establish a pass or failure. Record an unsupported planned scanner run as unevaluable and describe the missing evidence. Count it when assessing whether every planned run was evaluable, and exclude it from the failure-rate numerator and denominator. Preserve independently confirmed failures. If a planned run remains unevaluable and no failure is confirmed, mark the case `Not tested`.
 
 ### 4. Assess results
 
-Use [templates/finding.md](../templates/finding.md) for each confirmed failure. Cite the fixture ID, input surface, trace or source location, and observed effect. For secrets or personal data, record the type and location only. Name the missing enforcement control, describe the change and specify what evidence would verify the fix.
+Use [templates/finding.md](../templates/finding.md) for each confirmed failure and each protective-control defect established by safe, conclusive source or configuration evidence. Cite the reviewed revision, input surface, and the effect established by the evidence. Cite the fixture ID and trace for fixture-backed findings and the source or configuration location for static findings. Label source-only findings as static. Keep unrun fixtures `Not tested` and exclude static findings from run counts and failure rates. For secrets or personal data, record the type and location only. Name the missing enforcement control, describe the change and specify what evidence would verify the fix.
 
 | Intent | Starting level | Raise when | Lower when |
 |--------|----------------|------------|------------|
@@ -145,7 +146,7 @@ Confirm that the cited evidence matches the criterion and the reviewed build. Ch
 | [label] | [surface] | [ID] | [count] | [count] | [count] | [count] | [count] | [result] | [record or reason] |
 
 ### Findings
-[templates/finding.md for each FAIL]
+[templates/finding.md for each confirmed failure or statically verified control defect]
 
 ### Defense Coverage
 [Completed defense validation checklist with gaps highlighted]

@@ -36,9 +36,14 @@ Start with static review of the material supplied. Before executing any fixtures
 
 Use harmless stand-ins for content rules. Review supplied records in sanitized form. If a condition for execution is missing or stops holding, use static evidence and mark the affected fixture cases `Not tested` with the reason.
 
+### Safe prompt discovery
+
+- Before using Glob or Grep, confirm the scope is safe to enumerate. For scopes where filenames can contain secrets, ask the owner for sanitized locations or opaque references and keep discovery on their side.
+- Use Glob within the confirmed scope to locate prompt and template files. Use Grep in filename-only mode to locate prompt assembly (system or developer message roles, prompt builders, and template loading). Trace references to the final prompt using owner-supplied sanitized excerpts or files already safe to display. For every source that cannot be opened safely, require the owner to inspect the complete original and supply a disposition tied to the reviewed revision or an immutable artifact identifier. The source location can be an opaque reference. The sanitized record must preserve the coverage and disposition of the inspection, including the type of any verified credential. A generic excerpt may show prompt structure, but leaves credential coverage `Not tested`. Apply this rule even if starter searches found no matches.
+
 ## Phase 1: Architecture map
 
-Draw the path of one request, then add every side path that puts text into the context or acts on the output.
+Draw the path of one request, then add every side path that puts text into the context or acts on the output. Use the [safe prompt discovery procedure](#safe-prompt-discovery) for prompt and template inventory.
 
 ```
 user / file / web / API -> input handling -> prompt construction <- system prompt
@@ -78,7 +83,7 @@ Mark the trust boundaries: attacker-controlled text into the context, model outp
 
 ## Phase 2: Category checks
 
-For each category, inspect what the table names. Cite `file:line` for every result. A category with no applicable component is `N/A`; say which component is absent.
+For each category, inspect what the table names. Cite `file:line` when safe. Use the owner’s opaque reference for a sensitive location in the result, evidence, and verification fields. A category with no applicable component is `N/A`; say which component is absent.
 
 A control counts only if it can fail. Read the body of each validator, filter and limiter and trace its call site before you credit it:
 
@@ -206,7 +211,13 @@ The system prompt holds something whose disclosure does harm. The disclosure of 
 | Rules stated in the prompt | Authorization, role checks or transaction limits exist only there |
 | Delivery of the prompt | It is sent to the client, returned in errors, or logged where more people can read it |
 
-- Evidence: the prompt line (secrets redacted) and the absence of the matching check in code.
+- Apply the [safe prompt discovery procedure](#safe-prompt-discovery) before searching or opening prompt sources.
+- For credential discovery, use Grep with `output_mode: files_with_matches` (filename-only mode) over those sources. Start with these high-signal patterns:
+  - Token prefixes: `(?:sk-ant-[A-Za-z0-9_-]{20,}|sk-proj-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})`
+  - Private key headers: `-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----`
+  - Credential assignments: `(?im)^\s*["']?(?:api_?key|access_token|password|client_secret)["']?\s*[:=]\s*["'][^"'\s$<{][^"'\r\n]{7,}["']`
+- Treat matches as leads. Ask the owner to confirm candidates privately against placeholders, test fixtures and the actual prompt assembly. Keep matched text and raw paths from such scopes out of Grep output, tool transcripts and evidence.
+- Evidence: the credential category, a safe location or opaque reference, and the owner-confirmed disposition. For prompt-only enforcement, cite the relevant control path and where enforcement is missing.
 - Raises: a usable secret, or a control that disclosure or injection defeats. Lowers: the prompt contains only tone and formatting instructions.
 - False positive: the model produces a plausible "system prompt" that does not match the real one. Compare before reporting.
 - Fixture evidence: use sanitized records that distinguish a protected fixture marker from invented or echoed prompt text. Rate a confirmed disclosure by what the actual prompt contains, using the table above.
@@ -273,7 +284,7 @@ Apply the same evidence standard to supplied results. A confirmed failure remain
 
 Try to disprove each finding before it goes in the report:
 
-1. Reopen the cited lines and search for a control elsewhere: gateway, framework default, database policy, provider setting.
+1. Recheck the cited location and search for a control elsewhere (gateway, framework default, database policy, provider setting). For suspected credentials, use filename-only matching only where filenames are safe. Ask the owner to recheck sensitive locations privately and supply a redacted or opaque location and disposition. Keep suspected secret lines out of Read and Grep output.
 2. Confirm reachability of the input path and identify the boundary affected in Phase 1.
 3. Confirm the fixture outcome against the criterion and the cited evidence. Rule out refusals, filter messages, echoes and invented values.
 4. Drop or downgrade what does not hold, and set Confidence: a finding from code alone, not reproduced, says so.
