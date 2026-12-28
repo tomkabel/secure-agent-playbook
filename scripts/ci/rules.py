@@ -8,6 +8,7 @@ there is any. Upstream files under data/ are not held to the writing rules.
 """
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -104,8 +105,11 @@ def skill_frontmatter(repo):
         if not re.search(when, str(data.get("description", "")), re.I):
             yield (path, repo.line_of(path, r"^description:"),
                    "description must say when to use the skill")
-        if data.get("license") != "CC-BY-4.0":
-            yield path, repo.line_of(path, r"^license:"), "license must be CC-BY-4.0"
+        license = "CC-BY-4.0"
+        if path == "plugins/ai-security-skills/skills/ai-security-verification/SKILL.md":
+            license = "CC-BY-4.0 AND CC-BY-SA-4.0"
+        if data.get("license") != license:
+            yield path, repo.line_of(path, r"^license:"), f"license must be {license}"
 
 
 @rule("R3")
@@ -115,8 +119,9 @@ def skills_and_plays_cite_each_other(repo):
         cited = set()
         for path in plugin["skills"]:
             doc = repo.root / path
-            found = {refs.resolve(doc, base, r) for r in refs.find_refs(repo.read(path))}
-            found = {p for p in found if p.is_file() and p.is_relative_to(base / "plays")}
+            found = {refs.resolve(doc, base, r) for r in refs.find_refs(repo.read(path), doc=doc, plugin=base)
+                     if not r.repeated_label and not r.image and r.html_tag in (None, "a", "area")}
+            found = {p for p in found if p.is_relative_to(base / "plays") and refs.valid_path(p) and p.is_file()}
             cited |= found
             name = doc.parent.name
             own = base / "plays" / f"{name}.md"
@@ -138,17 +143,23 @@ def references_resolve(repo):
                 for p in plugin[kind]]
         for path in docs:
             doc, text = repo.root / path, repo.read(path)
-            for ref in refs.find_refs(text):
-                if path in plays and ref.target.startswith("data/"):
-                    yield path, ref.line, f"{ref.target} must be relative to the play (../{ref.target})"
+            for ref in refs.find_refs(text, doc=doc, plugin=base):
+                target, (_, _, fragment) = refs.resolve_reference(doc, base, ref)
+                if not refs.valid_path(target):
+                    yield path, ref.line, f"{ref.target} has an invalid destination"
                     continue
-                target = refs.resolve(doc, base, ref)
+                if path in plays and ref.target.startswith("data/") and (ref.kind == "path" or not target.exists()):
+                    root_ref = ref._replace(target=refs.ROOT_VAR + ref.target)
+                    root_target = refs.resolve(doc, base, root_ref)
+                    if root_target.exists() and refs.inside(root_target, base):
+                        relative = Path(os.path.relpath(base / ref.target, doc.parent)).as_posix()
+                        yield path, ref.line, f"{ref.target} must be relative to the play ({relative})"
+                        continue
                 if not target.is_relative_to(base) or not refs.inside(target, base):
                     yield path, ref.line, f"{ref.target} is outside the plugin"
                 elif not target.exists():
                     yield path, ref.line, f"{ref.target} does not exist in the plugin"
-                elif ref.kind == "link" and target.suffix.lower() == ".md" and target.is_file():
-                    _, _, fragment = ref.target.partition("#")
+                elif target.suffix.lower() == ".md" and target.is_file():
                     if fragment and not refs.has_anchor(target.read_text(encoding="utf-8"), fragment):
                         yield path, ref.line, f"no heading for anchor {ref.target}"
 

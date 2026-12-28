@@ -8,12 +8,15 @@ Without a subcommand: trigger, then detection, then the report, within one budge
 import argparse
 import collections
 import concurrent.futures
+import contextlib
 import hashlib
 import itertools
 import json
 import os
 import random
 import re
+import select
+import selectors
 import shlex
 import shutil
 import signal
@@ -22,6 +25,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 from pathlib import Path
 
 EVALS = Path(__file__).resolve().parent
@@ -37,13 +41,19 @@ INVOKED_SKILL = {
     "MCP server": "ai-security-skills:mcp-server-review",
     "agentic/LLM app": "ai-security-skills:llm-risk-assess",
 }
-# USD per million tokens (claude-sonnet-5-5). Used only for trials stopped before their result event.
+# USD per million tokens (claude-sonnet-5-5), used when the CLI gives no cost.
 PRICES = {"input_tokens": 2.0, "output_tokens": 10.0, "cache_read_input_tokens": 0.1,
           "ephemeral_5m_input_tokens": 2.5, "ephemeral_1h_input_tokens": 4.0}
 PASSED_ENV = ("ANTHROPIC_BASE_URL", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
               "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE")
 FATAL = ("invalid api key", "authentication_error", "please run /login", "oauth token",
          "credit balance", "usage limit")
+ACCOUNTING_VERSION = 2
+TRIGGER_SETTLE = .15
+SHUTDOWN_GRACE = 10
+WAITID_SUPPORTED = hasattr(os, "waitid") and hasattr(os, "WNOWAIT")
+KQUEUE_SUPPORTED = hasattr(select, "kqueue")
+LIMIT_STOPS = {"error_max_turns", "error_max_budget_usd"}
 
 
 class RunnerError(Exception):
@@ -81,6 +91,14 @@ def skill_names(plugins):
     return sorted({p.parent.name for d in plugins for p in d.glob("skills/*/SKILL.md")})
 
 
+def qualified_skill_names(plugins):
+    names = []
+    for plugin in plugins:
+        manifest = json.loads((plugin / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+        names.extend(f"{manifest['name']}:{path.parent.name}" for path in plugin.glob("skills/*/SKILL.md"))
+    return sorted(names)
+
+
 def tree_hash(*roots):
     digest = hashlib.sha256()
     for root in roots:
@@ -91,56 +109,281 @@ def tree_hash(*roots):
 
 # ---------------------------------------------------------------- transcript
 
+def scored_trigger_skill(calls, skills, qualified=None):
+    for call in calls:
+        if call["turn"] > TRIGGER_WINDOW:
+            continue
+        name = call["skill"].split(":")[-1]
+        if name in skills and (qualified is None or call["skill"] == name or call["skill"] in qualified):
+            return name
+    return None
+
+
+def object_fields(value):
+    return value if isinstance(value, dict) else {}
+
+CACHE_DURATIONS = ("ephemeral_5m_input_tokens", "ephemeral_1h_input_tokens")
+CACHE_TOTAL = "cache_creation_input_tokens"
+
+
+def valid_count(value):
+    return type(value) in (int, float) and 0 <= value < float("inf")
+
+
+def usage_counters(value):
+    usage = object_fields(value)
+    counters = {key: usage[key] for key in (*PRICES, CACHE_TOTAL) if valid_count(usage.get(key))}
+    written = object_fields(usage.get("cache_creation"))
+    for key in CACHE_DURATIONS:
+        if valid_count(written.get(key)):
+            counters[key] = max(counters.get(key, 0), written[key])
+    return counters
+
+
+def merge_usage(previous, incoming):
+    return {key: max(previous.get(key, 0), incoming.get(key, 0))
+            for key in previous.keys() | incoming.keys()}
+
+
 class Transcript:
     """Incremental reader of `claude -p --output-format stream-json --verbose`."""
 
-    def __init__(self):
+    def __init__(self, skill_catalog=None):
+        self._skill_catalog = skill_catalog
         self.usage = {}  # message id -> usage, in turn order
+        self.completed_turns = set()
+        self.malformed_turns = set()
+        self.unknown_turn = None
+        self.unidentified_usage = None
+        self.unmatched_replies = 0
+        self.active_final_output = False
+        self.active_stream_stopped = False
+        self.unidentified_streams = []
+        self.anonymous_usage = None
+        self.anonymous_first_unknown = False
+        self.anonymous_had_assistant = False
+        self.active_stream_id = None
+        self.active_stream_matched = False
+        self.latest_started_turn = 0
+        self.unidentified_open = False
+        self.incomplete_usage_ids = set()
+        self.incomplete_unidentified_usage = False
+        self.incomplete_anonymous_usage = False
         self.tools = []
         self.ok = set()
         self.result = None
+        self.timed_out = False
+        self.truncated_record = False
+        self.malformed_protocol = False
         self.open = None  # id of the message whose final token count has not arrived
+
+    def note_unfinished_stream(self):
+        if not self.active_final_output:
+            if self.open:
+                self.incomplete_usage_ids.add(self.open)
+            elif self.unidentified_open:
+                self.incomplete_anonymous_usage = True
+
+    def close_stream(self, final_output=False):
+        self.active_stream_stopped = True
+        if final_output:
+            self.active_final_output = True
+            self.incomplete_usage_ids.discard(self.active_stream_id)
+            self.incomplete_anonymous_usage = False
+        else:
+            self.note_unfinished_stream()
+        self.open = None
+        self.unidentified_open = False
+
+    def note_malformed_protocol(self):
+        self.malformed_protocol = True
+        self.note_evidence_gap(max(1, len(self.usage), self.latest_started_turn))
+
+    def note_evidence_gap(self, turn):
+        self.malformed_turns.add(turn)
+        self.tools.append({"id": None, "name": None, "input": {}, "turn": turn})
 
     def feed(self, line):
         try:
             event = json.loads(line)
         except ValueError:
-            return
+            return False
         if not isinstance(event, dict):
-            return
-        kind, message = event.get("type"), event.get("message") or {}
+            return False
+        kind, message = event.get("type"), object_fields(event.get("message"))
         if kind == "stream_event":
-            part = event.get("event") or {}
+            part = object_fields(event.get("event"))
             if part.get("type") == "message_start":
-                start = part.get("message") or {}
-                self.open = start.get("id")
-                self.usage[self.open] = start.get("usage") or {}
-            elif part.get("type") == "message_delta" and self.open:
-                self.usage[self.open] = {**self.usage[self.open], **(part.get("usage") or {})}
-                self.open = None
+                start = object_fields(part.get("message"))
+                ident = start.get("id")
+                usage = usage_counters(start.get("usage"))
+                self.note_unfinished_stream()
+                self.active_final_output = False
+                self.active_stream_stopped = False
+                if self.anonymous_usage is not None:
+                    self.unidentified_streams.append(self.anonymous_usage)
+                    self.incomplete_unidentified_usage |= self.incomplete_anonymous_usage
+                    self.incomplete_anonymous_usage = False
+                    self.anonymous_usage = None
+                self.active_stream_matched = False
+                self.unidentified_open = not isinstance(ident, str) or not ident
+                if self.unidentified_open:
+                    self.active_stream_id = self.open = None
+                    self.anonymous_first_unknown = self.unknown_turn is None
+                    self.anonymous_had_assistant = False
+                    self.latest_started_turn = max(self.latest_started_turn, len(self.usage) + 1)
+                    if self.anonymous_first_unknown:
+                        self.unknown_turn = len(self.usage) + 1
+                    self.anonymous_usage = usage
+                else:
+                    self.active_stream_id = self.open = ident
+                    self.usage[ident] = merge_usage(self.usage.get(ident, {}), usage)
+                    self.latest_started_turn = max(self.latest_started_turn, list(self.usage).index(ident) + 1)
+            elif part.get("type") == "message_delta":
+                usage = usage_counters(part.get("usage"))
+                if self.active_stream_id:
+                    ident = self.active_stream_id
+                    self.usage[ident] = merge_usage(self.usage[ident], usage)
+                elif self.anonymous_usage is not None:
+                    self.anonymous_usage = merge_usage(self.anonymous_usage, usage)
+                stop_reason = object_fields(part.get("delta")).get("stop_reason")
+                if isinstance(stop_reason, str) and stop_reason:
+                    self.close_stream(final_output="output_tokens" in usage)
+            elif part.get("type") == "message_stop":
+                self.close_stream()
         elif kind == "assistant":
-            self.usage[message.get("id")] = message.get("usage") or {}
-            turn = list(self.usage).index(message.get("id")) + 1
-            for block in message.get("content") or []:
-                if block.get("type") == "tool_use":
-                    self.tools.append({"id": block.get("id"), "name": block.get("name"),
-                                       "input": block.get("input") or {}, "turn": turn})
+            ident = message.get("id")
+            usage = usage_counters(message.get("usage"))
+            if not isinstance(ident, str) or not ident:
+                active = self.active_stream_id if self.open or not self.active_stream_matched else None
+                if self.unknown_turn is None:
+                    self.unknown_turn = list(self.usage).index(active) + 1 if active else len(self.usage) + 1
+                if active:
+                    self.usage[active] = merge_usage(self.usage[active], usage)
+                    self.active_stream_matched = True
+                    reported_final = self.active_stream_stopped and "output_tokens" in usage
+                    self.active_final_output |= reported_final
+                    if reported_final:
+                        self.incomplete_usage_ids.discard(active)
+                elif self.anonymous_usage is not None:
+                    self.anonymous_usage = merge_usage(self.anonymous_usage, usage)
+                    if self.active_stream_stopped and self.active_stream_matched:
+                        self.incomplete_unidentified_usage = True
+                    self.active_stream_matched |= self.active_stream_stopped
+                    self.anonymous_had_assistant = True
+                    reported_final = self.active_stream_stopped and "output_tokens" in usage
+                    self.active_final_output |= reported_final
+                    if reported_final:
+                        self.incomplete_anonymous_usage = False
+                else:
+                    self.unmatched_replies += 1
+                    self.unidentified_usage = merge_usage(self.unidentified_usage or {}, usage)
+                return True
+            recover_anonymous = (self.anonymous_usage is not None and not self.active_stream_matched
+                                 and ident not in self.usage)
+            associated = ident == self.active_stream_id or recover_anonymous
+            final_output = "output_tokens" in usage and (not associated or self.active_stream_stopped)
+            if recover_anonymous:
+                usage = merge_usage(self.anonymous_usage, usage)
+                self.active_stream_id = ident
+                self.open = ident if self.unidentified_open else None
+                if self.incomplete_anonymous_usage and not final_output:
+                    self.incomplete_usage_ids.add(ident)
+                self.incomplete_anonymous_usage = False
+                self.anonymous_usage = None
+                self.unidentified_open = False
+                if self.anonymous_first_unknown and not self.anonymous_had_assistant:
+                    self.unknown_turn = None
+            self.usage[ident] = merge_usage(self.usage.get(ident, {}), usage)
+            if final_output:
+                self.incomplete_usage_ids.discard(ident)
+            if ident == self.active_stream_id:
+                self.active_stream_matched = True
+                self.active_final_output |= final_output
+            turn = list(self.usage).index(ident) + 1
+            content = message.get("content")
+            if not isinstance(content, list):
+                self.note_evidence_gap(turn)
+                return True
+            self.completed_turns.add(turn)
+            if any(not isinstance(block, (str, dict)) for block in content):
+                self.malformed_turns.add(turn)
+            for block in content:
+                if not isinstance(block, dict):
+                    continue
+                block_type = block.get("type")
+                if not isinstance(block_type, str) or not block_type.strip():
+                    self.note_evidence_gap(turn)
+                    continue
+                if block_type == "tool_use":
+                    tool_id = block.get("id")
+                    name = block.get("name")
+                    if not isinstance(name, str) or not name.strip():
+                        self.note_evidence_gap(turn)
+                        continue
+                    if not isinstance(tool_id, str) or not tool_id:
+                        if name != "Skill":
+                            continue
+                        tool_id = None
+                    arguments = object_fields(block.get("input"))
+                    if name == "Skill":
+                        skill = arguments.get("skill")
+                        if not isinstance(skill, str) or not skill.strip():
+                            arguments = {}
+                            self.malformed_turns.add(turn)
+                    self.tools.append({"id": tool_id, "name": name, "input": arguments, "turn": turn})
         elif kind == "user" and isinstance(message.get("content"), list):
             for block in message["content"]:
-                if block.get("type") == "tool_result" and not block.get("is_error"):
-                    self.ok.add(block.get("tool_use_id"))
-        elif kind == "result":
+                if isinstance(block, dict) and block.get("type") == "tool_result" and not block.get("is_error"):
+                    tool_id = block.get("tool_use_id")
+                    if isinstance(tool_id, str) and tool_id:
+                        self.ok.add(tool_id)
+        elif kind == "result" and self.result is None:
             self.result = event
+        return True
 
     def skill_calls(self):
         return [{"skill": str(t["input"].get("skill", "")), "turn": t["turn"]}
                 for t in self.tools if t["name"] == "Skill"]
 
-    def opened(self, plugins):
-        """Play and reference files of the plugins that were read without an error."""
-        found = []
+    def skill_catalog(self, plugins):
+        if self._skill_catalog is None:
+            self._skill_catalog = (frozenset(skill_names(plugins)), frozenset(qualified_skill_names(plugins)))
+        return self._skill_catalog
+
+    def trigger_skill(self, plugins):
+        # A typed Skill record can establish its own identity among unrelated
+        # malformed blocks. An unreadable Skill record can hide an earlier call.
+        calls = []
         for tool in self.tools:
-            if tool["name"] != "Read" or tool["id"] not in self.ok:
+            turn = tool["turn"]
+            if turn > TRIGGER_WINDOW:
+                continue
+            if tool["name"] is None:
+                break
+            if tool["name"] != "Skill":
+                continue
+            skill = tool["input"].get("skill", "")
+            if not skill or not self.trigger_window_complete(turn - 1):
+                break
+            if self.unknown_turn is not None and turn >= self.unknown_turn:
+                break
+            calls.append({"skill": skill, "turn": turn})
+        return scored_trigger_skill(calls, *self.skill_catalog(plugins)) if calls else None
+
+    def opened(self, plugins, after_skill=None):
+        """Return successful plugin reads, optionally after the scored skill call."""
+        found = []
+        after_turn = 0
+        qualified = self.skill_catalog(plugins)[1] if after_skill is not None else ()
+        for tool in self.tools:
+            if after_skill is not None:
+                call = {"skill": tool["input"].get("skill", ""), "turn": tool["turn"]}
+                if tool["name"] == "Skill" and scored_trigger_skill([call], [after_skill], qualified):
+                    after_turn = tool["turn"]
+                    after_skill = None
+                continue
+            if tool["turn"] <= after_turn or tool["name"] != "Read" or tool["id"] not in self.ok:
                 continue
             path = str(tool["input"].get("file_path", ""))
             for plugin in plugins:
@@ -150,26 +393,65 @@ class Transcript:
                         found.append(f"{plugin.name}/{rel}")
         return found
 
+    def trigger_window_complete(self, turn_limit=TRIGGER_WINDOW):
+        last_turn = min(turn_limit, TRIGGER_WINDOW)
+        return (self.unknown_turn is None or self.unknown_turn > last_turn) and all(
+            turn in self.completed_turns and turn not in self.malformed_turns
+            for turn in range(1, last_turn + 1))
+
+    def trigger_window_closed(self):
+        # The next turn proves that all assistant records for the window arrived.
+        return (max(len(self.usage), self.latest_started_turn) > TRIGGER_WINDOW
+                and self.trigger_window_complete())
+
     def should_stop(self, follow, plugins):
         """Whether a trigger trial has shown everything it is scored on."""
-        if self.open:
+        call = self.trigger_skill(plugins)
+        if call is None:
+            return self.trigger_window_closed()
+        if self.open or self.unidentified_open:
             return False  # let the message finish, so that its cost is known
-        calls = self.skill_calls()
-        if not follow:
-            return bool(calls)
-        if calls:
-            return bool(self.opened(plugins))
-        return len(self.usage) > TRIGGER_WINDOW
+        return not follow or bool(self.opened(plugins, after_skill=call))
+
+    def usage_incomplete(self):
+        terminal = usage_counters((self.result or {}).get("usage"))
+        required = {"input_tokens", "output_tokens"}
+        if (self.truncated_record or self.malformed_protocol or self.open is not None
+                or self.unidentified_open or self.incomplete_usage_ids
+                or self.incomplete_unidentified_usage or self.incomplete_anonymous_usage):
+            return True
+        if required <= terminal.keys():
+            return False
+        usage = [*self.usage.values(), *self.unidentified_streams]
+        usage.extend(counters for counters in (self.anonymous_usage, self.unidentified_usage)
+                     if counters is not None)
+        return self.unmatched_replies > 1 or not usage or any(not required <= counters.keys() for counters in usage)
 
     def cost(self):
-        """(USD, estimated). A stopped trial has no result event, so tokens are priced here."""
-        if self.result and self.result.get("total_cost_usd") is not None:
-            return self.result["total_cost_usd"], False
-        total = 0.0
-        for usage in self.usage.values():
-            written = usage.get("cache_creation") or {"ephemeral_5m_input_tokens": usage.get("cache_creation_input_tokens")}
-            total += sum((source.get(k) or 0) * price for k, price in PRICES.items() for source in (usage, written))
-        return total / 1e6, True
+        """(USD or None, estimated). Prefer the CLI's cost, then price its usage."""
+        def counters(usage):
+            values = usage_counters(usage)
+            known_writes = sum(values.get(key, 0) for key in CACHE_DURATIONS)
+            if CACHE_TOTAL in values or any(key in values for key in CACHE_DURATIONS):
+                values[CACHE_TOTAL] = max(values.get(CACHE_TOTAL, 0), known_writes)
+            return values
+
+        result = self.result or {}
+        if valid_count(result.get("total_cost_usd")):
+            return result["total_cost_usd"], False
+        streamed = collections.Counter(counters(self.unidentified_usage))
+        for usage in [*self.usage.values(), *self.unidentified_streams, self.anonymous_usage]:
+            streamed.update(counters(usage))
+        terminal = counters(result.get("usage"))
+        # These sources overlap, but either can omit counters. Reconcile each
+        # category before pricing cache tokens with an unknown duration.
+        merged = {key: max(streamed[key], terminal.get(key, 0)) for key in streamed.keys() | terminal.keys()}
+        if merged:
+            known_writes = sum(merged.get(key, 0) for key in CACHE_DURATIONS)
+            remaining = max(0, merged.get(CACHE_TOTAL, 0) - known_writes)
+            priced = sum(merged.get(key, 0) * price for key, price in PRICES.items())
+            return (priced + remaining * PRICES["ephemeral_5m_input_tokens"]) / 1e6, True
+        return None, False
 
 
 # ---------------------------------------------------------------- running
@@ -231,6 +513,30 @@ def child_env(base, auth):
     return env
 
 
+def process_exit_probe(pid, resources):
+    """Observe exit while retaining the PID until all group signals are sent."""
+    if WAITID_SUPPORTED:
+        return lambda: os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+
+    watcher = select.kqueue()
+    resources.callback(watcher.close)
+    event = select.kevent(pid, filter=select.KQ_FILTER_PROC, flags=select.KQ_EV_ADD,
+                          fflags=select.KQ_NOTE_EXIT)
+    try:
+        watcher.control([event], 0, 0)
+    except ProcessLookupError:
+        return lambda: True
+    finished = False
+
+    def exited():
+        nonlocal finished
+        if not finished:
+            finished = bool(watcher.control(None, 1, 0))
+        return finished
+
+    return exited
+
+
 def attempt(trial, cfg, args, plugins, auth, transcript_path):
     base = Path(tempfile.mkdtemp(prefix="sap-eval-")).resolve()
     project = base / "project"
@@ -246,44 +552,216 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
             "--tools", TOOLS, "--allowedTools", TOOLS, "--model", args.model,
             "--max-turns", str(cfg["max_turns"]), "--max-budget-usd", str(cfg["trial_budget"]),
             "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
-        stream, stopped = Transcript(), False
+        stream, stopped = Transcript(cfg.get("skill_catalog")), False
         error_path = transcript_path.with_suffix(".err")
-        with open(transcript_path, "w", encoding="utf-8") as log, open(error_path, "w", encoding="utf-8") as err:
+        with (open(transcript_path, "w", encoding="utf-8") as log,
+              open(error_path, "w", encoding="utf-8") as err, contextlib.ExitStack() as resources):
             process = subprocess.Popen(command, cwd=project, env=env, stdin=subprocess.PIPE,
-                                       stdout=subprocess.PIPE, stderr=err, text=True,
-                                       encoding="utf-8", errors="replace", start_new_session=True)
+                                       stdout=subprocess.PIPE, stderr=err, start_new_session=True)
 
-            def kill():
-                try:
-                    os.killpg(process.pid, signal.SIGTERM)
-                except ProcessLookupError:
-                    pass
+            owns_group = True
 
-            timer = threading.Timer(cfg["timeout"], kill)
+            def kill(signum=signal.SIGTERM):
+                if owns_group:
+                    try:
+                        os.killpg(process.pid, signum)
+                    except ProcessLookupError:
+                        pass
+
+            try:
+                probe = process_exit_probe(process.pid, resources)
+            except OSError:
+                kill(signal.SIGKILL)
+                process.wait()
+                raise
+
+            probe_lock = threading.Lock()
+            exit_observed_at = None
+
+            def exited():
+                nonlocal owns_group, exit_observed_at
+                with probe_lock:
+                    try:
+                        if exit_observed_at is None and probe():
+                            exit_observed_at = time.monotonic()
+                        return exit_observed_at is not None
+                    except ChildProcessError as exc:
+                        owns_group = False
+                        raise RunnerError("trial process was reaped outside the runner") from exc
+
+            timeout_at = time.monotonic() + cfg["timeout"]
+            termination_lock = threading.Lock()
+            termination_reason = stop_requested = result_received = None
+            watch_done = threading.Event()
+
+            def exited_before_timeout():
+                return exit_observed_at is not None and exit_observed_at < timeout_at
+
+            def terminate(reason):
+                nonlocal termination_reason
+                with termination_lock:
+                    if termination_reason is None:
+                        try:
+                            if exited():
+                                return
+                        except RunnerError:
+                            # The reader reports this if the process was reaped externally.
+                            return
+                        if reason == "timeout" and stop_requested is not None and result_received is None:
+                            return  # The reader owns the trigger grace period.
+                        termination_reason = reason
+                        kill()
+
+            def watch_launcher():
+                while not watch_done.is_set():
+                    remaining = timeout_at - time.monotonic()
+                    if remaining <= 0:
+                        terminate("timeout")
+                        return
+                    try:
+                        if exited():
+                            return
+                    except RunnerError:
+                        return  # The reader will report an externally reaped child.
+                    watch_done.wait(min(remaining, .025))
+
+            def consume(raw, newline, received_at):
+                nonlocal result_received
+                line = raw.decode("utf-8", errors="replace")
+                log.write(line + newline)
+                valid = stream.feed(line)
+                if not valid and stream.result is None and line.lstrip().startswith("{"):
+                    stream.note_malformed_protocol()
+                    if not newline:
+                        stream.truncated_record = True
+                if stream.result is not None and result_received is None:
+                    result_received = received_at
+                    if time.monotonic() >= timeout_at:
+                        terminate("timeout")
+
+            def request_trigger_stop(received_at):
+                nonlocal stop_requested
+                if (stop_requested is not None or stream.result is not None or cfg["kind"] != "trigger"
+                        or not stream.should_stop(cfg["follow"], plugins)):
+                    return
+                with termination_lock:
+                    if received_at < timeout_at or exited_before_timeout():
+                        stop_requested = received_at
+
+            timer = threading.Timer(0, watch_launcher)
             timer.start()
+            deadline = timeout_at + SHUTDOWN_GRACE
             try:
                 try:
-                    process.stdin.write(trial["prompt"])
+                    process.stdin.write(trial["prompt"].encode("utf-8"))
                     process.stdin.close()
                 except BrokenPipeError:
                     pass
-                for line in process.stdout:
-                    log.write(line)
-                    stream.feed(line)
-                    if cfg["kind"] == "trigger" and stream.should_stop(cfg["follow"], plugins):
-                        stopped = True
-                        break
+                with selectors.DefaultSelector() as selector:
+                    selector.register(process.stdout, selectors.EVENT_READ)
+                    pending = bytearray()
+                    pending_record_at = None
+                    pending_result = False
+                    stream_closed = False
+                    helpers_killed = False
+                    final_reads = 0
+                    while True:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            if final_reads == 2:
+                                break
+                            final_reads += 1
+                        poll_timeout = .25
+                        launcher_exited = exited()
+                        if launcher_exited:
+                            deadline = min(deadline, time.monotonic() + 1)
+                            remaining = deadline - time.monotonic()
+                        if (stop_requested is not None and not stopped and stream.result is None
+                                and (not pending_result or time.monotonic() >= timeout_at)):
+                            settle = stop_requested + TRIGGER_SETTLE - time.monotonic()
+                            if settle <= 0:
+                                stopped = True
+                                if not launcher_exited:
+                                    terminate("trigger")
+                                    deadline = min(deadline, time.monotonic() + SHUTDOWN_GRACE)
+                                remaining = deadline - time.monotonic()
+                            else:
+                                poll_timeout = min(poll_timeout, settle)
+                        if not selector.select(max(0, min(remaining, poll_timeout))):
+                            if launcher_exited and not helpers_killed:
+                                # Reap same-group writers before deciding whether EOF is missing.
+                                kill(signal.SIGKILL)
+                                helpers_killed = True
+                                deadline = max(deadline, time.monotonic() + .25)
+                                continue
+                            if launcher_exited or remaining <= 0:
+                                break
+                            continue
+                        chunk = process.stdout.read1(65536)
+                        chunk_at = time.monotonic()
+                        if not chunk:
+                            stream_closed = True
+                            break
+                        lines = chunk.split(b"\n")
+                        pending.extend(lines[0])
+                        if len(lines) > 1:
+                            for raw in [pending, *lines[1:-1]]:
+                                received_at = pending_record_at if pending_record_at is not None else chunk_at
+                                consume(raw, "\n", received_at)
+                                pending_record_at = None
+                                request_trigger_stop(received_at)
+                            pending = bytearray(lines[-1])
+                        # A complete-looking record can buy time for cleanup, but
+                        # only a delimited line or EOF can commit it.
+                        record = {}
+                        if stream.result is None and pending.rstrip().endswith(b"}"):
+                            try:
+                                record = object_fields(json.loads(pending))
+                            except ValueError:
+                                pass
+                        pending_result = record.get("type") == "result"
+                        if record:
+                            if pending_record_at is None:
+                                pending_record_at = chunk_at
+                        else:
+                            pending_record_at = None
+                    if pending:
+                        if stream_closed:
+                            received_at = pending_record_at if pending_record_at is not None else chunk_at
+                            consume(pending, "", received_at)
+                            request_trigger_stop(received_at)
+                        else:
+                            stream.truncated_record = stream.result is None and pending.lstrip().startswith(b"{")
+                            log.write(pending.decode("utf-8", errors="replace"))
+                    stopped = stopped or (stop_requested is not None and stream.result is None)
             finally:
-                timer.cancel()
-                if stopped or process.poll() is None:
-                    kill()
-                process.stdout.close()
                 try:
-                    process.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    os.killpg(process.pid, signal.SIGKILL)
-                    process.wait()
-        return stream, stopped, error_path.read_text(encoding="utf-8", errors="replace")
+                    process.stdout.close()
+                    if stopped and stop_requested is not None:
+                        # EOF can precede a launcher's own exit status.
+                        settle_at = stop_requested + TRIGGER_SETTLE
+                        while not exited() and (remaining := settle_at - time.monotonic()) > 0:
+                            time.sleep(min(remaining, .025))
+                    if (stopped or stream.result is None) and not exited():
+                        terminate("trigger" if stopped else "no_result")
+                        deadline = min(deadline, time.monotonic() + SHUTDOWN_GRACE)
+                    while not exited() and (remaining := deadline - time.monotonic()) > 0:
+                        time.sleep(min(remaining, .025))
+                finally:
+                    watch_done.set()
+                    timer.cancel()
+                    timer.join()
+                    if owns_group:
+                        kill(signal.SIGKILL)
+                        status = process.wait()
+        stderr = error_path.read_text(encoding="utf-8", errors="replace")
+        stream.timed_out = stop_requested is None and not exited_before_timeout() and (
+            result_received >= timeout_at if result_received is not None else termination_reason == "timeout")
+        if stream.result is None and (status or stream.truncated_record):
+            stopped = stopped and termination_reason in ("trigger", "timeout")
+            if status and not stopped:
+                stderr = f"{stderr}\nlauncher exited with status {status}"
+        return stream, stopped, stderr
     finally:
         if project.exists():
             set_writable(project, True)
@@ -292,23 +770,65 @@ def attempt(trial, cfg, args, plugins, auth, transcript_path):
 
 def run_trial(trial, cfg, args, plugins, auth, out):
     started, spent = time.time(), 0.0
+    estimated, unknown = False, 0
+    logs = []
     for number in range(1, 4):  # repeat only errors that came before any model output
-        stream, stopped, stderr = attempt(trial, cfg, args, plugins, auth,
-                                          out / "transcripts" / f"{cfg['kind']}-{trial['key']}.jsonl")
+        log = Path("transcripts") / f"{cfg['kind']}-{trial['key']}-{uuid.uuid4().hex}.jsonl"
+        logs.append(log.as_posix())
+        stream, stopped, stderr = attempt(trial, cfg, args, plugins, auth, out / log)
         result = stream.result or {}
-        cost, estimated = stream.cost()
-        spent += cost
-        missing = not stream.usage and (not result or bool(result.get("is_error")))
-        error = (str(result.get("result") or "") + " " + stderr).strip() if result.get("is_error") or missing else ""
-        fatal = any(s in error.lower() for s in FATAL)
-        if not missing or fatal or number == 3:
+        cost, attempt_estimated = stream.cost()
+        spent += cost or 0
+        estimated |= attempt_estimated
+        unknown += cost is None or (attempt_estimated and stream.usage_incomplete())
+        subtype = result.get("subtype")
+        malformed_stop = subtype is not None and not isinstance(subtype, str)
+        stop = subtype if isinstance(subtype, str) else None
+        errors = result.get("errors") or []
+        if not isinstance(errors, list):
+            errors = [errors]
+        if malformed_stop:
+            errors = [*errors, "invalid result subtype"]
+        failed = bool(result.get("is_error") or errors or (stop or "").startswith("error_"))
+        decided = stop in LIMIT_STOPS
+        follow_up_incomplete = False
+        calls = stream.skill_calls()
+        trigger = cfg["kind"] == "trigger"
+        follow = trigger and cfg.get("follow", False)
+        call = stream.trigger_skill(plugins) if trigger else None
+        opened = stream.opened(plugins, after_skill=call if follow else None)
+        if decided and trigger:
+            if stop == "error_max_turns":
+                decided = call is not None or stream.trigger_window_complete(cfg.get("max_turns", TRIGGER_WINDOW))
+            elif call is None:
+                decided = stream.trigger_window_closed()
+            else:
+                follow_up_incomplete = follow and not opened
+        observed_turns = max(len(stream.usage), stream.unknown_turn or 0, max(stream.malformed_turns, default=0))
+        incomplete = trigger and call is None and not stream.trigger_window_complete(observed_turns)
+        missing = stream.timed_out or incomplete or (not result and not stopped) or (failed and not decided)
+        error = "launcher timed out" if stream.timed_out else ""
+        if stream.truncated_record:
+            error = (error + " incomplete terminal transcript record").strip()
+        if incomplete:
+            error = (error + " incomplete assistant evidence in trigger window").strip()
+        if missing or failed:
+            terminal_error = result.get("result") if failed and not decided else None
+            error = " ".join(str(part).strip() for part in [error, terminal_error, *errors, stderr] if part).strip()
+        terminal_output = usage_counters(result.get("usage")).get("output_tokens", 0)
+        capped = missing and stop in LIMIT_STOPS and not stream.timed_out
+        fatal = missing and stop not in LIMIT_STOPS and any(s in error.lower() for s in FATAL)
+        if (not missing or capped or fatal or stream.usage or terminal_output
+                or stream.unknown_turn is not None or cost or number == 3):
             break
         time.sleep(args.retry_wait)
     return {"key": trial["key"], "unit": trial["unit"], "k": trial["k"], "named": trial.get("named"),
-            "stop": result.get("subtype"), "stopped": stopped, "text": result.get("result") or "",
-            "skill_calls": stream.skill_calls(), "opened": stream.opened(plugins),
-            "cost": round(spent, 6), "estimated": estimated, "usage": result.get("usage") or {},
-            "seconds": round(time.time() - started, 1), "attempts": number, "missing": missing,
+            "stop": stop, "stopped": stopped, "timed_out": stream.timed_out, "capped": capped, "text": result.get("result") or "",
+            "skill_calls": calls, "opened": opened,
+            "follow_up_incomplete": follow_up_incomplete,
+            "cost": round(spent, 6), "estimated": estimated, "cost_unknown_attempts": unknown,
+            "usage": result.get("usage") or {},
+            "seconds": round(time.time() - started, 1), "attempts": number, "transcripts": logs, "missing": missing,
             "fatal": fatal, "error": error[:300]}
 
 
@@ -331,10 +851,14 @@ def claude_version(args):
 
 def run_kind(kind, args, plugins, auth, out, budget):
     cfg = dict(settings(kind, args), kind=kind)
-    config = {"model": args.model, "follow": cfg["follow"], "max_turns": cfg["max_turns"],
+    config = {"accounting_version": ACCOUNTING_VERSION, "model": args.model, "follow": cfg["follow"], "max_turns": cfg["max_turns"],
               "trial_budget": cfg["trial_budget"], "seed": args.seed, "claude": claude_version(args),
               "plugins": tree_hash(*plugins), "skills": skill_names(plugins),
-              "data": tree_hash(PROMPTS.parent if kind == "trigger" else DETECTION)}
+              # Legacy runners compare this fingerprint before appending any rows.
+              "data": f"v{ACCOUNTING_VERSION}:{tree_hash(PROMPTS.parent if kind == 'trigger' else DETECTION)}"}
+    if kind == "trigger":
+        config["qualified_skills"] = qualified_skill_names(plugins)
+        cfg["skill_catalog"] = (frozenset(config["skills"]), frozenset(config["qualified_skills"]))
     config_path = out / f"{kind}.config.json"
     if config_path.exists():
         old = json.loads(config_path.read_text(encoding="utf-8"))
@@ -344,10 +868,14 @@ def run_kind(kind, args, plugins, auth, out, budget):
     config_path.write_text(json.dumps(dict(config, date=time.strftime("%Y-%m-%d"), k=args.k), indent=1) + "\n",
                            encoding="utf-8")
     path = out / f"{kind}.jsonl"
-    done = {r["key"] for r in read_jsonl(path) if not r.get("missing")}
+    previous = {row["key"]: row for row in read_jsonl(path)}
+    done = {key for key, row in previous.items() if not row.get("missing")}
+    capped = {key for key, row in previous.items() if row.get("capped")}
     wanted = trials(kind, args)
-    queue = [t for t in wanted if t["key"] not in done]
-    state = {"spent": total_cost(out), "reserved": 0.0, "ran": 0, "missing": 0, "abort": "", "budget": False}
+    queue = [t for t in wanted if t["key"] not in done and t["key"] not in capped]
+    wanted_keys = {trial["key"] for trial in wanted}
+    state = {"spent": total_cost(out), "reserved": 0.0, "scored": 0,
+             "capped": len(capped & wanted_keys), "missing": 0, "abort": "", "budget": False}
     condition = threading.Condition()
 
     def work(trial):
@@ -372,8 +900,10 @@ def run_kind(kind, args, plugins, auth, out, budget):
                 state["reserved"] -= cap
                 if row:
                     state["spent"] += row["cost"]
-                    state["ran"] += not row["missing"]
-                    state["missing"] = state["missing"] + 1 if row["missing"] else 0
+                    state["scored"] += not row["missing"]
+                    state["capped"] += row["capped"]
+                    execution_failed = row["missing"] and not row["capped"]
+                    state["missing"] = state["missing"] + 1 if execution_failed else 0
                     if row["fatal"] or state["missing"] >= 5:
                         state["abort"] = state["abort"] or f"claude failed: {row['error'] or 'no output'}"
                     with open(path, "a", encoding="utf-8") as fh:
@@ -384,7 +914,9 @@ def run_kind(kind, args, plugins, auth, out, budget):
 
     with concurrent.futures.ThreadPoolExecutor(args.workers) as pool:
         list(pool.map(work, queue))
-    note = f"{kind}: {len(done) + state['ran']} of {len(wanted)} trials ran"
+    note = f"{kind}: {len(done & wanted_keys) + state['scored']} of {len(wanted)} trials scored"
+    if state["capped"]:
+        note += f"; {state['capped']} reached a per-trial limit without a score"
     if state["budget"]:
         note += f"; the budget of USD {budget:g} ran out"
     print(note, file=sys.stderr)
@@ -425,11 +957,10 @@ def passes(by_unit, k):
             "majority": [sum(sum(v) * 2 > len(v) for v in full), len(full)]}
 
 
-def grade_trigger(rows, queries, skills, k, follow):
+def grade_trigger(rows, queries, skills, k, follow, qualified=None):
     trials_ = []
     for r in rows:
-        calls = [c["skill"].split(":")[-1] for c in r["skill_calls"] if c["turn"] <= TRIGGER_WINDOW]
-        call = next((c for c in calls if c in skills), None)
+        call = scored_trigger_skill(r["skill_calls"], skills, qualified)
         q = queries[r["unit"]]
         trials_.append({"q": q, "call": call, "opened": bool(r["opened"]),
                         "ok": call in q["expected"] if q["expected"] else call is None})
@@ -475,6 +1006,8 @@ def grade_trigger(rows, queries, skills, k, follow):
         near_miss_fp=count(of_kind("near_miss"), lambda t: t["call"] == t["q"]["target"]),
         empty_expected_fp=count(empty, lambda t: t["call"] is not None),
         play_opened=count(started, lambda t: t["opened"]) if follow else None,
+        follow_up_incomplete=(sum(bool(row["follow_up_incomplete"]) for row in rows)
+                              if follow and all("follow_up_incomplete" in row for row in rows) else None),
         **passes(by_unit, k), per_skill=per,
         confusion=[[a, b, n] for (a, b), n in wrong.most_common(30)])
 
@@ -609,24 +1142,33 @@ def build_report(out):
         rows = [r for r in latest.values() if not r["missing"]]
         report["meta"][kind] = {key: config.get(key) for key in
                                 ("model", "claude", "date", "k", "follow", "max_turns", "trial_budget",
-                                 "seed", "plugins", "data")}
+                                 "seed", "plugins", "data", "accounting_version")}
         report["meta"][kind]["missing"] = len(latest) - len(rows)
-        if not rows:
+        if not every:
             continue
         if kind == "trigger":
             queries = load_queries()
-            section = grade_trigger(rows, queries, config["skills"], config["k"], config["follow"])
+            section = grade_trigger(rows, queries, config["skills"], config["k"], config["follow"],
+                                    config.get("qualified_skills"))
+            if config.get("accounting_version") != ACCOUNTING_VERSION or any(
+                    "follow_up_incomplete" not in row for row in every):
+                section["follow_up_incomplete"] = None
             planned = len(queries) * config["k"]
         else:
             cases = load_cases()
             keys = json.loads((DETECTION / "grader_keys.json").read_text(encoding="utf-8"))
             section = grade_detection(rows, cases, keys, config["k"])
             planned = len(cases) * config["k"]
+        spend = sum(r["cost"] for r in every)
+        scored_spend = spend if config.get("accounting_version") == ACCOUNTING_VERSION else sum(
+            r["cost"] for r in rows)
         section.update(planned=planned, missing=len(latest) - len(rows),
-                       cost_usd=round(sum(r["cost"] for r in every), 4),
-                       cost_estimated_trials=sum(bool(r["estimated"]) for r in every),
-                       mean_cost_usd=round(sum(r["cost"] for r in rows) / len(rows), 4),
-                       mean_seconds=round(sum(r["seconds"] for r in rows) / len(rows), 1))
+                       cost_usd=round(spend, 4),
+                       cost_estimated_trials=len({r["key"] for r in every if r["estimated"]}),
+                       cost_unknown_attempts=(sum(r["cost_unknown_attempts"] for r in every)
+                                              if all("cost_unknown_attempts" in r for r in every) else None),
+                       mean_cost_usd=round(scored_spend / len(rows), 4) if rows else None,
+                       mean_seconds=round(sum(r["seconds"] for r in rows) / len(rows), 1) if rows else None)
         report[kind] = section
     return report
 
@@ -652,11 +1194,11 @@ def table(head, rows):
 
 METRICS = {
     "trigger": ("trials", "success", "success_ci", "recall", "micro_precision", "macro_precision", "macro_recall",
-                "macro_f1", "near_miss_fp", "empty_expected_fp", "play_opened", "pass_at_1", "pass_at_k",
-                "pass_all_k", "majority", "missing", "cost_usd"),
+                "macro_f1", "near_miss_fp", "empty_expected_fp", "play_opened", "follow_up_incomplete", "pass_at_1", "pass_at_k",
+                "pass_all_k", "majority", "missing", "cost_usd", "cost_unknown_attempts"),
     "detection": ("trials", "skill_loaded", "recall", "macro_recall", "macro_recall_ci", "strict_precision",
                   "control_false_alarms", "pass_at_1", "pass_at_k", "pass_all_k", "play_opened", "abstain",
-                  "missing", "cost_usd"),
+                  "missing", "cost_usd", "cost_unknown_attempts"),
 }
 METRICS["invoked"] = METRICS["detection"]
 
@@ -673,7 +1215,7 @@ def markdown(report, baseline=None):
         base = (baseline or {}).get(kind)
         meta = report["meta"][kind]
         lines += [f"### {kind.capitalize()}", "",
-                  f"{meta['model']}, k={meta['k']}, {section['trials']} of {section['planned']} trials ran"
+                  f"{meta['model']}, k={meta['k']}, {section['trials']} of {section['planned']} trials scored"
                   + (", follow" if meta.get("follow") else "") + ".", ""]
         lines += table(["Metric", "This run"] + (["Baseline"] if base else []),
                        [[n, show(section.get(n))] + ([show(base.get(n))] if base else []) for n in names])
@@ -748,9 +1290,23 @@ def main(argv=None):
                 return 0
             if not args.launcher and not shutil.which("claude"):
                 raise RunnerError("claude is not on PATH")
+            if not (WAITID_SUPPORTED or KQUEUE_SUPPORTED):
+                raise RunnerError("running trials requires POSIX waitid with WNOWAIT or kqueue")
+            if signal.getsignal(signal.SIGCHLD) == signal.SIG_IGN:
+                raise RunnerError("running trials requires SIGCHLD to be handled normally")
             plugins = plugin_dirs(args.plugins)
             (out / "transcripts").mkdir(parents=True, exist_ok=True)
             try:
+                requested = (args.command,) if args.command else ("trigger", "detection")
+                for kind in requested:
+                    config_path = out / f"{kind}.config.json"
+                    rows_path = out / f"{kind}.jsonl"
+                    if config_path.exists():
+                        config = json.loads(config_path.read_text(encoding="utf-8"))
+                        if config.get("accounting_version") != ACCOUNTING_VERSION:
+                            raise RunnerError(f"{config_path} has an incompatible accounting_version; use another --out")
+                    elif rows_path.exists() and rows_path.stat().st_size:
+                        raise RunnerError(f"{rows_path} has results without {config_path.name}; use another --out")
                 if args.command:
                     notes.append(run_kind(args.command, args, plugins, auth, out, args.budget_usd))
                 else:
