@@ -57,9 +57,9 @@ Record tool and version. Map each result to file and line, confirm in source tha
 
 Use the checks from both the prompt file for the detected type and section 3.2; report as in Phase 4.
 
-- Terraform and OpenTofu, any provider: `data/secure-code-prompts/terraform.md`
-- Kubernetes and Helm: `data/secure-code-prompts/kubernetes.md`
-- CloudFormation: `data/secure-code-prompts/cloudformation.md`
+- Terraform and OpenTofu, any provider: `../data/secure-code-prompts/terraform.md`
+- Kubernetes and Helm: `../data/secure-code-prompts/kubernetes.md`
+- CloudFormation: `../data/secure-code-prompts/cloudformation.md`
 
 #### 3.1 Baseline by domain
 

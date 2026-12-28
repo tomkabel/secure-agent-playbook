@@ -1,6 +1,6 @@
 # Play: Mobile Code Review
 
-Source-only security review of native Android and iOS mobile application source code against all 8 [OWASP MASVS v2.1.0](https://mas.owasp.org/MASVS/) control groups, using extracted [MASTG](https://mas.owasp.org/MASTG/) Static Analysis content from `data/mastg/` as the per-control verification recipe. MASVS-RESILIENCE findings carry a static-only notice; MASVS-PRIVACY-2/3 findings carry a runtime-data-flow caveat.
+Source-only security review of native Android and iOS mobile application source code against all 8 [OWASP MASVS v2.1.0](https://mas.owasp.org/MASVS/) control groups, using extracted [MASTG](https://mas.owasp.org/MASTG/) Static Analysis content from `../data/mastg/` as the per-control verification recipe. MASVS-RESILIENCE findings carry a static-only notice; MASVS-PRIVACY-2/3 findings carry a runtime-data-flow caveat.
 
 **Contents:** [Trigger conditions](#trigger-conditions) · [Inputs](#inputs) · [Procedure](#procedure) · [Verification](#verification) · [Output format](#output-format) · [References](#references)
 
@@ -90,10 +90,10 @@ If only a cross-platform shell is detected and no native code of its own exists,
 
 Use an absolute path to the local rule folder and keep the temporary directory outside the source tree. Narrow the independent inventory to the agreed paths for a scoped review, and record the exclusions. With semgrep, use `semgrep scan --metrics=off` and the same other flags. Record the tool, version, rule folder and scan scope. A warning in `.errors` can mean only part of a file was analyzed, even when the path appears in `.paths.scanned`. Review errored, skipped and missing paths in the walkthrough or list them with reasons under **Not Covered**. Confirm each scanner lead in the source. Without a scanner or rules, search for the signals in the group tables below.
 
-Walk the 8 groups in priority order. For each group, load the group overview from `data/masvs/MASVS-<GROUP>.md` and the individual controls (`MASVS-<GROUP>-<N>.md`). For each control:
+Walk the 8 groups in priority order. For each group, load the group overview from `../data/masvs/MASVS-<GROUP>.md` and the individual controls (`../data/masvs/MASVS-<GROUP>-<N>.md`). For each control:
 
 1. Read the `mastg_tests:` list in the MASVS file.
-2. For each MASTG test ID, load `data/mastg/MASTG-TEST-####.md`. Use it only if its `platform` is a detected platform or `network`, it has a body (some files are empty placeholders), and it can be applied to source: `type` includes `static`, or a `v1`/`v1-fallback` test has a static analysis section. List other tests for a detected platform under Dynamic-Test Follow-Up (when they need a running app) and Not Covered.
+2. For each MASTG test ID, load `../data/mastg/MASTG-TEST-####.md`. Use it only if its `platform` is a detected platform or `network`, it has a body (some files are empty placeholders), and it can be applied to source: `type` includes `static`, or a `v1`/`v1-fallback` test has a static analysis section. List other tests for a detected platform under Dynamic-Test Follow-Up (when they need a running app) and Not Covered.
 3. Apply the test's static analysis section (V1) or Steps/Observation/Evaluation (V2) to the source tree; where a step says to reverse engineer the app, read the source and config files instead.
 4. Emit findings citing the MASVS control + the MASTG test ID + version (annotate `[V1 — no V2 successor]` when the test's `upstream_version` is `v1` or `v1-fallback`).
 5. If the control has no usable test (`mastg_tests:` is empty, or every listed test is missing or fails the conditions in item 2), assess it against its Description and the group's signal table, cite the MASVS control only, cap confidence at MEDIUM, and list the control in the report as not covered by a MASTG test. For PRIVACY controls on Android, also apply `MASTG-TEST-0254` (dangerous permissions) and cite it when it informed the finding.
@@ -102,7 +102,7 @@ Walk the 8 groups in priority order. For each group, load the group overview fro
 
 **Play rule — PRIVACY runtime caveat:** Findings against `MASVS-PRIVACY-2` or `MASVS-PRIVACY-3` (the data-handling-in-practice controls) cannot be fully assessed from source — they require runtime data-flow tracing. Cap confidence at LOW for any such finding that depends on data-flow inference. Append to the dynamic-test follow-up list.
 
-**Play rule — MASTG cross-references in findings:** Each MASTG test you load may cite other MASTG entities via `@MASTG-<KIND>-####` strings in its body (e.g. `@MASTG-TECH-0056`, `@MASTG-TOOL-0073`). `data/mastg/` extracts only `MASTG-TEST-*` — the other entities (TECH, TOOL, APP, KNOW, BEST, DEMO, …) live upstream only. Surface them per-finding so the reader can follow them at the OWASP MASTG source:
+**Play rule — MASTG cross-references in findings:** Each MASTG test you load may cite other MASTG entities via `@MASTG-<KIND>-####` strings in its body (e.g. `@MASTG-TECH-0056`, `@MASTG-TOOL-0073`). `../data/mastg/` extracts only `MASTG-TEST-*` — the other entities (TECH, TOOL, APP, KNOW, BEST, DEMO, …) live upstream only. Surface them per-finding so the reader can follow them at the OWASP MASTG source:
 
 1. While walking the MASTG tests that inform a finding, extract every `@MASTG-([A-Z]+)-(\d+)` from each test body.
 2. Discard any match where `KIND == TEST` — already cited in `OWASP Ref`.
@@ -125,7 +125,7 @@ Per-finding rendering shape:
 
 #### A. MASVS-STORAGE
 
-MASVS refs: `data/masvs/MASVS-STORAGE.md`, `MASVS-STORAGE-1.md`, `MASVS-STORAGE-2.md`
+MASVS refs: `../data/masvs/MASVS-STORAGE.md`, `../data/masvs/MASVS-STORAGE-1.md`, `../data/masvs/MASVS-STORAGE-2.md`
 
 | Check | Android signal | iOS signal |
 |---|---|---|
@@ -137,7 +137,7 @@ MASVS refs: `data/masvs/MASVS-STORAGE.md`, `MASVS-STORAGE-1.md`, `MASVS-STORAGE-
 
 #### B. MASVS-CRYPTO
 
-MASVS refs: `data/masvs/MASVS-CRYPTO.md`, `MASVS-CRYPTO-1.md`, `MASVS-CRYPTO-2.md`
+MASVS refs: `../data/masvs/MASVS-CRYPTO.md`, `../data/masvs/MASVS-CRYPTO-1.md`, `../data/masvs/MASVS-CRYPTO-2.md`
 
 | Check | Android signal | iOS signal |
 |---|---|---|
@@ -149,7 +149,7 @@ MASVS refs: `data/masvs/MASVS-CRYPTO.md`, `MASVS-CRYPTO-1.md`, `MASVS-CRYPTO-2.m
 
 #### C. MASVS-AUTH
 
-MASVS refs: `data/masvs/MASVS-AUTH.md`, `MASVS-AUTH-1.md`, `MASVS-AUTH-2.md`, `MASVS-AUTH-3.md`
+MASVS refs: `../data/masvs/MASVS-AUTH.md`, `../data/masvs/MASVS-AUTH-1.md`, `../data/masvs/MASVS-AUTH-2.md`, `../data/masvs/MASVS-AUTH-3.md`
 
 | Check | Android signal | iOS signal |
 |---|---|---|
@@ -161,7 +161,7 @@ MASVS refs: `data/masvs/MASVS-AUTH.md`, `MASVS-AUTH-1.md`, `MASVS-AUTH-2.md`, `M
 
 #### D. MASVS-NETWORK
 
-MASVS refs: `data/masvs/MASVS-NETWORK.md`, `MASVS-NETWORK-1.md`, `MASVS-NETWORK-2.md`
+MASVS refs: `../data/masvs/MASVS-NETWORK.md`, `../data/masvs/MASVS-NETWORK-1.md`, `../data/masvs/MASVS-NETWORK-2.md`
 
 | Check | Android signal | iOS signal |
 |---|---|---|
@@ -172,7 +172,7 @@ MASVS refs: `data/masvs/MASVS-NETWORK.md`, `MASVS-NETWORK-1.md`, `MASVS-NETWORK-
 
 #### E. MASVS-PLATFORM
 
-MASVS refs: `data/masvs/MASVS-PLATFORM.md`, `MASVS-PLATFORM-1.md`, `MASVS-PLATFORM-2.md`, `MASVS-PLATFORM-3.md`
+MASVS refs: `../data/masvs/MASVS-PLATFORM.md`, `../data/masvs/MASVS-PLATFORM-1.md`, `../data/masvs/MASVS-PLATFORM-2.md`, `../data/masvs/MASVS-PLATFORM-3.md`
 
 | Check | Android signal | iOS signal |
 |---|---|---|
@@ -184,7 +184,7 @@ MASVS refs: `data/masvs/MASVS-PLATFORM.md`, `MASVS-PLATFORM-1.md`, `MASVS-PLATFO
 
 #### F. MASVS-CODE
 
-MASVS refs: `data/masvs/MASVS-CODE.md`, `MASVS-CODE-1.md`, `MASVS-CODE-2.md`, `MASVS-CODE-3.md`, `MASVS-CODE-4.md`
+MASVS refs: `../data/masvs/MASVS-CODE.md`, `../data/masvs/MASVS-CODE-1.md`, `../data/masvs/MASVS-CODE-2.md`, `../data/masvs/MASVS-CODE-3.md`, `../data/masvs/MASVS-CODE-4.md`
 
 | Check | Android signal | iOS signal |
 |---|---|---|
@@ -198,7 +198,7 @@ Cross-reference: defer detailed library CVE analysis to `sca-audit`.
 
 #### G. MASVS-RESILIENCE (static signals only)
 
-MASVS refs: `data/masvs/MASVS-RESILIENCE.md`, `MASVS-RESILIENCE-1..4.md`
+MASVS refs: `../data/masvs/MASVS-RESILIENCE.md`, `../data/masvs/MASVS-RESILIENCE-1.md`, `../data/masvs/MASVS-RESILIENCE-2.md`, `../data/masvs/MASVS-RESILIENCE-3.md`, `../data/masvs/MASVS-RESILIENCE-4.md`
 MASTG tests: the IDs in each RESILIENCE control's `mastg_tests:` list.
 
 Useful starting-point signals while reading the MASTG content:
@@ -214,7 +214,7 @@ The RESILIENCE play rule at the top of §3 governs confidence and the dynamic-te
 
 #### H. MASVS-PRIVACY (partial — data-flow controls deferred)
 
-MASVS refs: `data/masvs/MASVS-PRIVACY.md`, `MASVS-PRIVACY-1..4.md`
+MASVS refs: `../data/masvs/MASVS-PRIVACY.md`, `../data/masvs/MASVS-PRIVACY-1.md`, `../data/masvs/MASVS-PRIVACY-2.md`, `../data/masvs/MASVS-PRIVACY-3.md`, `../data/masvs/MASVS-PRIVACY-4.md`
 MASTG tests: the PRIVACY controls have no `mastg_tests:` entries. On Android, use `MASTG-TEST-0254` (step 5 of the walk).
 
 Useful starting-point signals while reading the MASTG content:

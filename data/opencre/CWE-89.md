@@ -31,8 +31,9 @@ summary: "SQL injection occurs when untrusted data is sent to a database interpr
 
 ## Cross-Standard References
 
+The equivalent checked against the bundled ASVS 5.0.0 is `v5.0.0-1.2.4`, which requires protecting database queries from injection through parameterized queries, ORMs, entity frameworks, or equivalent protections.
+
 Via OpenCRE 732-873:
-- **ASVS**: V5.3.4 — Verify parameterized queries or ORM usage
 - **WSTG**: WSTG-INPV-05 — Testing for SQL Injection
 - **OWASP Cheat Sheet**: SQL Injection Prevention
 - **NIST 800-53**: SI-10 — Information Input Validation

@@ -77,5 +77,5 @@ One Markdown document with these sections:
 ## References
 
 - Skills: `securability-engineering`, `prd-securability-enhancement`, `securability-engineering-review`
-- `data/fiasse/` (FIASSE v1.0.4 principles and SSEM attributes)
-- `data/asvs/` (OWASP ASVS 5.0)
+- `../data/fiasse/` (FIASSE v1.0.4 principles and SSEM attributes)
+- `../data/asvs/` (OWASP ASVS 5.0)
