@@ -205,8 +205,10 @@ def main():
             if selected.keys() & reference_files.keys():
                 return {"status": "incomplete", "error": "Source paths collide with bundled references"}
             prompt = (f"Role {name}, reviewed revision {sha}.\n{role['instructions']}\n"
-                      "Use only the approved read tool. Review only the selected source paths. "
-                      "Do not run scanners, commands, live tests or other agents. "
+                      f"Selected source paths: {json.dumps(sorted(selected))}. Read these first. "
+                      "If they contain no applicable component, return that coverage gap immediately. "
+                      "Otherwise read only the bundled references that apply to the components observed. "
+                      "Use only the approved read tool. Do not run scanners, commands, live tests or other agents. "
                       "Return findings only from source you read. Report insufficient evidence under not_checked.")
             result = run_static(command, project, env, args.model, provider, prompt,
                                 {**reference_files, **selected}, skills=skills, output_schema=REPORT)
