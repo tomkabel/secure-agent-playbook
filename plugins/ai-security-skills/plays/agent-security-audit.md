@@ -24,6 +24,13 @@ Do not start an agent session in an untrusted target, or run its Git commands, b
 
 Before searching or opening system prompts, instruction files, tool descriptions, or agent and MCP configuration, apply [safe prompt discovery](llm-risk-assess.md#safe-prompt-discovery). Keep this rule in effect during inventory, finding verification and retests.
 
+For Codex, inventory the effective permission profile, approval policy, trusted
+hook sources, enabled plugins and MCP servers, and the root-to-working-directory
+instruction chain. Check whether subagents inherit the same restrictions. Keep
+the target closed as a working directory and use an independently launched,
+bounded static review session. Record any unverified enforcement under
+`Not checked`.
+
 ### 1. Permission Inventory
 
 Enumerate every tool and capability the agent has access to:

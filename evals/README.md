@@ -127,3 +127,30 @@ Then run `python -m unittest discover -s evals`; it checks the counts, the proje
 - The line window can accept a finding that names the right place for a wrong reason, and reject a right one that cites a distant line.
 - Built-in skills of the CLI are listed next to the plugin skills.
 - Nothing here measures agents, scanners, large repositories, fix quality or the quality of reports.
+
+
+## Codex explicit skill evidence
+
+The separate Linux runner uses the tested Codex CLI 0.179.0. Use an authorized
+Codex login file or set `OPENAI_API_KEY`. Name the provider's model explicitly.
+
+```sh
+python3 evals/codex_eval.py review --model <model> --out codex-review.json
+python3 evals/codex_eval.py guidance --model <model> --out codex-guidance.json
+```
+
+Each case installs the code plugin into a clean profile and runs in a separate
+synthetic project. The output records explicit selection, approved and denied
+tool calls, the SHA-256 of each successful read, reported usage, and the
+citation check. The default package source is the checkout. To test a release,
+pass `--marketplace https://github.com/tomkabel/secure-agent-playbook.git` and
+`--ref <tag>`. Use `--provider-url` with an approved HTTPS Responses provider
+and its API key only when your Codex setup uses that provider.
+
+The Codex results measure explicit fixture reference use. Claude trigger,
+detection, and billed-cost metrics remain in the existing runner. Run
+`python3 scripts/ci/codex_executor.py` to test executor denials, the local
+deadline, and the observed-token cutoff against a credential-free loopback
+provider. The time and read limits apply locally. The token cutoff reacts to
+provider reports. It cannot enforce a per-request token or billed-cost ceiling.
+Implicit routing attribution and Claude metric parity are unverified.

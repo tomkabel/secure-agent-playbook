@@ -1,0 +1,24 @@
+plugin: ai-security-skills
+name: ai-security-assessor
+tools: Read, Grep, Glob, Skill
+skills: agent-security-audit, mcp-server-review, llm-risk-assess, prompt-injection-test
+plugin: code-security-skills
+name: api-security-reviewer
+tools: Read, Grep, Glob, Bash, Skill
+skills: api-security-review
+plugin: code-security-skills
+name: code-security-reviewer
+tools: Read, Grep, Glob, Bash, Skill
+skills: code-review-security, secrets-scan, web-security-review
+plugin: code-security-skills
+name: dependency-auditor
+tools: Read, Grep, Glob, Bash, Skill
+skills: sca-audit
+plugin: code-security-skills
+name: mobile-security-reviewer
+tools: Read, Grep, Glob, Skill
+skills: mobile-code-review
+plugin: code-security-skills
+name: security-team-lead
+tools: Read, Grep, Glob, Skill, Agent
+skills: securability-engineering-review
