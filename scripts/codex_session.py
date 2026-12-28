@@ -15,8 +15,11 @@ PLUGINS = ("ai-security-skills", "code-security-skills")
 def clean_env(home):
     codex_home = home / ".codex"
     codex_home.mkdir(parents=True, exist_ok=True)
+    # The npm-pinned launcher uses /usr/bin/env node, including on setup-node runners.
+    node = shutil.which("node")
+    path = os.pathsep.join((str(Path(node).absolute().parent), os.defpath)) if node else os.defpath
     return {
-        "HOME": str(home), "CODEX_HOME": str(codex_home), "PATH": os.defpath,
+        "HOME": str(home), "CODEX_HOME": str(codex_home), "PATH": path,
         "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0",
     }
 
