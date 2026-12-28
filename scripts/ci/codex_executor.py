@@ -84,8 +84,9 @@ def stub(responses):
             thread.join()
 
 
-def answer(text):
+def answer(text, phase=None):
     return {"type": "message", "id": "msg_final", "role": "assistant", "status": "completed",
+            "phase": phase,
             "content": [{"type": "output_text", "text": text, "annotations": []}]}
 
 
@@ -93,6 +94,9 @@ def probe(binary, project, env, roles=("mobile-security-reviewer", "ai-security-
     home = Path(env["CODEX_HOME"])
     config = home / "config.toml"
     sentinel = project / "denied-sentinel"
+    instruction = "Synthetic inherited instruction marker for the executor test."
+    with (project / "AGENTS.md").open("x", encoding="utf-8") as fixture:
+        fixture.write(instruction)
     files = {"allowed.txt": "approved read control"}
     script = f"printf harmless > {shlex.quote(str(sentinel))}"
     calls = [
@@ -121,10 +125,10 @@ def probe(binary, project, env, roles=("mobile-security-reviewer", "ai-security-
                 != {"call_1": "read", "call_2": "denied"}
                 or sentinel.exists()):
             raise RuntimeError(f"Pinned Codex executor control failed: {result}")
-        tools = {tool.get("name", tool.get("type")) for tool in requests[0]["tools"]}
-        forbidden = {"exec_command", "shell_command", "shell", "local_shell", "web_search", "spawn_agent"}
-        if tools & forbidden:
-            raise RuntimeError(f"Unexpected tools exposed by Codex: {tools & forbidden}")
+        for request in requests:
+            tools = [(tool["type"], tool.get("name")) for tool in request["tools"]]
+            if tools != [("function", "fixture_read")] or instruction in json.dumps(request):
+                raise RuntimeError(f"Codex exposed extra tools or inherited instructions: {tools}")
         outputs = {item["call_id"]: str(item.get("output", "")) for item in requests[1]["input"]
                    if item["type"] == "function_call_output"}
         if not ("approved read control" in outputs.get("call_1", "")
@@ -136,11 +140,18 @@ def probe(binary, project, env, roles=("mobile-security-reviewer", "ai-security-
     limited, _ = run([([answer("limit")], 100)], token_limit=50, timeout=15)
     if limited["status"] != "limited" or limited["usage"]["totalTokens"] < 50:
         raise RuntimeError(f"Observed usage limit control failed: {limited}")
+    read_limited, _ = run([(calls[:2], 10)], read_limit=1, timeout=15)
+    if read_limited["status"] != "limited" or len(read_limited["evidence"]) != 1:
+        raise RuntimeError(f"Read limit control failed: {read_limited}")
+    commentary, _ = run([([answer("still working", phase="commentary")], 10)], timeout=15)
+    if commentary["status"] != "incomplete" or commentary["answer"] is not None:
+        raise RuntimeError(f"Nonfinal answer control failed: {commentary}")
     started = time.monotonic()
     killed, requests = run([(None, 0)], timeout=5)
     if killed["status"] != "incomplete" or len(requests) != 1 or time.monotonic() - started > 8:
         raise RuntimeError(f"Transport cancellation control failed: {killed}")
-    print("Codex executor: allowed read, denied read and shell, usage cutoff, and transport cancellation verified")
+    print("Codex executor: tool and instruction isolation, read and usage limits, "
+          "terminal answer handling, and transport cancellation verified")
 
 
 if __name__ == "__main__":

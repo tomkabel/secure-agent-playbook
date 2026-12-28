@@ -39,7 +39,7 @@ Use Codex CLI 0.179.0, the version tested by conformance. Choose a tag from the
 For example, install both plugins from `v0.2.12`:
 
 ```sh
-codex plugin marketplace add https://github.com/tomkabel/secure-agent-playbook.git --ref v0.2.12
+codex plugin marketplace add https://github.com/tomkabel/secure-agent-playbook.git --ref refs/tags/v0.2.12
 codex plugin add code-security-skills@agent-security-playbook
 codex plugin add ai-security-skills@agent-security-playbook
 codex plugin list --marketplace agent-security-playbook
@@ -72,9 +72,18 @@ python3 scripts/codex_review.py --target /path/to/repository --revision <commit>
   --out review.json
 ```
 
-The runner reads the approved files from the resolved commit and invokes each
-available review in an isolated Codex session. The report lists the checked
-revision, source read evidence, consolidated findings, and coverage gaps.
+The runner reads approved regular UTF-8 blobs already available in the local
+repository. Each static review uses an isolated
+Codex thread whose only tool is a bounded reader for those blobs and installed
+Markdown references. Selected skills are supplied as explicit references.
+The report records the resolved revision, successful read digests, model
+findings tied to those reads, and coverage gaps including approved files the
+model skipped. Read evidence establishes access to a file. Findings still
+require independent verification.
+
+Each review has a 90-second deadline and a limit of 12 read calls. The
+100,000-token cutoff reacts to provider-reported usage. The runner creates a
+new private report file.
 Use `--without-ai` for a code-plugin-only review. The mobile reviewer, AI
 assessor, and team lead's architecture review use a bounded read-only executor.
 The code, API, and dependency roles require verified Bash support and are

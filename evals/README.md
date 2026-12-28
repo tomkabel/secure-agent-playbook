@@ -139,18 +139,20 @@ python3 evals/codex_eval.py review --model <model> --out codex-review.json
 python3 evals/codex_eval.py guidance --model <model> --out codex-guidance.json
 ```
 
-Each case installs the code plugin into a clean profile and runs in a separate
-synthetic project. The output records explicit selection, approved and denied
-tool calls, the SHA-256 of each successful read, reported usage, and the
-citation check. The default package source is the checkout. To test a release,
+Each case discovers the selected skill in an installed code plugin and exposes
+its files through the read tool of an isolated Codex thread. The output records
+the selected reference, approved and denied tool calls, the SHA-256 of each
+successful read, and reported usage. Passing requires every fixture read, the
+exact expected citation in structured output, and stated omissions. The
+default package source is the checkout. To test a release,
 pass `--marketplace https://github.com/tomkabel/secure-agent-playbook.git` and
-`--ref <tag>`. Use `--provider-url` with an approved HTTPS Responses provider
+`--ref refs/tags/<tag>`. Use `--provider-url` with an approved HTTPS Responses provider
 and its API key only when your Codex setup uses that provider.
 
 The Codex results measure explicit fixture reference use. Claude trigger,
 detection, and billed-cost metrics remain in the existing runner. Run
-`python3 scripts/ci/codex_executor.py` to test executor denials, the local
-deadline, and the observed-token cutoff against a credential-free loopback
-provider. The time and read limits apply locally. The token cutoff reacts to
-provider reports. It cannot enforce a per-request token or billed-cost ceiling.
-Implicit routing attribution and Claude metric parity are unverified.
+`python3 scripts/ci/codex_executor.py` to test tool and instruction isolation,
+the local deadline, the read limit, and the observed-token cutoff against a
+credential-free loopback provider. The token cutoff reacts to provider reports
+and can overshoot in a single request. Native skill routing, semantic answer
+quality, and Claude metric parity are unverified.
