@@ -16,7 +16,7 @@ Both projects ship the same two plugin names and skill catalog. The differences 
 | AI and agent reviews | The AISVS skill uses bundled [OWASP AISVS 1.01 requirements](plugins/ai-security-skills/data/aisvs/README.md) and records evidence and status per requirement for the selected level. The LLM, agentic AI, MCP, and multi-agent plays also have updated evidence and scope rules. |
 | Checks and releases | [Conformance](.github/workflows/conformance.yml) checks plugin manifests, skill structure, standard references, and packaged ZIPs. The [release workflow](.github/workflows/release.yml) runs these checks before publishing. The [evals](evals/README.md) record skill activation and reporting on small, labelled examples. |
 
-The repo contains Markdown procedures, bundled standards, and report templates. Claude Code can invoke the skills and their specialist agents. With another assistant or in a manual review, open the linked skill and follow its play directly.
+The repo contains Markdown procedures, bundled standards, and report templates. Claude Code supports the skills and specialist agents. Codex CLI supports marketplace installation and skill discovery. The skill links below also open the procedures for reading directly.
 
 ## Install the fork
 

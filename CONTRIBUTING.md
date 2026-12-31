@@ -14,6 +14,7 @@ run `python3 scripts/ci/codex_catalog.py`. The check builds a local tagged
 marketplace from the checkout and uses a clean profile without model credentials.
 It compares the discovered skills and installed files with the expected catalog
 and source inventory. Run it after updating a plugin resource or the CLI pin.
+When the set of skills changes, update [the expected catalog](scripts/ci/codex_catalog.txt) and keep the expected count in the verifier in sync.
 When changing the static review runner, run `python3 scripts/ci/codex_executor.py`
 with the same CLI to verify the executor against a credential-free loopback
 provider.
