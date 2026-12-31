@@ -15,6 +15,7 @@ Use this structure for all security findings produced by skills.
 - **Evidence**: Code snippet, command output, or proof-of-concept. For sensitive evidence, use redacted scanner or configuration evidence with its verification status and a safe location or opaque reference. Include the owner’s redacted disposition when private inspection is needed and available
 - **Remediation**: Specific fix with code example
 - **Checked against**: Controls you searched for and did not find, with file:line of the search or an owner-provided opaque reference if the location is sensitive
+- **Assessor**: Harness and specialist role, when known
 - **Confidence**: HIGH | MEDIUM | LOW (how certain is this finding)
 ```
 

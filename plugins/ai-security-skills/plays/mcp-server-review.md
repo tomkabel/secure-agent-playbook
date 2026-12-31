@@ -23,6 +23,11 @@ Use this skill when:
 
 Rate findings on the scale in [templates/finding.md](../templates/finding.md). Each step says what moves the rating. Cite the file and line, config entry or captured tool definition as evidence.
 
+For Codex, review MCP settings from the applicable user, project and policy
+layers as supplied data. Record the transport, enabled tools, credential
+reference (omit the value), approval policy, and effective tool permissions.
+Identify unavailable enforcement evidence under `Not checked`.
+
 ### 1. Transport, Authentication & Authorization Review
 
 Record the protocol revision; rows marked with one apply only to it. For stdio, mark TLS, Origin, bind address, CORS and header checks `N/A`.

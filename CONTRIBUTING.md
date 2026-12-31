@@ -2,6 +2,22 @@
 
 Thanks for your interest in contributing to the OWASP Secure Agent Playbook. This guide covers how to add new plays, skills, and reference data.
 
+## Contributor setup
+
+Start Codex at the repository root or a subdirectory so it discovers
+[`AGENTS.md`](AGENTS.md). Claude Code loads the same rules through the import
+in [`CLAUDE.md`](CLAUDE.md). Use the [Codex install instructions](README.md#codex-cli)
+to try a release in another project.
+
+To check the current checkout with the CLI version pinned in Conformance,
+run `python3 scripts/ci/codex_catalog.py`. The check builds a local tagged
+marketplace from the checkout and uses a clean profile without model credentials.
+It compares the discovered skills and installed files with the expected catalog
+and source inventory. Run it after updating a plugin resource or the CLI pin.
+When changing the static review runner, run `python3 scripts/ci/codex_executor.py`
+with the same CLI to verify the executor against a credential-free loopback
+provider.
+
 ## Ways to Contribute
 
 - **New plays** — Add security procedures for uncovered vulnerability classes or standards

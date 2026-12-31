@@ -25,6 +25,7 @@ jobs:
   mandatory:
     runs-on: ubuntu-latest
     env:
+      CODEX_VERSION: '0.179.0'
       ACTIONLINT_VERSION: 1.7.12
       ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
       SHELLCHECK_VERSION: 0.12.0
@@ -45,7 +46,7 @@ jobs:
           set -euo pipefail
           pip install -r scripts/requirements.txt
           pip install "git+https://github.com/agentskills/agentskills@83021e2be457a9b6679148719c1f6074f0ad975e#subdirectory=skills-ref"
-          npm install -g @anthropic-ai/claude-code@2.1.354
+          npm install -g @anthropic-ai/claude-code@2.1.354 "@openai/codex@${CODEX_VERSION}"
 
           tools="$RUNNER_TEMP/tools"
           mkdir -p "$tools"
@@ -85,6 +86,12 @@ jobs:
           set -euo pipefail
           python scripts/ci/each.py "$RUNNER_TEMP/inventory.json" plugin -- claude plugin validate --strict
           claude plugin validate --strict .
+      - name: Verify installed Codex skills and resources
+        if: ${{ !cancelled() }}
+        run: python scripts/ci/codex_catalog.py
+      - name: Verify Codex executor limits
+        if: ${{ !cancelled() }}
+        run: python scripts/ci/codex_executor.py
       - name: Repository rules
         if: ${{ !cancelled() }}
         run: python scripts/ci/rules.py "$RUNNER_TEMP/inventory.json"

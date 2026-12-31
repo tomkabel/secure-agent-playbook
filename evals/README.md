@@ -127,3 +127,32 @@ Then run `python -m unittest discover -s evals`; it checks the counts, the proje
 - The line window can accept a finding that names the right place for a wrong reason, and reject a right one that cites a distant line.
 - Built-in skills of the CLI are listed next to the plugin skills.
 - Nothing here measures agents, scanners, large repositories, fix quality or the quality of reports.
+
+
+## Codex explicit skill evidence
+
+The separate Linux runner uses the tested Codex CLI 0.179.0. Use an authorized
+Codex login file or set `OPENAI_API_KEY`. Name the provider's model explicitly.
+
+```sh
+python3 evals/codex_eval.py review --model <model> --out codex-review.json
+python3 evals/codex_eval.py guidance --model <model> --out codex-guidance.json
+```
+
+Each case discovers the selected skill in an installed code plugin and exposes
+its files through the read tool of an isolated Codex thread. The output records
+the selected reference, approved and denied tool calls, the SHA-256 of each
+successful read, and reported usage. Passing requires every fixture read, the
+exact expected citation in structured output, and stated omissions. The
+default package source is the checkout. To test a release,
+pass `--marketplace https://github.com/tomkabel/secure-agent-playbook.git` and
+`--ref refs/tags/<tag>`. Use `--provider-url` with an approved HTTPS Responses provider
+and its API key only when your Codex setup uses that provider.
+
+The Codex results measure explicit fixture reference use. Claude trigger,
+detection, and billed-cost metrics remain in the existing runner. Run
+`python3 scripts/ci/codex_executor.py` to test tool and instruction isolation,
+the local deadline, the read limit, and the observed-token cutoff against a
+credential-free loopback provider. The token cutoff reacts to provider reports
+and can overshoot in a single request. Native skill routing, semantic answer
+quality, and Claude metric parity are unverified.

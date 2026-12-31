@@ -32,6 +32,64 @@ The fork and upstream share the marketplace name `agent-security-playbook`. If y
 
 For a pinned install, append `#<tag>` to `tomkabel/secure-agent-playbook` in the marketplace command and use a tag from the [fork’s releases](https://github.com/tomkabel/secure-agent-playbook/releases/latest). To try a local clone, use its path in place of the GitHub repository.
 
+### Codex CLI
+
+Use Codex CLI 0.179.0, the version tested by conformance. Choose a tag from the
+[fork's releases](https://github.com/tomkabel/secure-agent-playbook/releases).
+For example, install both plugins from `v0.2.12`:
+
+```sh
+codex plugin marketplace add https://github.com/tomkabel/secure-agent-playbook.git --ref refs/tags/v0.2.12
+codex plugin add code-security-skills@agent-security-playbook
+codex plugin add ai-security-skills@agent-security-playbook
+codex plugin list --marketplace agent-security-playbook
+```
+
+Start Codex in the project you want to review. Open `/skills` to inspect the
+skill catalog. Type `$` and select the qualified skill name from the picker,
+for example `code-security-skills:code-review-security` for a static review
+or `code-security-skills:security-guidance` for implementation guidance.
+Name the feature or files in scope. Resolve each skill's play and references from
+its installed `SKILL.md` location so the relative paths work in any project.
+
+If the marketplace name already points at another source, inspect it with
+`codex plugin marketplace list` before changing it. Keep separate Codex profiles
+if you need both versions installed.
+
+#### Scoped static review with Codex
+
+From a trusted playbook checkout on Linux, install the Python requirements in
+`scripts/requirements.txt` and run `scripts/codex_review.py` with an authorized
+Codex login file or `OPENAI_API_KEY` and an explicit model. Supply a commit and
+a JSON scope that lists files approved for processing by that provider, for
+example `{"mobile": ["app/Main.kt"], "ai": ["config/agent.json"]}`. Use sanitized
+copies for sensitive files. The other scope keys are `source`, `dependencies`,
+`api`, and `architecture`.
+
+```sh
+python3 scripts/codex_review.py --target /path/to/repository --revision <commit> \
+  --scope scope.json --model <model> --auth-file /path/to/codex/auth.json \
+  --out review.json
+```
+
+The runner reads approved regular UTF-8 blobs already available in the local
+repository. Each static review uses an isolated
+Codex thread whose only tool is a bounded reader for those blobs and installed
+Markdown references. Selected skills are supplied as explicit references.
+The report records the resolved revision, successful read digests, model
+findings tied to those reads, and coverage gaps including approved files the
+model skipped. Read evidence establishes access to a file. Findings still
+require independent verification.
+
+Each review has a 90-second deadline and a limit of 12 read calls. The
+100,000-token cutoff reacts to provider-reported usage. The runner creates a
+new private report file.
+Use `--without-ai` for a code-plugin-only review. The mobile reviewer, AI
+assessor, and team lead's architecture review use a bounded read-only executor.
+The code, API, and dependency roles require verified Bash support and are
+disabled in this runner. When enforcement is unavailable, the report points to
+the team lead's existing sequential fallback for a trusted static review session.
+
 ### Organization uploads
 
 - **Organization settings → Skills** accepts individual skill ZIPs. Download them from the [fork’s release assets](https://github.com/tomkabel/secure-agent-playbook/releases/latest) or run [`scripts/package_skills.sh`](scripts/package_skills.sh) from a clone to build them under `dist/skills/`.
